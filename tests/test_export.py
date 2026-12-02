@@ -8,6 +8,7 @@ from pathlib import Path
 from albertwine.delta import write_daily_delta
 from albertwine.export_beer import build_beer_site
 from albertwine.export_wine import build_wine_site
+from albertwine.ratings import vivino
 
 
 def test_wine_export_keeps_unclassified_and_merges_gall_ah(tmp_path: Path) -> None:
@@ -59,6 +60,10 @@ def test_wine_export_keeps_unclassified_and_merges_gall_ah(tmp_path: Path) -> No
             "vivino_name": "Mucho Mas Tinto",
             "vivino_rating": 4.1,
             "vivino_ratings_count": 120000,
+            "vivino_country": "Spain",
+            "vivino_region": "Castilla-La Mancha",
+            "vivino_grapes": ["Tempranillo", "Garnacha", "Syrah"],
+            "main_grape": "Tempranillo",
             "style": "Rich & fruity",
         },
         ("gall_ah", "wine", "9001"): {
@@ -73,6 +78,10 @@ def test_wine_export_keeps_unclassified_and_merges_gall_ah(tmp_path: Path) -> No
             "vivino_name": "Mucho Mas Tinto",
             "vivino_rating": 4.1,
             "vivino_ratings_count": 120000,
+            "vivino_country": "Spain",
+            "vivino_region": "Castilla-La Mancha",
+            "vivino_grapes": ["Tempranillo", "Garnacha", "Syrah"],
+            "main_grape": "Tempranillo",
             "style": "Rich & fruity",
         },
     }
@@ -109,7 +118,31 @@ def test_wine_export_keeps_unclassified_and_merges_gall_ah(tmp_path: Path) -> No
     by_sku = {w["sku"]: w for w in wines}
     assert by_sku[1001]["price_eur"] == 5.99
     assert by_sku[1001]["ah_sku"] == 9001
+    assert by_sku[1001]["country"] == "Spain"
+    assert by_sku[1001]["region"] == "Castilla-La Mancha"
+    assert by_sku[1001]["main_grape"] == "Tempranillo"
+    assert by_sku[1001]["grapes"][0] == "Tempranillo"
     assert by_sku[5001]["match_status"] == "unmatched"
+
+
+def test_vivino_country_and_grape_normalization() -> None:
+    assert vivino.iso_country_name("fr") == "France"
+    assert vivino.iso_country_name("us") == "United States"
+    assert vivino.iso_country_name({"code": "it", "name": "Italy"}) == "Italy"
+    hit = vivino._normalize_hit(
+        {
+            "id": 42,
+            "name": "Reserve",
+            "winery": {"name": "Domaine"},
+            "region": {"name": "Alsace", "country": "fr"},
+            "grapes": [13, 34],
+            "statistics": {"ratings_average": 4.1, "ratings_count": 500},
+        },
+        grape_catalog={13: "Pinot Gris/Grigio", 34: "Pinot Gris/Grigio"},
+    )
+    assert hit["country"] == "France"
+    assert hit["region"] == "Alsace"
+    assert hit["grapes"] == ["Pinot Gris/Grigio"]
 
 
 def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
@@ -165,6 +198,7 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
             "bid": 4010,
             "beer_name": "Pilsener",
             "brewery_name": "Hertog Jan",
+            "country": "Netherlands",
             "type_name": "Pilsner - Other",
             "beer_abv": 5.1,
             "rating": 3.45,
@@ -178,6 +212,7 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
             "bid": 4010,
             "beer_name": "Pilsener",
             "brewery_name": "Hertog Jan",
+            "country": "Netherlands",
             "type_name": "Pilsner - Other",
             "beer_abv": 5.1,
             "rating": 3.45,
@@ -191,6 +226,7 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
             "bid": 4473,
             "beer_name": "Guinness Draught",
             "brewery_name": "Guinness",
+            "country": "Ireland",
             "type_name": "Stout - Irish Dry",
             "beer_abv": 4.2,
             "rating": 3.76,
@@ -224,7 +260,11 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
     assert res["nl"]["stores_sku_coverage"]["ah"]["excluded_keg"] == 1
     assert res["gb"]["published_beers"] == 1
 
+    nl_beers = json.loads((out_dir / "beers.json").read_text(encoding="utf-8"))["beers"]
+    assert nl_beers[0]["country"] == "Netherlands"
+
     gb_beers = json.loads((out_dir / "gb" / "beers.json").read_text(encoding="utf-8"))["beers"]
+    assert gb_beers[0]["country"] == "Ireland"
     pk = gb_beers[0]["packs"][0]
     assert pk["price_eur"] == 6.5  # shelf price is headline
     assert pk["card_price_eur"] == 5.0

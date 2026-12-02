@@ -76,59 +76,77 @@
 
   <div class="page">
 
-    <!-- Zone 1: Style filters + grouped shop picker -->
+    <!-- Zone 1: Unified filter bar (Flavour, Country, Grape, Shops) -->
     <div class="filter-bar">
-      <!-- Desktop style chips -->
-      <div class="style-chips-wrap">
-        <span class="filter-label">Style:</span>
-        <div class="style-chips" id="style-chips" role="group" aria-label="Wine taste style"></div>
-      </div>
-
-      <!-- Mobile 2-column picker triggers (Style + Shops with live counts) -->
-      <div class="mobile-pickers">
+      <div class="fx-picker" id="flavour-picker">
         <button
           type="button"
-          class="picker-trigger"
-          id="style-sheet-btn"
+          class="fx"
+          id="flavour-dropdown-btn"
           aria-expanded="false"
           aria-haspopup="dialog"
-          aria-controls="style-sheet-panel"
+          aria-controls="flavour-dropdown-panel"
         >
-          <span class="picker-trigger-label" id="style-sheet-label">All reds</span>
-          <span class="picker-trigger-right">
-            <span class="picker-trigger-count" id="style-sheet-count">0</span>
-            <span class="picker-caret" aria-hidden="true">▾</span>
+          <span class="fx-text">
+            <span class="fx-label">Flavour</span>
+            <span class="fx-value" id="flavour-dropdown-value">Any</span>
           </span>
+          <span class="picker-caret" aria-hidden="true">▾</span>
         </button>
-
-        <button
-          type="button"
-          class="picker-trigger"
-          id="mobile-store-btn"
-          aria-expanded="false"
-          aria-haspopup="dialog"
-          aria-controls="store-dropdown-panel"
-        >
-          <span class="picker-trigger-label" id="mobile-store-label">Supermarkets</span>
-          <span class="picker-trigger-right">
-            <span class="picker-trigger-count" id="mobile-store-count">0</span>
-            <span class="picker-caret" aria-hidden="true">▾</span>
-          </span>
-        </button>
+        <div class="store-dropdown-panel fx-panel-left" id="flavour-dropdown-panel" role="dialog" aria-modal="false" aria-label="Choose flavour" hidden></div>
       </div>
 
-      <!-- Desktop shop picker -->
-      <div class="store-picker" id="store-picker">
-        <span class="filter-label">Shops:</span>
+      <div class="fx-picker" id="country-picker">
         <button
           type="button"
-          class="picker-trigger store-dropdown-btn"
+          class="fx"
+          id="country-dropdown-btn"
+          aria-expanded="false"
+          aria-haspopup="dialog"
+          aria-controls="country-dropdown-panel"
+        >
+          <span class="fx-text">
+            <span class="fx-label">Country</span>
+            <span class="fx-value" id="country-dropdown-value">Any</span>
+          </span>
+          <span class="picker-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="store-dropdown-panel fx-panel-left" id="country-dropdown-panel" role="dialog" aria-modal="false" aria-label="Choose country" hidden></div>
+      </div>
+
+      <div class="fx-picker" id="grape-picker">
+        <button
+          type="button"
+          class="fx"
+          id="grape-dropdown-btn"
+          aria-expanded="false"
+          aria-haspopup="dialog"
+          aria-controls="grape-dropdown-panel"
+        >
+          <span class="fx-text">
+            <span class="fx-label">Grape</span>
+            <span class="fx-value" id="grape-dropdown-value">Any</span>
+          </span>
+          <span class="picker-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="store-dropdown-panel fx-panel-left" id="grape-dropdown-panel" role="dialog" aria-modal="false" aria-label="Choose grape" hidden></div>
+      </div>
+
+      <span class="fx-spacer" aria-hidden="true"></span>
+
+      <div class="fx-picker" id="store-picker">
+        <button
+          type="button"
+          class="fx"
           id="store-dropdown-btn"
           aria-expanded="false"
           aria-haspopup="dialog"
           aria-controls="store-dropdown-panel"
         >
-          <span class="picker-trigger-label" id="store-dropdown-label">Supermarkets</span>
+          <span class="fx-text">
+            <span class="fx-label">Shops</span>
+            <span class="fx-value" id="store-dropdown-value">Supermarkets</span>
+          </span>
           <span class="picker-caret" aria-hidden="true">▾</span>
         </button>
         <div class="store-dropdown-panel" id="store-dropdown-panel" role="dialog" aria-modal="false" aria-label="Choose shops" hidden></div>
@@ -210,7 +228,7 @@
         <thead>
           <tr>
             <th>Wine</th>
-            <th>Style</th>
+            <th>Flavour</th>
             <th>Shop</th>
             <th class="num">
               <button type="button" class="sort-btn is-active" id="sort-rating" data-sort="rating">Vivino ↓</button>
@@ -248,15 +266,6 @@
 
   <!-- Shared backdrop scrim for sheets & drawer -->
   <div class="sheet-scrim" id="sheet-scrim" hidden></div>
-
-  <!-- Mobile style picker bottom sheet -->
-  <div class="bottom-sheet" id="style-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="style-sheet-title" hidden>
-    <div class="sheet-head">
-      <h2 class="sheet-title" id="style-sheet-title">Choose style</h2>
-      <button type="button" class="sheet-done-btn" id="style-sheet-close">Done</button>
-    </div>
-    <div class="style-sheet-list" id="style-sheet-list"></div>
-  </div>
 
   <!-- Cluster bottle picker sheet (when tapping a multi-bottle chart marker) -->
   <div class="bottom-sheet" id="cluster-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="cluster-sheet-title" hidden>

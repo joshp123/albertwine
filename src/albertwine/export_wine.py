@@ -233,6 +233,15 @@ def build_wine_site(
         url = raw.get("product_url") or (f"https://www.ah.nl{raw['web_path']}" if raw.get("web_path") else None)
         img = raw.get("image_url") or raw.get("primary_image_url")
 
+        raw_grapes = [str(g) for g in c.get("vivino_grapes") if g] if isinstance(c.get("vivino_grapes"), list) else []
+        main_grape = c.get("main_grape") if isinstance(c.get("main_grape"), str) else None
+        if not main_grape and len(raw_grapes) == 1:
+            main_grape = raw_grapes[0]
+        if main_grape and main_grape in raw_grapes:
+            ordered_grapes = [main_grape] + [g for g in raw_grapes if g != main_grape]
+        else:
+            ordered_grapes = list(raw_grapes)
+
         row: dict[str, Any] = {
             "sku": int(sku) if sku.isdigit() else sku,
             "ah_sku": ah_sku,
@@ -261,9 +270,10 @@ def build_wine_site(
             "vivino_wine_id": int(vid) if vid else None,
             "vivino_name": c.get("vivino_name"),
             "winery": c.get("vivino_winery"),
-            "region": raw.get("region"),
-            "country": normalize_country(raw.get("country")),
-            "grape": raw.get("grape"),
+            "region": c.get("vivino_region") or raw.get("region"),
+            "country": c.get("vivino_country") or normalize_country(raw.get("country")),
+            "grapes": ordered_grapes or None,
+            "main_grape": main_grape,
             "rating": rating,
             "ratings_count": int(rcount) if rcount else 0,
             "style_id": style_to_id(color, c.get("style")),

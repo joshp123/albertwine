@@ -82,6 +82,8 @@ export function createInitialState(persistedStores = null) {
     },
     wineType: "red",
     styleId: "all",
+    selectedCountries: new Set(),
+    selectedGrapes: new Set(),
     selectedStores: new Set(initialSaved || []),
     hasPersistedStores: Boolean(initialSaved),
     priceWindow: {
@@ -95,6 +97,7 @@ export function createInitialState(persistedStores = null) {
       open: false,
       query: "",
     },
+    openDropdown: null, // null | "flavour" | "country" | "grape" | "store"
     storeSheetOpen: false,
     storePickerCleared: false,
     styleSheetOpen: false,
@@ -203,16 +206,76 @@ export function reduce(state, action) {
         ...state,
         wineType: action.wineType,
         styleId: "all",
+        openDropdown: state.openDropdown === "flavour" ? null : state.openDropdown,
         styleSheetOpen: false,
       };
     }
 
     case "SET_STYLE": {
-      if (state.styleId === action.styleId && !state.styleSheetOpen) return state;
+      if (state.styleId === action.styleId && !state.styleSheetOpen && state.openDropdown !== "flavour") {
+        return state;
+      }
       return {
         ...state,
         styleId: action.styleId,
+        openDropdown: state.openDropdown === "flavour" ? null : state.openDropdown,
         styleSheetOpen: false,
+      };
+    }
+
+    case "TOGGLE_COUNTRY": {
+      const val = String(action.country || "").trim();
+      if (!val) return state;
+      const next = new Set(state.selectedCountries);
+      if (action.checked) next.add(val);
+      else next.delete(val);
+      return { ...state, selectedCountries: next };
+    }
+
+    case "SELECT_ONLY_COUNTRY": {
+      const val = String(action.country || "").trim();
+      if (!val) return state;
+      return { ...state, selectedCountries: new Set([val]) };
+    }
+
+    case "RESET_COUNTRIES": {
+      if (state.selectedCountries.size === 0) return state;
+      return { ...state, selectedCountries: new Set() };
+    }
+
+    case "TOGGLE_GRAPE": {
+      const val = String(action.grape || "").trim();
+      if (!val) return state;
+      const next = new Set(state.selectedGrapes);
+      if (action.checked) next.add(val);
+      else next.delete(val);
+      return { ...state, selectedGrapes: next };
+    }
+
+    case "SELECT_ONLY_GRAPE": {
+      const val = String(action.grape || "").trim();
+      if (!val) return state;
+      return { ...state, selectedGrapes: new Set([val]) };
+    }
+
+    case "RESET_GRAPES": {
+      if (state.selectedGrapes.size === 0) return state;
+      return { ...state, selectedGrapes: new Set() };
+    }
+
+    case "CLEAR_CONTENT_FILTERS": {
+      if (
+        state.styleId === "all" &&
+        state.selectedCountries.size === 0 &&
+        state.selectedGrapes.size === 0
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        styleId: "all",
+        selectedCountries: new Set(),
+        selectedGrapes: new Set(),
       };
     }
 
@@ -339,11 +402,26 @@ export function reduce(state, action) {
       return { ...state, sortBy: action.sortBy };
     }
 
+    case "SET_OPEN_DROPDOWN": {
+      const which = action.which || null;
+      if (state.openDropdown === which && !state.storePickerCleared) return state;
+      return {
+        ...state,
+        openDropdown: which,
+        storeSheetOpen: which === "store",
+        storePickerCleared: which === "store" ? state.storePickerCleared : false,
+        styleSheetOpen: which === "flavour",
+        searchOverlay: which ? { ...state.searchOverlay, open: false } : state.searchOverlay,
+        detailBottleKey: which ? null : state.detailBottleKey,
+      };
+    }
+
     case "SET_STORE_SHEET_OPEN": {
       const open = Boolean(action.open);
       if (state.storeSheetOpen === open && !state.storePickerCleared) return state;
       return {
         ...state,
+        openDropdown: open ? "store" : state.openDropdown === "store" ? null : state.openDropdown,
         storeSheetOpen: open,
         // Dismissing while cleared restores the previous valid selectedStores automatically
         storePickerCleared: open ? state.storePickerCleared : false,
@@ -358,6 +436,7 @@ export function reduce(state, action) {
       if (state.styleSheetOpen === open) return state;
       return {
         ...state,
+        openDropdown: open ? "flavour" : state.openDropdown === "flavour" ? null : state.openDropdown,
         styleSheetOpen: open,
         storeSheetOpen: open ? false : state.storeSheetOpen,
         storePickerCleared: open ? false : state.storePickerCleared,
@@ -372,6 +451,7 @@ export function reduce(state, action) {
       return {
         ...state,
         searchOverlay: { open, query },
+        openDropdown: open ? null : state.openDropdown,
         storeSheetOpen: open ? false : state.storeSheetOpen,
         storePickerCleared: open ? false : state.storePickerCleared,
         styleSheetOpen: open ? false : state.styleSheetOpen,
@@ -384,6 +464,7 @@ export function reduce(state, action) {
       return {
         ...state,
         detailBottleKey: key,
+        openDropdown: null,
         storeSheetOpen: false,
         storePickerCleared: false,
         styleSheetOpen: false,
@@ -398,6 +479,7 @@ export function reduce(state, action) {
 
     case "CLOSE_ALL_SHEETS": {
       if (
+        !state.openDropdown &&
         !state.storeSheetOpen &&
         !state.storePickerCleared &&
         !state.styleSheetOpen &&
@@ -408,6 +490,7 @@ export function reduce(state, action) {
       }
       return {
         ...state,
+        openDropdown: null,
         storeSheetOpen: false,
         storePickerCleared: false,
         styleSheetOpen: false,
@@ -454,11 +537,15 @@ export function reduce(state, action) {
 
 export function getChartStructureKey(state, vm) {
   const storesKey = [...state.selectedStores].sort().join(",");
+  const countriesKey = [...(state.selectedCountries || [])].sort().join(",");
+  const grapesKey = [...(state.selectedGrapes || [])].sort().join(",");
   return [
     state.wineType,
     state.styleId,
     state.bonusMode,
     storesKey,
+    countriesKey,
+    grapesKey,
     state.catalog.version,
     vm.axisMaxPrice,
     vm.axisClamped ? "c" : "u",

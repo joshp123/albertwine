@@ -31,6 +31,7 @@ import {
   styleKey,
 } from "./core.js";
 import { createBandChart } from "../shared/chart.js";
+import { formatFacetTriggerValue, renderFacetPanel } from "../shared/picker.js";
 import {
   buildClusterItemInnerHtml,
   buildDesktopRowInnerHtml,
@@ -101,6 +102,7 @@ const state = {
   tabs: new Set(DEFAULT_TAB_IDS),
   axis: "ppl",
   selectedStyles: getDefaultStyleKeys(),
+  selectedCountries: new Set(),
   stores: loadSavedStores(initCfg.country),
   storePickerCleared: false,
   bonusMode: "current",
@@ -118,6 +120,8 @@ let countryNotice = "";
 let lastVm = null;
 let chart = null;
 let editingHandleWhich = null;
+let countrySearch = "";
+let countryExpanded = false;
 
 const $ = (id) => document.getElementById(id);
 
@@ -168,40 +172,43 @@ function formatRangePhrase(vm) {
   return `${vm.meta.fmt(state.minPrice)}–${vm.meta.fmt(curMax)}${vm.meta.suffix}`;
 }
 
+const DROPDOWN_IDS = {
+  style: { panel: "style-dropdown-panel", btn: "style-dropdown-btn" },
+  country: { panel: "country-dropdown-panel", btn: "country-dropdown-btn" },
+  store: { panel: "store-dropdown-panel", btn: "store-dropdown-btn" },
+};
+
 function syncScrim() {
+  const anyDropdownOpen = Object.values(DROPDOWN_IDS).some(({ panel }) => !$(panel).hidden);
   const anySheet =
     !$("detail-drawer").hidden ||
     !$("cluster-sheet-panel").hidden ||
-    (isMobileViewport() && (!$("style-dropdown-panel").hidden || !$("store-dropdown-panel").hidden));
+    (isMobileViewport() && anyDropdownOpen);
   $("sheet-scrim").hidden = !anySheet;
   document.body.classList.toggle("is-sheet-open", anySheet || state.mobileSearchOpen);
 }
 
 function setDropdownOpen(which, open) {
-  const isStyle = which === "style";
-  const panel = $(isStyle ? "style-dropdown-panel" : "store-dropdown-panel");
-  const btn = $(isStyle ? "style-dropdown-btn" : "store-dropdown-btn");
-  const otherPanel = $(isStyle ? "store-dropdown-panel" : "style-dropdown-panel");
-  const otherBtn = $(isStyle ? "store-dropdown-btn" : "style-dropdown-btn");
-
-  if (open) {
-    otherPanel.hidden = true;
-    otherBtn.setAttribute("aria-expanded", "false");
+  for (const [key, ids] of Object.entries(DROPDOWN_IDS)) {
+    const isTarget = key === which;
+    const nextOpen = isTarget ? open : false;
+    $(ids.panel).hidden = !nextOpen;
+    $(ids.btn).setAttribute("aria-expanded", String(nextOpen));
+    if (!nextOpen && key === "store") state.storePickerCleared = false;
+    if (!nextOpen && key === "country") countrySearch = "";
   }
-  panel.hidden = !open;
-  btn.setAttribute("aria-expanded", String(open));
-  if (!open && !isStyle) state.storePickerCleared = false;
   syncScrim();
 }
 
 function closeAllOverlays({ restoreFocus = false } = {}) {
-  const styleWasOpen = !$("style-dropdown-panel").hidden;
-  const storeWasOpen = !$("store-dropdown-panel").hidden;
-  $("style-dropdown-panel").hidden = true;
-  $("store-dropdown-panel").hidden = true;
-  $("style-dropdown-btn").setAttribute("aria-expanded", "false");
-  $("store-dropdown-btn").setAttribute("aria-expanded", "false");
+  let openKey = null;
+  for (const [key, ids] of Object.entries(DROPDOWN_IDS)) {
+    if (!$(ids.panel).hidden) openKey = key;
+    $(ids.panel).hidden = true;
+    $(ids.btn).setAttribute("aria-expanded", "false");
+  }
   state.storePickerCleared = false;
+  countrySearch = "";
   $("cluster-sheet-panel").hidden = true;
   state.clusterItems = null;
   hideStylePopover();
@@ -212,9 +219,8 @@ function closeAllOverlays({ restoreFocus = false } = {}) {
   }
   cancelInlineHandleEdit();
   syncScrim();
-  if (restoreFocus) {
-    if (styleWasOpen) $("style-dropdown-btn").focus();
-    else if (storeWasOpen) $("store-dropdown-btn").focus();
+  if (restoreFocus && openKey) {
+    $(DROPDOWN_IDS[openKey].btn).focus();
   }
 }
 
@@ -342,9 +348,9 @@ function renderTypeNav(vm) {
 }
 
 /* ============================================================
-   Style & Shop dropdowns
+   Style, Country & Shop dropdowns
    ============================================================ */
-function formatStyleTriggerLabel() {
+function formatStyleTriggerState() {
   const activeAll = getAllStyleKeysForTabs(state.tabs);
   const activeDef = getDefaultStyleKeysForTabs(state.tabs);
   const checked = activeAll.filter((k) => state.selectedStyles.has(k));
@@ -353,27 +359,23 @@ function formatStyleTriggerLabel() {
   const isAll = checked.length === activeAll.length && activeAll.length > 0;
 
   if (isExactDefault && state.tabs.has("beer") && !state.selectedStyles.has("beer:fruit_pastry")) {
-    return "Classic styles";
+    return { label: "Classic", isSet: false };
   }
-  if (isAll) return "All styles";
-  if (checked.length <= 2) {
-    return (
-      checked
-        .map((k) => {
-          const [tid, sid] = k.split(":");
-          const def = (STYLE_DEFS[tid] || []).find((d) => d.id === sid);
-          return def ? def.label : sid;
-        })
-        .join(", ") || "Choose styles"
-    );
+  if (isAll) {
+    return { label: "All", isSet: !isExactDefault };
   }
-  return `${checked.length} of ${activeAll.length} styles`;
+  if (checked.length === 1) {
+    const [tid, sid] = checked[0].split(":");
+    const def = (STYLE_DEFS[tid] || []).find((d) => d.id === sid);
+    return { label: def ? def.label : sid, isSet: !isExactDefault };
+  }
+  return { label: `${checked.length} styles`, isSet: !isExactDefault };
 }
 
 function renderStyleDropdown(vm) {
-  $("style-dropdown-label").textContent = formatStyleTriggerLabel();
-  const styleCntEl = $("style-dropdown-count");
-  if (styleCntEl) styleCntEl.textContent = vm.universe.length.toLocaleString("en-US");
+  const trig = formatStyleTriggerState();
+  $("style-dropdown-value").textContent = trig.label;
+  $("style-dropdown-btn").classList.toggle("is-set", trig.isSet);
 
   const panel = $("style-dropdown-panel");
   const prevScroll = panel.querySelector(".store-dd-body")?.scrollTop || 0;
@@ -493,6 +495,50 @@ function renderStyleDropdown(vm) {
   body.scrollTop = prevScroll;
 }
 
+function renderCountryDropdown(vm) {
+  const isSet = state.selectedCountries.size > 0;
+  $("country-dropdown-value").textContent = formatFacetTriggerValue(state.selectedCountries, {
+    plural: "countries",
+  });
+  $("country-dropdown-btn").classList.toggle("is-set", isSet);
+
+  const panel = $("country-dropdown-panel");
+  renderFacetPanel(panel, {
+    title: "Choose country",
+    groupTitle: "Country",
+    anyLabel: "Any country",
+    searchPlaceholder: vm.countryOptions.length > 15 ? "Search country..." : null,
+    options: vm.countryOptions,
+    selected: state.selectedCountries,
+    searchQuery: countrySearch,
+    expanded: countryExpanded,
+    initialLimit: 12,
+    onSearchChange: (q) => {
+      countrySearch = q;
+      renderCountryDropdown(lastVm || vm);
+    },
+    onToggleExpanded: (next) => {
+      countryExpanded = next;
+      renderCountryDropdown(lastVm || vm);
+    },
+    onToggleValue: (ctry, checked) => {
+      if (checked) state.selectedCountries.add(ctry);
+      else state.selectedCountries.delete(ctry);
+      render({ rebuildChart: true });
+    },
+    onSelectOnly: (ctry) => {
+      state.selectedCountries = new Set([ctry]);
+      render({ rebuildChart: true });
+    },
+    onReset: () => {
+      if (state.selectedCountries.size === 0) return;
+      state.selectedCountries = new Set();
+      render({ rebuildChart: true });
+    },
+    onDone: () => closeAllOverlays({ restoreFocus: true }),
+  });
+}
+
 function formatShopTriggerLabel(availableStores) {
   const availableIds = availableStores.map((s) => s.id);
   const activeAvail = availableIds.filter((id) => state.stores.has(id));
@@ -533,16 +579,17 @@ function renderStoreDropdown(vm) {
   const availableIds = availableStores.map((s) => s.id);
   const prevScroll = panel.querySelector(".store-dd-body")?.scrollTop || 0;
 
-  $("store-dropdown-label").textContent = formatShopTriggerLabel(availableStores);
-  const storeCntEl = $("store-dropdown-count");
-  if (storeCntEl) {
-    let tabTotal = 0;
-    for (const tid of state.tabs) tabTotal += vm.tabCounts[tid] || 0;
-    storeCntEl.textContent = tabTotal.toLocaleString("en-US");
-  }
+  const isCleared = Boolean(state.storePickerCleared);
+  const superIds = availableStores.filter((s) => s.group === "supermarket").map((s) => s.id);
+  const isExactSupers =
+    !isCleared &&
+    superIds.length > 0 &&
+    state.stores.size === superIds.length &&
+    superIds.every((id) => state.stores.has(id));
+  $("store-dropdown-value").textContent = formatShopTriggerLabel(availableStores);
+  $("store-dropdown-btn").classList.toggle("is-set", availableIds.length > 0 && !isExactSupers);
   panel.textContent = "";
 
-  const isCleared = Boolean(state.storePickerCleared);
   const sheetHead = el("div", "store-dd-sheet-head");
   sheetHead.appendChild(el("span", "store-dd-sheet-title", "Choose shops"));
   const doneBtn = el("button", "sheet-done-btn", "Done");
@@ -552,12 +599,6 @@ function renderStoreDropdown(vm) {
   sheetHead.appendChild(doneBtn);
   panel.appendChild(sheetHead);
 
-  const superIds = availableStores.filter((s) => s.group === "supermarket").map((s) => s.id);
-  const isExactSupers =
-    !isCleared &&
-    superIds.length > 0 &&
-    state.stores.size === superIds.length &&
-    superIds.every((id) => state.stores.has(id));
   const isExactAll = !isCleared && availableIds.length > 0 && state.stores.size === availableIds.length;
 
   const presetsRow = el("div", "store-dd-presets");
@@ -926,14 +967,25 @@ function renderTableAndMobile(vm) {
     mlist.hidden = true;
     empty.hidden = false;
     const rangeTxt = formatRangePhrase(vm);
+    const resetBtn = $("reset-range-btn");
     if (countryNotice) {
       $("empty-msg").textContent = countryNotice;
+      resetBtn.dataset.action = "all_prices";
+      resetBtn.textContent = "Show all prices";
+    } else if (!vm.points.length && state.selectedCountries.size > 0) {
+      $("empty-msg").textContent = "No beers match these filters.";
+      resetBtn.dataset.action = "clear_filters";
+      resetBtn.textContent = "Clear filters";
     } else if (vm.dominatedBy) {
       const dom = vm.dominatedBy;
       $("empty-msg").textContent =
         `No beer (${rangeTxt}) beats ${dom.b.display_name} (${getStoreMeta(dom.bp.store).label}, ${dom.y.toFixed(2)}★ at ${vm.meta.fmt(dom.x)}${vm.meta.suffix}).`;
+      resetBtn.dataset.action = "all_prices";
+      resetBtn.textContent = "Show all prices";
     } else {
       $("empty-msg").textContent = `No top picks in this price range (${rangeTxt}).`;
+      resetBtn.dataset.action = "all_prices";
+      resetBtn.textContent = "Show all prices";
     }
     return;
   }
@@ -1141,6 +1193,8 @@ function openDrawer(b, vm) {
     }
   } else if (!state.stores.has(best.store)) {
     valueNote = `Sold at ${bestStore.label} (currently unchecked in Shops)`;
+  } else if (state.selectedCountries.size > 0 && (!b.country || !state.selectedCountries.has(b.country))) {
+    valueNote = "Hidden by active filters";
   }
 
   renderBetterAlt(
@@ -1170,6 +1224,7 @@ function openDrawer(b, vm) {
     ]);
   }
   if (best.pack_label) kvRows.push(["Pack size", best.pack_label]);
+  if (b.country) kvRows.push(["Country", b.country]);
   if (b.abv != null) kvRows.push(["ABV", `${b.abv.toFixed(1)}%`]);
   if (b.ibu) kvRows.push(["IBU", String(b.ibu)]);
   $("drawer-kv").innerHTML = buildDrawerKvHtml(kvRows);
@@ -1321,6 +1376,7 @@ function render({ rebuildChart = true } = {}) {
   if (rebuildChart) {
     renderTypeNav(vm);
     renderStyleDropdown(vm);
+    renderCountryDropdown(vm);
     renderStoreDropdown(vm);
   }
   renderLegendAndSummary(vm);
@@ -1341,6 +1397,9 @@ function render({ rebuildChart = true } = {}) {
 async function loadCountryData(country) {
   state.country = country;
   state.stores = loadSavedStores(country);
+  state.selectedCountries = new Set();
+  countrySearch = "";
+  countryExpanded = false;
   state.storePickerCleared = false;
   state.bonusMode = "current";
   countryNotice = "";
@@ -1373,14 +1432,13 @@ async function loadCountryData(country) {
 }
 
 function wireEvents() {
-  $("style-dropdown-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    setDropdownOpen("style", $("style-dropdown-panel").hidden);
-  });
-  $("store-dropdown-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    setDropdownOpen("store", $("store-dropdown-panel").hidden);
-  });
+  for (const [key, ids] of Object.entries(DROPDOWN_IDS)) {
+    $(ids.btn).addEventListener("click", (e) => {
+      e.stopPropagation();
+      setDropdownOpen(key, $(ids.panel).hidden);
+    });
+    $(ids.panel).addEventListener("click", (e) => e.stopPropagation());
+  }
 
   $("sheet-scrim").addEventListener("click", () => closeAllOverlays({ restoreFocus: true }));
   $("drawer-close").addEventListener("click", () => closeAllOverlays());
@@ -1422,6 +1480,11 @@ function wireEvents() {
 
   $("reset-range-btn").addEventListener("click", () => {
     if (!lastVm) return;
+    if ($("reset-range-btn").dataset.action === "clear_filters") {
+      state.selectedCountries = new Set();
+      render({ rebuildChart: true });
+      return;
+    }
     state.minPrice = lastVm.minDom;
     state.maxPrice = lastVm.maxDom;
     state.bonusMode = "current";
@@ -1449,13 +1512,15 @@ function wireEvents() {
 
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#desktop-search-wrap")) $("desktop-search-results").hidden = true;
-    if (!e.target.closest("#style-picker") && !e.target.closest("#store-picker")) {
-      if (!$("style-dropdown-panel").hidden || !$("store-dropdown-panel").hidden) {
-        $("style-dropdown-panel").hidden = true;
-        $("store-dropdown-panel").hidden = true;
-        $("style-dropdown-btn").setAttribute("aria-expanded", "false");
-        $("store-dropdown-btn").setAttribute("aria-expanded", "false");
+    if (!e.target.closest(".fx-picker")) {
+      const anyOpen = Object.values(DROPDOWN_IDS).some(({ panel }) => !$(panel).hidden);
+      if (anyOpen) {
+        for (const ids of Object.values(DROPDOWN_IDS)) {
+          $(ids.panel).hidden = true;
+          $(ids.btn).setAttribute("aria-expanded", "false");
+        }
         state.storePickerCleared = false;
+        countrySearch = "";
         syncScrim();
       }
     }

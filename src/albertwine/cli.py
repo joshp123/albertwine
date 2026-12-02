@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from albertwine.classify import classify_pending_wines
+from albertwine.classify import classify_main_grapes, classify_pending_wines
 from albertwine.delta import (
     amsterdam_today,
     check_shrink_guard,
@@ -177,8 +177,22 @@ def cmd_classify(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_classify_grapes(args: argparse.Namespace) -> int:
+    data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
+    day = args.date or amsterdam_today()
+    summary = classify_main_grapes(
+        data_dir=data_dir,
+        day=day,
+        limit=args.limit,
+        batch_size=args.batch_size,
+        workers=args.workers,
+    )
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
 def cmd_refresh_ratings(args: argparse.Namespace) -> int:
-    """Refresh Vivino/Untappd ratings in bulk; emit match deltas only when displayed rating or threshold changes."""
+    """Refresh Vivino/Untappd ratings and origin/grape metadata in bulk."""
     data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
     day = args.date or amsterdam_today()
     report: dict[str, Any] = {}
@@ -202,10 +216,32 @@ def cmd_refresh_ratings(args: argparse.Namespace) -> int:
                 old_c = int(m.get("vivino_ratings_count") or 0)
                 new_c = int(f.get("ratings_count") or 0)
                 crossed_threshold = (old_c < 100) != (new_c < 100)
-                if new_r is not None and (new_r != old_r or crossed_threshold):
+                rating_changed = new_r is not None and (new_r != old_r or crossed_threshold)
+
+                new_country = f.get("country")
+                new_region = f.get("region")
+                new_grapes = f.get("grapes") or []
+                meta_changed = (
+                    (new_country and m.get("vivino_country") != new_country)
+                    or (new_region and m.get("vivino_region") != new_region)
+                    or (new_grapes and m.get("vivino_grapes") != new_grapes)
+                    or (len(new_grapes) == 1 and m.get("main_grape") != new_grapes[0])
+                )
+
+                if rating_changed or meta_changed:
                     rec = dict(m)
-                    rec["vivino_rating"] = new_r
-                    rec["vivino_ratings_count"] = new_c
+                    if rating_changed:
+                        rec["vivino_rating"] = new_r
+                        rec["vivino_ratings_count"] = new_c
+                    if new_country:
+                        rec["vivino_country"] = new_country
+                    if new_region:
+                        rec["vivino_region"] = new_region
+                    if new_grapes:
+                        rec["vivino_grapes"] = new_grapes
+                        if len(new_grapes) == 1:
+                            rec["main_grape"] = new_grapes[0]
+                            rec.pop("main_grape_checked", None)
                     updated[key] = rec
                     touched_scopes.add((key[0], drink))
                     changed += 1
@@ -223,10 +259,16 @@ def cmd_refresh_ratings(args: argparse.Namespace) -> int:
                 old_c = int(m.get("ratings_count") or 0)
                 new_c = int(f.get("ratings_count") or 0)
                 crossed_threshold = (old_c < 50) != (new_c < 50)
-                if new_r is not None and (new_r != old_r or crossed_threshold):
+                rating_changed = new_r is not None and (new_r != old_r or crossed_threshold)
+                new_country = f.get("country")
+                country_changed = bool(new_country and m.get("country") != new_country)
+                if rating_changed or country_changed:
                     rec = dict(m)
-                    rec["rating"] = new_r
-                    rec["ratings_count"] = new_c
+                    if rating_changed:
+                        rec["rating"] = new_r
+                        rec["ratings_count"] = new_c
+                    if new_country:
+                        rec["country"] = new_country
                     updated[key] = rec
                     touched_scopes.add((key[0], drink))
                     changed += 1
@@ -348,6 +390,13 @@ def build_parser() -> argparse.ArgumentParser:
     cl.add_argument("--date", default=None)
     cl.add_argument("--limit", type=int, default=0)
     cl.set_defaults(func=cmd_classify)
+
+    cg = sub.add_parser("classify-grapes", help="Pick dominant main_grape for multi-grape matched wines via LLM")
+    cg.add_argument("--date", default=None)
+    cg.add_argument("--limit", type=int, default=0)
+    cg.add_argument("--batch-size", type=int, default=40)
+    cg.add_argument("--workers", type=int, default=6)
+    cg.set_defaults(func=cmd_classify_grapes)
 
     rr = sub.add_parser("refresh-ratings", help="Refresh Vivino/Untappd ratings for already-matched IDs")
     rr.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")

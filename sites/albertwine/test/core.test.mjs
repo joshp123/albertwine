@@ -535,3 +535,82 @@ test("Real supermarket catalogue: non-empty presets, clamped €100 axis, cache 
   assert.equal(vmExtra.axisMaxPrice, ALL_STORES_AXIS_CAP);
   assert.equal(vmExtra.axisClamped, true);
 });
+
+test("Country and main_grape faceted filters update tab counts, cross-counts, and exclude minor blend grapes", () => {
+  const bordeaux = makeWine({
+    sku: "ah:bdx",
+    store: "ah",
+    wine_type: "red",
+    vivino_wine_id: 80001,
+    country: "France",
+    grapes: ["Cabernet Sauvignon", "Merlot", "Petit Verdot"],
+    main_grape: "Cabernet Sauvignon",
+    rating: 4.1,
+    price_eur: 7.49,
+    regular_price_eur: 7.49,
+  });
+  const primitivo = makeWine({
+    sku: "dirk:prim",
+    store: "dirk",
+    wine_type: "red",
+    vivino_wine_id: 80002,
+    country: "Italy",
+    grapes: ["Primitivo"],
+    main_grape: "Primitivo",
+    rating: 4.2,
+    price_eur: 6.99,
+    regular_price_eur: 6.99,
+  });
+  const pinotGrigio = makeWine({
+    sku: "ah:pg",
+    store: "ah",
+    wine_type: "white",
+    vivino_wine_id: 80003,
+    country: "Italy",
+    grapes: ["Pinot Gris/Grigio"],
+    main_grape: "Pinot Gris/Grigio",
+    rating: 3.9,
+    price_eur: 5.99,
+    regular_price_eur: 5.99,
+  });
+
+  let st = makeStateWithWines([bordeaux, primitivo, pinotGrigio]);
+  st = reduce(st, { type: "SET_PRICE_PRESET", presetId: "all" });
+
+  // Unfiltered: both red bottles in universe, Italy has 1 red & 1 white
+  const vmAll = computeViewModel(st, "2026-12-03");
+  assert.equal(vmAll.countsByType.red, 2);
+  assert.equal(vmAll.countsByType.white, 1);
+  assert.equal(vmAll.grapeCounts["Petit Verdot"], undefined, "minor blend grape is not counted as main_grape");
+  assert.equal(vmAll.grapeCounts["Cabernet Sauvignon"], 1);
+  assert.equal(vmAll.grapeCounts["Primitivo"], 1);
+
+  // Filter Country = Italy: tab counts reflect Italy (1 red, 1 white),
+  // Grape counts reflect Italy only (Primitivo=1), Country options still show France=1
+  st = reduce(st, { type: "SELECT_ONLY_COUNTRY", country: "Italy" });
+  const vmItaly = computeViewModel(st, "2026-12-03");
+  assert.equal(vmItaly.countsByType.red, 1);
+  assert.equal(vmItaly.countsByType.white, 1);
+  assert.equal(vmItaly.universe.length, 1);
+  assert.equal(vmItaly.universe[0].sku, "dirk:prim");
+  assert.equal(vmItaly.countryCounts.France, 1, "Country facet excludes itself for multi-select");
+  assert.equal(vmItaly.countryCounts.Italy, 1);
+  assert.equal(vmItaly.grapeCounts.Primitivo, 1);
+  assert.equal(vmItaly.grapeCounts["Cabernet Sauvignon"], undefined);
+
+  // Add France (multi-select): both reds appear again
+  st = reduce(st, { type: "TOGGLE_COUNTRY", country: "France", checked: true });
+  const vmBoth = computeViewModel(st, "2026-12-03");
+  assert.equal(vmBoth.universe.length, 2);
+
+  // Filter Grape = Cabernet Sauvignon: only Bordeaux matches; Clear resets content filters
+  st = reduce(st, { type: "SELECT_ONLY_GRAPE", grape: "Cabernet Sauvignon" });
+  const vmCab = computeViewModel(st, "2026-12-03");
+  assert.equal(vmCab.universe.length, 1);
+  assert.equal(vmCab.universe[0].sku, "ah:bdx");
+
+  st = reduce(st, { type: "CLEAR_CONTENT_FILTERS" });
+  assert.equal(st.selectedCountries.size, 0);
+  assert.equal(st.selectedGrapes.size, 0);
+  assert.equal(st.styleId, "all");
+});

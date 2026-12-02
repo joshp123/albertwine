@@ -296,10 +296,31 @@ export function getBottleStyle(w) {
   return { id: "unknown", label: "—", description: w.taste_note || null };
 }
 
+export function getWineMainGrape(w) {
+  if (typeof w.main_grape === "string" && w.main_grape.length > 0) {
+    return w.main_grape;
+  }
+  if (Array.isArray(w.grapes) && w.grapes.length === 1 && w.grapes[0]) {
+    return w.grapes[0];
+  }
+  return null;
+}
+
+export function matchesWineCountry(w, selectedCountries) {
+  if (!selectedCountries || selectedCountries.size === 0) return true;
+  return Boolean(w.country && selectedCountries.has(w.country));
+}
+
+export function matchesWineGrape(w, selectedGrapes) {
+  if (!selectedGrapes || selectedGrapes.size === 0) return true;
+  const mg = getWineMainGrape(w);
+  return Boolean(mg && selectedGrapes.has(mg));
+}
+
 export function getOriginParts(w) {
   const loc = [w.region, w.country].filter(Boolean);
   const uniqueLoc = loc.filter((v, i) => i === 0 || v !== loc[i - 1]);
-  const grape = Array.isArray(w.grapes) && w.grapes.length ? w.grapes[0] : "";
+  const grape = getWineMainGrape(w) || (Array.isArray(w.grapes) && w.grapes.length ? w.grapes[0] : "");
   return {
     location: uniqueLoc.join(", "),
     grape,
@@ -606,6 +627,8 @@ let vmCacheValue = null;
 
 export function getViewModelCacheKey(state, todayNl = getAmsterdamToday()) {
   const storesKey = [...state.selectedStores].sort().join(",");
+  const countriesKey = [...(state.selectedCountries || [])].sort().join(",");
+  const grapesKey = [...(state.selectedGrapes || [])].sort().join(",");
   return [
     state.catalog.version,
     todayNl,
@@ -617,6 +640,8 @@ export function getViewModelCacheKey(state, todayNl = getAmsterdamToday()) {
     state.priceWindow.presetId,
     state.sortBy,
     storesKey,
+    countriesKey,
+    grapesKey,
   ].join("|");
 }
 
@@ -634,20 +659,43 @@ export function clearViewModelCache() {
   vmCacheValue = null;
 }
 
+function buildSortedFacetOptions(countsMap, selectedSet) {
+  const seen = new Set(Object.keys(countsMap));
+  if (selectedSet) {
+    for (const v of selectedSet) {
+      if (!seen.has(v)) {
+        countsMap[v] = 0;
+        seen.add(v);
+      }
+    }
+  }
+  return Object.entries(countsMap)
+    .map(([value, count]) => ({ value, count }))
+    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+}
+
 export function computeViewModel(state, todayNl = getAmsterdamToday()) {
   const allWines = state.catalog.wines;
   const bonusMode = state.bonusMode || "all";
   const selectedStores = state.selectedStores;
+  const selectedCountries = state.selectedCountries || new Set();
+  const selectedGrapes = state.selectedGrapes || new Set();
 
   const hasExtraStores = [...selectedStores].some((id) => getStoreMeta(id).group !== "supermarket");
   const resolvedAll = allWines.map((w) => resolveActivePricing(w, todayNl, bonusMode));
 
-  // Deduplicated counts per store for the active wine type
+  const styleDefs = STYLE_FILTERS[state.wineType] || STYLE_FILTERS.red;
+  const activeStyleDef = styleDefs.find((d) => d.id === state.styleId) || styleDefs[0];
+
+  // Deduplicated counts per store for the active wine type + active flavour/country/grape filters
   const storeCounts = Object.fromEntries(ALL_STORE_IDS.map((id) => [id, 0]));
   const storeSeenKeys = Object.fromEntries(ALL_STORE_IDS.map((id) => [id, new Set()]));
   for (const w of resolvedAll) {
     if (!isChartEligible(w)) continue;
     if (w.wine_type !== state.wineType) continue;
+    if (!activeStyleDef.match(w)) continue;
+    if (!matchesWineCountry(w, selectedCountries)) continue;
+    if (!matchesWineGrape(w, selectedGrapes)) continue;
     if (storeCounts[w.store] === undefined) continue;
     const dedupKey = getWineGroupKey(w) || String(w.sku);
     if (!storeSeenKeys[w.store].has(dedupKey)) {
@@ -659,24 +707,49 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
   const storeScoped = resolvedAll.filter((w) => isChartEligible(w) && selectedStores.has(w.store));
   const dedupedAllTypes = deduplicateByVivino(storeScoped);
 
+  // Tab counts reflect selected shops + country + grape (not per-type flavour or price)
   const countsByType = { red: 0, white: 0, rose: 0, sparkling: 0 };
   for (const w of dedupedAllTypes) {
+    if (!matchesWineCountry(w, selectedCountries) || !matchesWineGrape(w, selectedGrapes)) continue;
     if (countsByType[w.wine_type] !== undefined) countsByType[w.wine_type] += 1;
   }
 
   const typePool = dedupedAllTypes.filter((w) => w.wine_type === state.wineType);
 
-  const styleDefs = STYLE_FILTERS[state.wineType] || STYLE_FILTERS.red;
+  // Faceted Flavour counts: scoped by type + shops + country + grape
+  const stylePool = typePool.filter(
+    (w) => matchesWineCountry(w, selectedCountries) && matchesWineGrape(w, selectedGrapes)
+  );
   const styleCounts = {};
   for (const def of styleDefs) {
-    styleCounts[def.id] = typePool.filter((w) => def.match(w)).length;
+    styleCounts[def.id] = stylePool.filter((w) => def.match(w)).length;
   }
 
-  const activeStyleDef = styleDefs.find((d) => d.id === state.styleId) || styleDefs[0];
+  // Faceted Country counts: scoped by type + shops + flavour + grape (excluding country itself)
+  const countryCounts = {};
+  for (const w of typePool) {
+    if (!activeStyleDef.match(w) || !matchesWineGrape(w, selectedGrapes)) continue;
+    if (w.country) countryCounts[w.country] = (countryCounts[w.country] || 0) + 1;
+  }
+  const countryOptions = buildSortedFacetOptions(countryCounts, selectedCountries);
+
+  // Faceted Grape counts: scoped by type + shops + flavour + country (excluding grape itself)
+  const grapeCounts = {};
+  for (const w of typePool) {
+    if (!activeStyleDef.match(w) || !matchesWineCountry(w, selectedCountries)) continue;
+    const mg = getWineMainGrape(w);
+    if (mg) grapeCounts[mg] = (grapeCounts[mg] || 0) + 1;
+  }
+  const grapeOptions = buildSortedFacetOptions(grapeCounts, selectedGrapes);
 
   // Single true market universe for the selected week (never lower the Pareto frontier)
   const universe = typePool
-    .filter((w) => activeStyleDef.match(w))
+    .filter(
+      (w) =>
+        activeStyleDef.match(w) &&
+        matchesWineCountry(w, selectedCountries) &&
+        matchesWineGrape(w, selectedGrapes)
+    )
     .sort(
       (a, b) =>
         a.price_eur - b.price_eur ||
@@ -743,12 +816,19 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
 
   // Count available this-week / next-week deals (filter before grouping)
   const rawThisWeek = storeScoped.filter(
-    (w) => w.wine_type === state.wineType && activeStyleDef.match(w) && w.has_this_week_deal
+    (w) =>
+      w.wine_type === state.wineType &&
+      activeStyleDef.match(w) &&
+      matchesWineCountry(w, selectedCountries) &&
+      matchesWineGrape(w, selectedGrapes) &&
+      w.has_this_week_deal
   );
   const rawNextWeek = storeScoped.filter(
     (w) =>
       w.wine_type === state.wineType &&
       activeStyleDef.match(w) &&
+      matchesWineCountry(w, selectedCountries) &&
+      matchesWineGrape(w, selectedGrapes) &&
       Boolean(
         w.upcoming_bonus &&
           w.regular_price_eur != null &&
@@ -842,6 +922,10 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
     styleDefs,
     styleCounts,
     activeStyleDef,
+    countryCounts,
+    countryOptions,
+    grapeCounts,
+    grapeOptions,
     universe: points,
     frontier,
     frontierAt,

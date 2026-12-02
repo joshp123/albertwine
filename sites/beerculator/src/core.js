@@ -412,6 +412,11 @@ export function getTabMeta(id) {
   return BEER_TABS.find((t) => t.id === id) || BEER_TABS[0];
 }
 
+export function matchesBeerCountry(b, selectedCountries) {
+  if (!selectedCountries || selectedCountries.size === 0) return true;
+  return Boolean(b.country && selectedCountries.has(b.country));
+}
+
 export function computeViewModel(allBeers, state) {
   const country = state.country || "nl";
   const countryStores = getStoresForCountry(country);
@@ -422,6 +427,7 @@ export function computeViewModel(allBeers, state) {
   const meta = getAxisMeta(ax, country);
   const todayNl = getAmsterdamToday(country);
   const activeStores = state.stores;
+  const selectedCountries = state.selectedCountries || new Set();
   const bonusMode = country === "gb" ? "current" : state.bonusMode || "current";
 
   const availableStoresSet = new Set();
@@ -446,15 +452,17 @@ export function computeViewModel(allBeers, state) {
     if (!validPacks.length) continue;
     const storesInBeer = new Set(validPacks.map((pk) => pk.store || "ah"));
     const matchesStore = [...storesInBeer].some((st) => activeStores.has(st));
-    if (matchesStore && tabCounts[b.tab] !== undefined) tabCounts[b.tab] += 1;
+    const matchesOrigin = matchesBeerCountry(b, selectedCountries);
+    if (matchesStore && matchesOrigin && tabCounts[b.tab] !== undefined) tabCounts[b.tab] += 1;
     if (activeTabs.has(b.tab)) {
-      if (state.selectedStyles.has(styleKey(b.tab, b.style_group))) {
+      const styleOk = state.selectedStyles.has(styleKey(b.tab, b.style_group));
+      if (styleOk && matchesOrigin) {
         totalAllShopsInTabs += 1;
+        for (const st of storesInBeer) {
+          if (storeCounts[st] !== undefined) storeCounts[st] += 1;
+        }
       }
-      for (const st of storesInBeer) {
-        if (storeCounts[st] !== undefined) storeCounts[st] += 1;
-      }
-      if (matchesStore && state.selectedStyles.has(styleKey(b.tab, b.style_group))) {
+      if (matchesStore && styleOk && matchesOrigin) {
         for (const pk of validPacks) {
           if (!activeStores.has(pk.store || "ah")) continue;
           const up = pk.upcoming_bonus;
@@ -480,6 +488,7 @@ export function computeViewModel(allBeers, state) {
       (b.packs || []).some((pk) => !isTapKegPack(pk) && activeStores.has(pk.store || "ah"))
   );
 
+  // Faceted style counts: scoped by active tabs + shops + selected countries
   const styleCounts = {};
   for (const t of BEER_TABS) {
     if (!activeTabs.has(t.id)) continue;
@@ -488,9 +497,23 @@ export function computeViewModel(allBeers, state) {
     }
   }
   for (const b of tabPool) {
+    if (!matchesBeerCountry(b, selectedCountries)) continue;
     const k = styleKey(b.tab, b.style_group);
     if (styleCounts[k] !== undefined) styleCounts[k] += 1;
   }
+
+  // Faceted country counts: scoped by active tabs + shops + selected styles (excluding country itself)
+  const countryCounts = {};
+  for (const b of tabPool) {
+    if (!state.selectedStyles.has(styleKey(b.tab, b.style_group))) continue;
+    if (b.country) countryCounts[b.country] = (countryCounts[b.country] || 0) + 1;
+  }
+  for (const c of selectedCountries) {
+    if (countryCounts[c] === undefined) countryCounts[c] = 0;
+  }
+  const countryOptions = Object.entries(countryCounts)
+    .map(([value, count]) => ({ value, count }))
+    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 
   const metricKey = ax === "ppu" ? "eur_per_unit" : "eur_per_litre";
   const wasMetricKey = ax === "ppu" ? "was_per_unit" : "was_per_litre";
@@ -498,6 +521,7 @@ export function computeViewModel(allBeers, state) {
 
   for (const b of tabPool) {
     if (!state.selectedStyles.has(styleKey(b.tab, b.style_group))) continue;
+    if (!matchesBeerCountry(b, selectedCountries)) continue;
     const resolvedPacks = (b.packs || [])
       .filter((pk) => !isTapKegPack(pk) && activeStores.has(pk.store || "ah"))
       .map((pk) => resolvePackPricing(pk, b.abv, todayNl, { bonusMode }))
@@ -656,6 +680,8 @@ export function computeViewModel(allBeers, state) {
     tabCounts,
     storeCounts,
     styleCounts,
+    countryCounts,
+    countryOptions,
     nextWeekCount,
     nextWeekStart,
     universe: points,
@@ -695,7 +721,7 @@ export function searchAllBeers(
     const validPacks = (b.packs || []).filter((pk) => !isTapKegPack(pk));
     if (!validPacks.length) continue;
     const styleLabel = getStyleMeta(b.tab, b.style_group).label;
-    const hay = `${b.display_name} ${b.brewery} ${b.style} ${styleLabel}`.toLowerCase();
+    const hay = `${b.display_name} ${b.brewery} ${b.country || ""} ${b.style} ${styleLabel}`.toLowerCase();
     if (!terms.every((t) => hay.includes(t))) continue;
     const inActive = activeStores
       ? validPacks.some((pk) => activeStores.has(pk.store || "ah"))

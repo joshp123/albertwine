@@ -37,6 +37,7 @@ import {
   safeHttpUrl,
 } from "./state.js";
 import { createBandChart } from "../shared/chart.js";
+import { formatFacetTriggerValue, renderFacetPanel } from "../shared/picker.js";
 import {
   buildClusterItemInnerHtml,
   buildDesktopRowInnerHtml,
@@ -60,6 +61,10 @@ let currentHoverKey = null;
 let lastTriggerEl = null;
 let activeClusterBottles = null;
 let editingHandleWhich = null;
+let countrySearch = "";
+let countryExpanded = false;
+let grapeSearch = "";
+let grapeExpanded = false;
 
 function wineOriginParts(w) {
   const { location, grape } = getOriginParts(w);
@@ -267,6 +272,8 @@ function renderTypeNav(vm) {
   );
   const exactDefaultSupers =
     !appState.catalog.superLoaded &&
+    appState.selectedCountries.size === 0 &&
+    appState.selectedGrapes.size === 0 &&
     summarySuperTotals &&
     superAvail.length > 0 &&
     appState.selectedStores.size === superAvail.length &&
@@ -286,73 +293,147 @@ function renderTypeNav(vm) {
 }
 
 /* ============================================================
-   Style chips (desktop) + Style bottom sheet (mobile)
+   Unified Filter Pickers: Flavour, Country, Grape
    ============================================================ */
-function renderStyleControls(vm) {
-  const wrap = $("style-chips");
-  const key = `${appState.wineType}:${vm.styleDefs.map((d) => d.id).join(",")}`;
-  if (wrap.dataset.styleKey !== key) {
-    wrap.dataset.styleKey = key;
-    wrap.innerHTML = "";
-    for (const def of vm.styleDefs) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "style-chip";
-      btn.dataset.styleId = def.id;
-      btn.innerHTML = `${escapeHtml(def.label)} <span class="chip-count">0</span>`;
-      btn.addEventListener("click", () => {
-        hideStylePopover();
-        dispatch({ type: "SET_STYLE", styleId: def.id });
-      });
-      if (def.id !== "all") {
-        btn.addEventListener("pointerenter", (e) => {
-          if (e.pointerType !== "touch") showStylePopover(btn, def.description);
-        });
-        btn.addEventListener("pointerleave", hideStylePopover);
-        btn.addEventListener("focus", () => showStylePopover(btn, def.description));
-        btn.addEventListener("blur", hideStylePopover);
-      }
-      wrap.appendChild(btn);
-    }
-  }
+function renderFlavourPicker(vm) {
+  const isSet = appState.styleId !== "all";
+  const btn = $("flavour-dropdown-btn");
+  const valEl = $("flavour-dropdown-value");
+  const panel = $("flavour-dropdown-panel");
+  const isOpen = appState.openDropdown === "flavour";
 
-  for (const btn of wrap.querySelectorAll(".style-chip")) {
-    const id = btn.dataset.styleId;
-    const isAct = appState.styleId === id;
-    btn.classList.toggle("active", isAct);
-    btn.setAttribute("aria-pressed", String(isAct));
-    const cntEl = btn.querySelector(".chip-count");
-    if (cntEl) cntEl.textContent = (vm.styleCounts[id] || 0).toLocaleString("en-US");
-  }
+  valEl.textContent = isSet ? vm.activeStyleDef.label : "Any";
+  btn.classList.toggle("is-set", isSet);
+  btn.setAttribute("aria-expanded", String(isOpen));
 
-  // Mobile Style button: label left, live count right before caret (zero middots)
-  const activeCount = (vm.styleCounts[vm.activeStyleDef.id] || 0).toLocaleString("en-US");
-  $("style-sheet-label").textContent = vm.activeStyleDef.label;
-  $("style-sheet-count").textContent = activeCount;
-  $("style-sheet-btn").setAttribute("aria-expanded", String(appState.styleSheetOpen));
+  panel.hidden = !isOpen;
+  panel.setAttribute("aria-modal", String(isOpen && isMobileViewport()));
+  if (!isOpen) return;
 
-  const sheetPanel = $("style-sheet-panel");
-  sheetPanel.hidden = !appState.styleSheetOpen;
-  if (appState.styleSheetOpen) {
-    const list = $("style-sheet-list");
-    list.innerHTML = "";
-    for (const def of vm.styleDefs) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `style-sheet-opt${appState.styleId === def.id ? " active" : ""}`;
-      btn.innerHTML = `
-        <div class="style-sheet-opt-top">
-          <span>${escapeHtml(def.label)}</span>
-          <span class="store-dd-count">${(vm.styleCounts[def.id] || 0).toLocaleString("en-US")}</span>
-        </div>
-        <div class="style-sheet-opt-desc">${escapeHtml(def.description)}</div>
-      `;
-      btn.addEventListener("click", () => {
-        dispatch({ type: "SET_STYLE", styleId: def.id });
-      });
-      list.appendChild(btn);
-    }
+  panel.textContent = "";
+  const sheetHead = document.createElement("div");
+  sheetHead.className = "store-dd-sheet-head";
+  sheetHead.innerHTML = `<span class="store-dd-sheet-title">Choose flavour</span>`;
+  const doneBtn = document.createElement("button");
+  doneBtn.type = "button";
+  doneBtn.className = "sheet-done-btn";
+  doneBtn.textContent = "Done";
+  doneBtn.addEventListener("click", () => closeActiveModalAndRestoreFocus());
+  sheetHead.appendChild(doneBtn);
+  panel.appendChild(sheetHead);
+
+  const body = document.createElement("div");
+  body.className = "store-dd-body";
+  const section = document.createElement("div");
+  section.className = "store-dd-group";
+  const head = document.createElement("div");
+  head.className = "store-dd-group-head";
+  head.innerHTML = `<span class="store-dd-group-title">Flavour</span>`;
+  section.appendChild(head);
+
+  const list = document.createElement("div");
+  list.className = "store-dd-list";
+  for (const def of vm.styleDefs) {
+    const optBtn = document.createElement("button");
+    optBtn.type = "button";
+    const active = appState.styleId === def.id;
+    optBtn.className = `flavour-opt${active ? " is-active" : ""}`;
+    const labelText = def.id === "all" ? "Any" : def.label;
+    optBtn.innerHTML = `
+      <div class="flavour-opt-top">
+        <span>${escapeHtml(labelText)}</span>
+        <span class="store-dd-count">${(vm.styleCounts[def.id] || 0).toLocaleString("en-US")}</span>
+      </div>
+      <div class="flavour-opt-desc">${escapeHtml(def.description)}</div>
+    `;
+    optBtn.addEventListener("click", () => {
+      dispatch({ type: "SET_STYLE", styleId: def.id });
+    });
+    list.appendChild(optBtn);
   }
+  section.appendChild(list);
+  body.appendChild(section);
+  panel.appendChild(body);
+}
+
+function renderCountryPicker(vm) {
+  const isSet = appState.selectedCountries.size > 0;
+  const btn = $("country-dropdown-btn");
+  const valEl = $("country-dropdown-value");
+  const panel = $("country-dropdown-panel");
+  const isOpen = appState.openDropdown === "country";
+
+  valEl.textContent = formatFacetTriggerValue(appState.selectedCountries, { plural: "countries" });
+  btn.classList.toggle("is-set", isSet);
+  btn.setAttribute("aria-expanded", String(isOpen));
+
+  panel.hidden = !isOpen;
+  panel.setAttribute("aria-modal", String(isOpen && isMobileViewport()));
+  if (!isOpen) return;
+
+  renderFacetPanel(panel, {
+    title: "Choose country",
+    groupTitle: "Country",
+    anyLabel: "Any country",
+    searchPlaceholder: vm.countryOptions.length > 15 ? "Search country..." : null,
+    options: vm.countryOptions,
+    selected: appState.selectedCountries,
+    searchQuery: countrySearch,
+    expanded: countryExpanded,
+    initialLimit: 12,
+    onSearchChange: (q) => {
+      countrySearch = q;
+      renderCountryPicker(lastVm || vm);
+    },
+    onToggleExpanded: (next) => {
+      countryExpanded = next;
+      renderCountryPicker(lastVm || vm);
+    },
+    onToggleValue: (country, checked) => dispatch({ type: "TOGGLE_COUNTRY", country, checked }),
+    onSelectOnly: (country) => dispatch({ type: "SELECT_ONLY_COUNTRY", country }),
+    onReset: () => dispatch({ type: "RESET_COUNTRIES" }),
+    onDone: () => closeActiveModalAndRestoreFocus(),
+  });
+}
+
+function renderGrapePicker(vm) {
+  const isSet = appState.selectedGrapes.size > 0;
+  const btn = $("grape-dropdown-btn");
+  const valEl = $("grape-dropdown-value");
+  const panel = $("grape-dropdown-panel");
+  const isOpen = appState.openDropdown === "grape";
+
+  valEl.textContent = formatFacetTriggerValue(appState.selectedGrapes, { plural: "grapes" });
+  btn.classList.toggle("is-set", isSet);
+  btn.setAttribute("aria-expanded", String(isOpen));
+
+  panel.hidden = !isOpen;
+  panel.setAttribute("aria-modal", String(isOpen && isMobileViewport()));
+  if (!isOpen) return;
+
+  renderFacetPanel(panel, {
+    title: "Choose grape",
+    groupTitle: "Grape",
+    anyLabel: "Any grape",
+    searchPlaceholder: "Search grape...",
+    options: vm.grapeOptions,
+    selected: appState.selectedGrapes,
+    searchQuery: grapeSearch,
+    expanded: grapeExpanded,
+    initialLimit: 12,
+    onSearchChange: (q) => {
+      grapeSearch = q;
+      renderGrapePicker(lastVm || vm);
+    },
+    onToggleExpanded: (next) => {
+      grapeExpanded = next;
+      renderGrapePicker(lastVm || vm);
+    },
+    onToggleValue: (grape, checked) => dispatch({ type: "TOGGLE_GRAPE", grape, checked }),
+    onSelectOnly: (grape) => dispatch({ type: "SELECT_ONLY_GRAPE", grape }),
+    onReset: () => dispatch({ type: "RESET_GRAPES" }),
+    onDone: () => closeActiveModalAndRestoreFocus(),
+  });
 }
 
 /* ============================================================
@@ -531,12 +612,17 @@ function renderStorePicker(vm) {
   const summary = appState.catalog.summary;
 
   const scopeLabel = formatShopTriggerLabel(availableIds);
-  const totalInType = (vm.countsByType[appState.wineType] || 0).toLocaleString("en-US");
-  $("store-dropdown-label").textContent = scopeLabel;
-  $("mobile-store-label").textContent = scopeLabel;
-  $("mobile-store-count").textContent = totalInType;
-  $("store-dropdown-btn").setAttribute("aria-expanded", String(appState.storeSheetOpen));
-  $("mobile-store-btn").setAttribute("aria-expanded", String(appState.storeSheetOpen));
+  const superAvailIds = availableStores.filter((s) => s.group === "supermarket").map((s) => s.id);
+  const isCleared = Boolean(appState.storePickerCleared);
+  const isExactSupers =
+    !isCleared &&
+    superAvailIds.length > 0 &&
+    appState.selectedStores.size === superAvailIds.length &&
+    superAvailIds.every((id) => appState.selectedStores.has(id));
+  const storeBtn = $("store-dropdown-btn");
+  $("store-dropdown-value").textContent = scopeLabel;
+  storeBtn.classList.toggle("is-set", availableIds.length > 0 && !isExactSupers);
+  storeBtn.setAttribute("aria-expanded", String(appState.storeSheetOpen));
 
   const domKey = availableIds.join(",");
   if (domKey !== lastStoreDomKey) {
@@ -577,24 +663,21 @@ function renderStorePicker(vm) {
     }
   }
 
-  const isCleared = Boolean(appState.storePickerCleared);
   const hintBar = $("store-dd-hint");
   if (hintBar) hintBar.hidden = !isCleared;
   const doneBtn = $("store-dd-done-btn");
   if (doneBtn) doneBtn.disabled = isCleared;
 
-  const superAvailIds = availableStores.filter((s) => s.group === "supermarket").map((s) => s.id);
-  const isExactSupers =
-    !isCleared &&
-    superAvailIds.length > 0 &&
-    appState.selectedStores.size === superAvailIds.length &&
-    superAvailIds.every((id) => appState.selectedStores.has(id));
   const isExactAll =
     !isCleared && availableIds.length > 0 && appState.selectedStores.size === availableIds.length;
   $("store-dd-preset-super")?.classList.toggle("is-active", isExactSupers);
   $("store-dd-preset-all")?.classList.toggle("is-active", isExactAll);
   $("store-dd-clear-btn")?.classList.toggle("is-active", isCleared);
 
+  const hasContentFilters =
+    appState.styleId !== "all" ||
+    appState.selectedCountries.size > 0 ||
+    appState.selectedGrapes.size > 0;
   const allCountsForType = summary?.store_eligible_counts?.[appState.wineType] || {};
   const extraCountsForType = summary?.extra_store_counts?.[appState.wineType] || {};
 
@@ -617,7 +700,9 @@ function renderStorePicker(vm) {
       s.group === "supermarket" ? appState.catalog.superLoaded : appState.catalog.extraLoaded;
     const cnt = isLoadedForStore
       ? vm.storeCounts[s.id] || 0
-      : allCountsForType[s.id] ?? extraCountsForType[s.id] ?? vm.storeCounts[s.id] ?? 0;
+      : hasContentFilters
+        ? vm.storeCounts[s.id] || 0
+        : allCountsForType[s.id] ?? extraCountsForType[s.id] ?? vm.storeCounts[s.id] ?? 0;
 
     row.classList.toggle("is-checked", checked);
     const cb = row.querySelector("input");
@@ -864,12 +949,22 @@ function renderTableAndMobile(vm) {
     empty.hidden = false;
     const rangeTxt = formatPriceRange(vm);
     const resetBtn = $("reset-range-btn");
-    resetBtn.dataset.action = "all_prices";
-    if (vm.dominatedBy) {
+    const hasContentFilters =
+      appState.styleId !== "all" ||
+      appState.selectedCountries.size > 0 ||
+      appState.selectedGrapes.size > 0;
+    if (!vm.universe.length && hasContentFilters) {
+      resetBtn.dataset.action = "clear_filters";
+      $("empty-msg").textContent =
+        `No ${getWineTypeMeta(appState.wineType).plural} match these filters.`;
+      resetBtn.textContent = "Clear filters";
+    } else if (vm.dominatedBy) {
+      resetBtn.dataset.action = "all_prices";
       $("empty-msg").textContent =
         `No bottle (${rangeTxt}) beats ${vm.dominatedBy.title} (${formatStore(vm.dominatedBy)}, ${vm.dominatedBy.rating.toFixed(1)}★ at €${vm.dominatedBy.price_eur.toFixed(2)}).`;
       resetBtn.textContent = "Show all prices";
     } else {
+      resetBtn.dataset.action = "all_prices";
       $("empty-msg").textContent = `No top picks in this price range (${rangeTxt}).`;
       resetBtn.textContent = "Show all prices";
     }
@@ -1209,6 +1304,12 @@ function renderDetailDrawer(vm) {
     valueNote = "Not plotted (under 100 Vivino reviews)";
   } else if (!appState.selectedStores.has(w.store)) {
     valueNote = `Sold at ${formatStore(w)} (currently unchecked in Shops)`;
+  } else if (
+    appState.styleId !== "all" ||
+    appState.selectedCountries.size > 0 ||
+    appState.selectedGrapes.size > 0
+  ) {
+    valueNote = "Hidden by active filters";
   } else {
     valueNote = "Not plotted on chart";
   }
@@ -1341,8 +1442,7 @@ function renderBackdropAndScrollLock() {
   const showScrim =
     Boolean(appState.detailBottleKey) ||
     Boolean(activeClusterBottles && activeClusterBottles.length) ||
-    appState.styleSheetOpen ||
-    (appState.storeSheetOpen && isMobileViewport());
+    (Boolean(appState.openDropdown) && isMobileViewport());
   const lockScroll = showScrim || appState.searchOverlay.open;
   $("sheet-scrim").hidden = !showScrim;
   document.body.classList.toggle("is-sheet-open", lockScroll);
@@ -1357,7 +1457,9 @@ function render() {
   lastVm = vm;
 
   renderTypeNav(vm);
-  renderStyleControls(vm);
+  renderFlavourPicker(vm);
+  renderCountryPicker(vm);
+  renderGrapePicker(vm);
   renderStorePicker(vm);
   renderPriceAndBonusControls(vm);
   renderSortHeaders();
@@ -1383,8 +1485,15 @@ function getActiveModalEl() {
   if (appState.searchOverlay.open) return $("search-overlay");
   if (appState.detailBottleKey) return $("detail-drawer");
   if (activeClusterBottles?.length) return $("cluster-sheet-panel");
-  if (appState.styleSheetOpen) return $("style-sheet-panel");
-  if (appState.storeSheetOpen && isMobileViewport()) return $("store-dropdown-panel");
+  if (appState.openDropdown && isMobileViewport()) {
+    const panelIds = {
+      flavour: "flavour-dropdown-panel",
+      country: "country-dropdown-panel",
+      grape: "grape-dropdown-panel",
+      store: "store-dropdown-panel",
+    };
+    return $(panelIds[appState.openDropdown]) || null;
+  }
   return null;
 }
 
@@ -1412,36 +1521,29 @@ function handleTabTrap(e) {
    Event wiring
    ============================================================ */
 function wireEvents() {
-  $("store-dropdown-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    closeTransientPopovers();
-    lastTriggerEl = $("store-dropdown-btn");
-    dispatch({ type: "SET_STORE_SHEET_OPEN", open: !appState.storeSheetOpen });
-  });
+  const dropdownBindings = [
+    ["flavour", "flavour-dropdown-btn", "flavour-dropdown-panel"],
+    ["country", "country-dropdown-btn", "country-dropdown-panel"],
+    ["grape", "grape-dropdown-btn", "grape-dropdown-panel"],
+    ["store", "store-dropdown-btn", "store-dropdown-panel"],
+  ];
 
-  $("mobile-store-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    closeTransientPopovers();
-    lastTriggerEl = $("mobile-store-btn");
-    dispatch({ type: "SET_STORE_SHEET_OPEN", open: !appState.storeSheetOpen });
-    if (appState.storeSheetOpen) {
-      requestAnimationFrame(() => $("store-dropdown-panel").querySelector("button, input")?.focus());
-    }
-  });
+  for (const [which, btnId, panelId] of dropdownBindings) {
+    $(btnId).addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeTransientPopovers();
+      lastTriggerEl = $(btnId);
+      const next = appState.openDropdown === which ? null : which;
+      if (next !== "country") countrySearch = "";
+      if (next !== "grape") grapeSearch = "";
+      dispatch({ type: "SET_OPEN_DROPDOWN", which: next });
+      if (next && isMobileViewport()) {
+        requestAnimationFrame(() => $(panelId).querySelector("button, input")?.focus());
+      }
+    });
+    $(panelId).addEventListener("click", (e) => e.stopPropagation());
+  }
 
-  $("store-dropdown-panel").addEventListener("click", (e) => e.stopPropagation());
-
-  $("style-sheet-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    closeTransientPopovers();
-    lastTriggerEl = $("style-sheet-btn");
-    dispatch({ type: "SET_STYLE_SHEET_OPEN", open: !appState.styleSheetOpen });
-    if (appState.styleSheetOpen) {
-      requestAnimationFrame(() => $("style-sheet-close")?.focus());
-    }
-  });
-
-  $("style-sheet-close").addEventListener("click", () => closeActiveModalAndRestoreFocus());
   $("cluster-sheet-close").addEventListener("click", () => closeActiveModalAndRestoreFocus());
   $("sheet-scrim").addEventListener("click", () => closeActiveModalAndRestoreFocus());
   $("drawer-close").addEventListener("click", () => closeActiveModalAndRestoreFocus());
@@ -1480,7 +1582,10 @@ function wireEvents() {
   }
 
   $("reset-range-btn").addEventListener("click", () => {
-    if ($("reset-range-btn").dataset.action === "all_prices") {
+    const act = $("reset-range-btn").dataset.action;
+    if (act === "clear_filters") {
+      dispatch({ type: "CLEAR_CONTENT_FILTERS" });
+    } else if (act === "all_prices") {
       dispatch({ type: "SET_PRICE_PRESET", presetId: "all" });
     } else {
       dispatch({ type: "RESET_PRICE_AND_BONUS" });
@@ -1546,10 +1651,12 @@ function wireEvents() {
     if (!e.target.closest("#desktop-search-wrap")) {
       $("desktop-search-results").hidden = true;
     }
-    if (appState.storeSheetOpen && !isMobileViewport() && !e.target.closest("#store-picker")) {
-      dispatch({ type: "SET_STORE_SHEET_OPEN", open: false });
+    if (appState.openDropdown && !isMobileViewport() && !e.target.closest(".fx-picker")) {
+      countrySearch = "";
+      grapeSearch = "";
+      dispatch({ type: "SET_OPEN_DROPDOWN", which: null });
     }
-    if (!e.target.closest(".style-hint") && !e.target.closest(".style-chip")) {
+    if (!e.target.closest(".style-hint")) {
       hideStylePopover();
     }
   });

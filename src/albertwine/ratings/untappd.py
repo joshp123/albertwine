@@ -259,7 +259,9 @@ def algolia_batch(
 
 def normalize_untappd_hit(h: dict[str, Any]) -> dict[str, Any]:
     rating = h.get("rating_score")
-    return {
+    brewery_id = h.get("brewery_id")
+    country = h.get("brewery_country") or h.get("country")
+    out: dict[str, Any] = {
         "bid": int(h["bid"]),
         "beer_name": h.get("beer_name") or "",
         "brewery_name": h.get("brewery_name") or "",
@@ -272,6 +274,62 @@ def normalize_untappd_hit(h: dict[str, Any]) -> dict[str, Any]:
         "beer_slug": h.get("beer_slug"),
         "beer_label": h.get("beer_label_hd") or h.get("beer_label"),
     }
+    if brewery_id is not None and str(brewery_id).isdigit():
+        out["brewery_id"] = int(brewery_id)
+    if isinstance(country, str) and country.strip():
+        out["country"] = country.strip()
+    return out
+
+
+def fetch_brewery_countries(
+    brewery_ids: list[int],
+    *,
+    batch_size: int = 500,
+    workers: int = 4,
+) -> dict[int, str]:
+    """Fetch brewery country names by brewery_id from Untappd's public Algolia brewery index."""
+    unique_ids = sorted({int(b) for b in brewery_ids if b})
+    if not unique_ids:
+        return {}
+    batches = [unique_ids[i : i + batch_size] for i in range(0, len(unique_ids), batch_size)]
+
+    def _fetch(batch: list[int]) -> dict[int, str]:
+        payload = {
+            "requests": [
+                {
+                    "indexName": "brewery",
+                    "objectID": str(bid),
+                    "attributesToRetrieve": ["brewery_id", "brewery_country"],
+                }
+                for bid in batch
+            ]
+        }
+        req = urllib.request.Request(
+            OBJECTS_URL,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=_algolia_headers(),
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        out: dict[int, str] = {}
+        for item in data.get("results") or []:
+            if not item or not item.get("brewery_id"):
+                continue
+            ctry = (item.get("brewery_country") or "").strip()
+            if ctry:
+                out[int(item["brewery_id"])] = ctry
+        return out
+
+    merged: dict[int, str] = {}
+    if len(batches) == 1 or workers <= 1:
+        for b in batches:
+            merged.update(_fetch(b))
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            for res in pool.map(_fetch, batches):
+                merged.update(res)
+    return merged
 
 
 def fetch_beers_by_ids(
@@ -279,8 +337,9 @@ def fetch_beers_by_ids(
     *,
     batch_size: int = 500,
     workers: int = 4,
+    include_country: bool = True,
 ) -> dict[int, dict[str, Any]]:
-    """Fetch fresh Untappd beer metadata + ratings by BID via Algolia `/objects`."""
+    """Fetch fresh Untappd beer metadata + ratings (and brewery country) by BID via Algolia `/objects`."""
     unique_bids = sorted({int(b) for b in bids if b})
     if not unique_bids:
         return {}
@@ -312,6 +371,16 @@ def fetch_beers_by_ids(
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
             for res in pool.map(_fetch, batches):
                 merged.update(res)
+
+    if include_country and merged:
+        brewery_ids = [int(v["brewery_id"]) for v in merged.values() if v.get("brewery_id") and not v.get("country")]
+        if brewery_ids:
+            countries = fetch_brewery_countries(brewery_ids, batch_size=batch_size, workers=workers)
+            for rec in merged.values():
+                brid = rec.get("brewery_id")
+                if brid and not rec.get("country") and int(brid) in countries:
+                    rec["country"] = countries[int(brid)]
+
     return merged
 
 
@@ -666,5 +735,18 @@ def match_beer_listings(
                         "reason": best_reason,
                     }
                 )
+
+    # Populate brewery country on all newly matched results in one batched lookup
+    missing_country_brids = [
+        int(r["brewery_id"])
+        for r in results
+        if r.get("match_status") == "matched" and r.get("brewery_id") and not r.get("country")
+    ]
+    if missing_country_brids:
+        countries = fetch_brewery_countries(missing_country_brids)
+        for r in results:
+            brid = r.get("brewery_id")
+            if brid and not r.get("country") and int(brid) in countries:
+                r["country"] = countries[int(brid)]
 
     return results
