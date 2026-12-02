@@ -1,0 +1,231 @@
+"""End-to-end exporter tests for Albert Wine and Beerculator."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from albertwine.delta import write_daily_delta
+from albertwine.export_beer import build_beer_site
+from albertwine.export_wine import build_wine_site
+
+
+def test_wine_export_keeps_unclassified_and_merges_gall_ah(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    out_dir = tmp_path / "out_wine"
+
+    listings = {
+        ("gall", "wine", "1001"): {
+            "store": "gall",
+            "drink": "wine",
+            "sku": "1001",
+            "title": "Mucho Mas Tinto",
+            "volume_ml": 750,
+            "price_eur": 7.99,
+            "product_url": "https://www.gall.nl/1001",
+        },
+        ("gall_ah", "wine", "9001"): {
+            "store": "gall_ah",
+            "drink": "wine",
+            "sku": "9001",
+            "title": "Mucho Mas Tinto",
+            "volume_ml": 750,
+            "price_eur": 5.99,
+            "regular_price_eur": 7.99,
+            "is_offer": True,
+            "discount_desc": "Bonus",
+            "web_path": "/producten/product/wi9001",
+        },
+        ("ah", "wine", "5001"): {
+            "store": "ah",
+            "drink": "wine",
+            "sku": "5001",
+            "title": "Brand New Unclassified Wine",
+            "wine_type": "white",
+            "volume_ml": 750,
+            "price_eur": 6.49,
+        },
+    }
+    matches = {
+        ("gall", "wine", "1001"): {
+            "store": "gall",
+            "drink": "wine",
+            "sku": "1001",
+            "sellable_wine": True,
+            "color": "red",
+            "volume_ml": 750,
+            "vivino_wine_id": 6266660,
+            "vivino_winery": "Felix Solis",
+            "vivino_name": "Mucho Mas Tinto",
+            "vivino_rating": 4.1,
+            "vivino_ratings_count": 120000,
+            "style": "Rich & fruity",
+        },
+        ("gall_ah", "wine", "9001"): {
+            "store": "gall_ah",
+            "drink": "wine",
+            "sku": "9001",
+            "sellable_wine": True,
+            "color": "red",
+            "volume_ml": 750,
+            "vivino_wine_id": 6266660,
+            "vivino_winery": "Felix Solis",
+            "vivino_name": "Mucho Mas Tinto",
+            "vivino_rating": 4.1,
+            "vivino_ratings_count": 120000,
+            "style": "Rich & fruity",
+        },
+    }
+
+    write_daily_delta(
+        data_dir / "listings",
+        "2026-12-02",
+        listings,
+        touched_scopes={("gall", "wine"), ("gall_ah", "wine"), ("ah", "wine")},
+        status_lines=[
+            {"store": "gall", "drink": "wine", "seen": 1},
+            {"store": "gall_ah", "drink": "wine", "seen": 1},
+            {"store": "ah", "drink": "wine", "seen": 1},
+        ],
+    )
+    write_daily_delta(
+        data_dir / "matches",
+        "2026-12-02",
+        matches,
+        touched_scopes={("gall", "wine"), ("gall_ah", "wine")},
+        status_lines=[
+            {"store": "gall", "drink": "wine", "seen": 1},
+            {"store": "gall_ah", "drink": "wine", "seen": 1},
+        ],
+    )
+
+    summary = build_wine_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02")
+    assert summary["total_active_skus"] == 2  # gall_ah merged into gall, unclassified AH kept
+    assert summary["unclassified_skus"] == 1
+    assert summary["total_matched_eligible"] == 1
+    assert "ah" in summary["store_freshness"]
+
+    wines = json.loads((out_dir / "wines.json").read_text(encoding="utf-8"))["wines"]
+    by_sku = {w["sku"]: w for w in wines}
+    assert by_sku[1001]["price_eur"] == 5.99
+    assert by_sku[1001]["ah_sku"] == 9001
+    assert by_sku[5001]["match_status"] == "unmatched"
+
+
+def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    out_dir = tmp_path / "out_beer"
+
+    listings = {
+        ("ah", "beer", "10"): {
+            "store": "ah",
+            "drink": "beer",
+            "sku": "10",
+            "title": "Hertog Jan Pilsener 6 x 30cl",
+            "pack_count": 6,
+            "unit_ml": 300,
+            "volume_l": 1.8,
+            "price_now_cents": 549,
+            "price_was_cents": 699,
+            "bonus_start_date": "2026-12-01",
+            "bonus_end_date": "2026-12-06",
+            "discount_desc": "Bonus",
+            "web_path": "/producten/product/wi10",
+        },
+        ("ah", "beer", "11"): {
+            "store": "ah",
+            "drink": "beer",
+            "sku": "11",
+            "title": "Hertog Jan PerfectDraft 6L fust",
+            "pack_count": 1,
+            "unit_ml": 6000,
+            "volume_l": 6.0,
+            "price_now_cents": 2499,
+        },
+        ("tesco_uk", "beer_gb", "20"): {
+            "store": "tesco_uk",
+            "drink": "beer_gb",
+            "sku": "20",
+            "title": "Guinness Draught 4 x 440ml",
+            "pack_count": 4,
+            "unit_ml": 440,
+            "volume_l": 1.76,
+            "price_gbp": 5.0,
+            "regular_price_gbp": 6.5,
+            "discount_desc": "£5.00 Clubcard Price",
+            "product_url": "https://www.tesco.com/groceries/en-GB/products/20",
+        },
+    }
+    matches = {
+        ("ah", "beer", "10"): {
+            "store": "ah",
+            "drink": "beer",
+            "sku": "10",
+            "match_status": "matched",
+            "bid": 4010,
+            "beer_name": "Pilsener",
+            "brewery_name": "Hertog Jan",
+            "type_name": "Pilsner - Other",
+            "beer_abv": 5.1,
+            "rating": 3.45,
+            "ratings_count": 200000,
+        },
+        ("ah", "beer", "11"): {
+            "store": "ah",
+            "drink": "beer",
+            "sku": "11",
+            "match_status": "matched",
+            "bid": 4010,
+            "beer_name": "Pilsener",
+            "brewery_name": "Hertog Jan",
+            "type_name": "Pilsner - Other",
+            "beer_abv": 5.1,
+            "rating": 3.45,
+            "ratings_count": 200000,
+        },
+        ("tesco_uk", "beer_gb", "20"): {
+            "store": "tesco_uk",
+            "drink": "beer_gb",
+            "sku": "20",
+            "match_status": "matched",
+            "bid": 4473,
+            "beer_name": "Guinness Draught",
+            "brewery_name": "Guinness",
+            "type_name": "Stout - Irish Dry",
+            "beer_abv": 4.2,
+            "rating": 3.76,
+            "ratings_count": 600000,
+        },
+    }
+
+    write_daily_delta(
+        data_dir / "listings",
+        "2026-12-02",
+        listings,
+        touched_scopes={("ah", "beer"), ("tesco_uk", "beer_gb")},
+        status_lines=[
+            {"store": "ah", "drink": "beer", "seen": 2},
+            {"store": "tesco_uk", "drink": "beer_gb", "seen": 1},
+        ],
+    )
+    write_daily_delta(
+        data_dir / "matches",
+        "2026-12-02",
+        matches,
+        touched_scopes={("ah", "beer"), ("tesco_uk", "beer_gb")},
+        status_lines=[
+            {"store": "ah", "drink": "beer", "seen": 2},
+            {"store": "tesco_uk", "drink": "beer_gb", "seen": 1},
+        ],
+    )
+
+    res = build_beer_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02", today_uk="2026-12-02")
+    assert res["nl"]["published_beers"] == 1
+    assert res["nl"]["stores_sku_coverage"]["ah"]["excluded_keg"] == 1
+    assert res["gb"]["published_beers"] == 1
+
+    gb_beers = json.loads((out_dir / "gb" / "beers.json").read_text(encoding="utf-8"))["beers"]
+    pk = gb_beers[0]["packs"][0]
+    assert pk["price_eur"] == 6.5  # shelf price is headline
+    assert pk["card_price_eur"] == 5.0
+    assert pk["card_label"] == "Clubcard"

@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1c12" />
+  <title>Beerculator: Dutch supermarket beers rated on Untappd</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1c12'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23e5a024'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles/fonts.css" />
+  <link rel="stylesheet" href="./shared/base.css?v=6" />
+  <link rel="stylesheet" href="./styles/tokens.css?v=6" />
+  <link rel="stylesheet" href="./styles/beer.css?v=6" />
+</head>
+<body data-beer-tab="beer">
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-brand-row">
+        <h1 class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg class="brand-glass" viewBox="0 0 24 24" fill="none">
+              <path d="M5.8 7.8h10.2l-.9 11.4a2.3 2.3 0 0 1-2.3 2.1H9a2.3 2.3 0 0 1-2.3-2.1L5.8 7.8Z" class="brand-beer-fill" />
+              <path d="M5.8 7.8h10.2l-.9 11.4a2.3 2.3 0 0 1-2.3 2.1H9a2.3 2.3 0 0 1-2.3-2.1L5.8 7.8Z" class="brand-beer-stroke" stroke-width="1.6" stroke-linejoin="round" />
+              <path d="M15.7 10.4h1.6a2.2 2.2 0 0 1 2.2 2.2v2.1a2.2 2.2 0 0 1-2.2 2.2h-2" class="brand-beer-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M5.2 8a2.2 2.2 0 0 1 1.7-3.3 2.6 2.6 0 0 1 5-.5 2.3 2.3 0 0 1 4.1 1 2 2 0 0 1 .4 2.8Z" class="brand-beer-foam" stroke-width="1.4" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <span>Beerculator</span>
+        </h1>
+        <div class="topbar-mobile-actions">
+          <div class="site-switch country-switch" id="country-switch-mobile" role="group" aria-label="Country" hidden>
+            <button type="button" class="country-btn active" data-country="nl" aria-pressed="true">🇳🇱 NL</button>
+            <button type="button" class="country-btn" data-country="gb" aria-pressed="false">🇬🇧 UK</button>
+          </div>
+          <div class="site-switch site-switch-mobile" role="navigation" aria-label="Switch between Beer and Wine">
+            <span class="site-switch-active" aria-current="page">Beer</span>
+            <a class="site-switch-link" href="https://albertwine.jjpcodes.com" title="Open wine prices">Wine</a>
+          </div>
+          <button
+            type="button"
+            class="mobile-search-btn"
+            id="mobile-search-btn"
+            aria-label="Search for a beer"
+            aria-expanded="false"
+            aria-controls="search-overlay"
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="9" cy="9" r="6" />
+              <line x1="13.5" y1="13.5" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <nav class="type-nav" id="type-nav" role="group" aria-label="Drink categories"></nav>
+
+      <div class="topbar-right">
+        <div class="site-switch country-switch" id="country-switch" role="group" aria-label="Country" hidden>
+          <button type="button" class="country-btn active" data-country="nl" aria-pressed="true">🇳🇱 NL</button>
+          <button type="button" class="country-btn" data-country="gb" aria-pressed="false">🇬🇧 UK</button>
+        </div>
+        <div class="site-switch site-switch-desktop" role="navigation" aria-label="Switch between Beer and Wine">
+          <span class="site-switch-active" aria-current="page">Beer</span>
+          <a class="site-switch-link" href="https://albertwine.jjpcodes.com" title="Open wine prices">Wine</a>
+        </div>
+        <div class="search-wrap" id="desktop-search-wrap">
+          <svg class="search-icon" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="9" r="6" />
+            <line x1="13.5" y1="13.5" x2="18" y2="18" />
+          </svg>
+          <input
+            type="search"
+            id="desktop-search"
+            class="search-input"
+            aria-label="Search for a beer"
+            placeholder="Search for a beer..."
+            autocomplete="off"
+          />
+          <button type="button" class="search-clear-btn" id="desktop-search-clear" aria-label="Clear search" hidden>×</button>
+          <div class="search-results" id="desktop-search-results" role="region" aria-label="Search results" hidden></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="page">
+
+    <!-- Zone 1: Style + Grouped Shop pickers -->
+    <div class="filter-bar filter-bar-beer">
+      <div class="filter-picker" id="style-picker">
+        <span class="filter-label">Style:</span>
+        <button
+          type="button"
+          class="picker-trigger"
+          id="style-dropdown-btn"
+          aria-expanded="false"
+          aria-haspopup="dialog"
+          aria-controls="style-dropdown-panel"
+        >
+          <span class="picker-trigger-label" id="style-dropdown-label">Classic styles</span>
+          <span class="picker-trigger-right">
+            <span class="picker-trigger-count" id="style-dropdown-count">0</span>
+            <span class="picker-caret" aria-hidden="true">▾</span>
+          </span>
+        </button>
+        <div class="store-dropdown-panel style-dropdown-panel" id="style-dropdown-panel" role="dialog" aria-label="Choose beer style" hidden></div>
+      </div>
+
+      <div class="store-picker" id="store-picker">
+        <span class="filter-label">Shops:</span>
+        <button
+          type="button"
+          class="picker-trigger store-dropdown-btn"
+          id="store-dropdown-btn"
+          aria-expanded="false"
+          aria-haspopup="dialog"
+          aria-controls="store-dropdown-panel"
+        >
+          <span class="picker-trigger-label" id="store-dropdown-label">Supermarkets</span>
+          <span class="picker-trigger-right">
+            <span class="picker-trigger-count" id="store-dropdown-count">0</span>
+            <span class="picker-caret" aria-hidden="true">▾</span>
+          </span>
+        </button>
+        <div class="store-dropdown-panel" id="store-dropdown-panel" role="dialog" aria-label="Choose shops" hidden></div>
+      </div>
+    </div>
+
+    <!-- Zone 2: Shared Interactive Log-Price Band Chart -->
+    <section class="chart-surface" aria-label="Beer price compared with Untappd rating">
+      <div class="chart-head">
+        <div class="chart-legend" id="chart-legend"></div>
+        <div class="chart-summary" id="chart-summary"></div>
+      </div>
+
+      <div class="chart-stage" id="chart-stage">
+        <canvas id="band-canvas" class="band-canvas" aria-hidden="true"></canvas>
+        <svg id="band-svg" role="img" aria-label="Beer price compared with Untappd rating"></svg>
+        <div class="chart-tooltip" id="chart-tooltip" hidden></div>
+        <input
+          type="number"
+          id="handle-inline-input"
+          class="handle-inline-input"
+          min="0"
+          step="0.5"
+          aria-label="Edit price boundary"
+          hidden
+        />
+      </div>
+
+      <div class="axis-def" id="axis-def" hidden></div>
+
+      <div class="window-strip" id="window-strip">
+        <div class="window-row-price" id="window-row-price">
+          <div class="seg-group preset-group" id="preset-group" role="group" aria-label="Price range"></div>
+        </div>
+
+        <div class="seg-group bonus-group" id="bonus-group" role="group" aria-label="Bonus week">
+          <button type="button" class="seg-btn active" id="bonus-this-week" data-bonus="current" aria-pressed="true">
+            <span class="bonus-dot" aria-hidden="true"></span>
+            <span>This week's Bonus</span>
+          </button>
+          <button type="button" class="seg-btn" id="bonus-next-week" data-bonus="next_week" aria-pressed="false">
+            <span>Next week's Bonus</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="preview-banner" id="next-week-banner" hidden aria-live="polite">
+      <span id="next-week-banner-text"></span>
+      <button type="button" class="btn-quiet" id="next-week-exit-btn">Back to this week</button>
+    </aside>
+
+    <!-- Zone 3: Top-value beer table + mobile cards (1:1 columns with Albert Wine) -->
+    <main class="table-wrap">
+      <div class="mobile-list-head" id="mobile-list-head">
+        <span class="mobile-list-count" id="mobile-list-count"></span>
+        <div class="mobile-sort" role="group" aria-label="Sort beers">
+          <button type="button" class="sort-btn is-active" id="mobile-sort-rating" data-sort="rating">Untappd ↓</button>
+          <button type="button" class="sort-btn" id="mobile-sort-price" data-sort="price">Price</button>
+        </div>
+      </div>
+
+      <table class="wine-table" id="beer-table" aria-label="Top picks in your price range">
+        <colgroup>
+          <col class="c-wine" />
+          <col class="c-taste" />
+          <col class="c-store" />
+          <col class="c-vivino" />
+          <col class="c-price" />
+          <col class="c-action" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Beer</th>
+            <th>Style</th>
+            <th>Shop</th>
+            <th class="num">
+              <button type="button" class="sort-btn is-active" id="sort-rating" data-sort="rating">Untappd ↓</button>
+            </th>
+            <th class="num">
+              <button type="button" class="sort-btn" id="sort-price" data-sort="price">Price</button>
+            </th>
+            <th class="num">Link</th>
+          </tr>
+        </thead>
+        <tbody id="beer-tbody"></tbody>
+      </table>
+
+      <div class="mobile-list" id="mobile-list"></div>
+
+      <div class="empty-state" id="empty-state" hidden>
+        <p id="empty-msg"></p>
+        <button type="button" class="btn-quiet" id="reset-range-btn">Show all prices</button>
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Shared backdrop scrim -->
+  <div class="sheet-scrim" id="sheet-scrim" hidden></div>
+
+  <!-- Cluster beer picker sheet -->
+  <div class="bottom-sheet" id="cluster-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="cluster-sheet-title" hidden>
+    <div class="sheet-head">
+      <h2 class="sheet-title" id="cluster-sheet-title">Top picks</h2>
+      <button type="button" class="sheet-done-btn" id="cluster-sheet-close">Close</button>
+    </div>
+    <div class="cluster-sheet-list" id="cluster-sheet-list"></div>
+  </div>
+
+  <!-- Dedicated mobile full-screen search overlay -->
+  <div class="search-overlay" id="search-overlay" role="dialog" aria-modal="true" aria-label="Search for a beer" hidden>
+    <div class="search-overlay-head">
+      <div class="search-overlay-field">
+        <svg class="search-overlay-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="9" cy="9" r="6" />
+          <line x1="13.5" y1="13.5" x2="18" y2="18" />
+        </svg>
+        <input
+          type="search"
+          id="mobile-search-input"
+          class="search-overlay-input"
+          placeholder="Search beer, brewery, style..."
+          aria-label="Search for a beer"
+          autocomplete="off"
+        />
+        <button type="button" class="search-clear-btn" id="mobile-search-clear" aria-label="Clear search" hidden>×</button>
+      </div>
+      <button type="button" class="search-cancel-btn" id="mobile-search-cancel">Cancel</button>
+    </div>
+    <div class="search-overlay-meta" id="mobile-search-meta"></div>
+    <div class="search-overlay-list" id="mobile-search-results"></div>
+  </div>
+
+  <!-- Shared floating hover/focus tooltip for style descriptions on desktop -->
+  <div class="style-popover" id="style-popover" role="tooltip" hidden></div>
+
+  <!-- Beer detail slide-over drawer (desktop) / bottom sheet (mobile) -->
+  <div class="drawer" id="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-head">
+      <div class="drawer-hero">
+        <span class="drawer-img-wrap">
+          <img id="drawer-img" src="" alt="" />
+        </span>
+        <div class="drawer-hero-text">
+          <h2 class="drawer-title" id="drawer-title"></h2>
+          <div class="wine-origin meta-row" id="drawer-sub"></div>
+        </div>
+      </div>
+      <button type="button" class="btn-quiet" id="drawer-close" aria-label="Close details">Close</button>
+    </div>
+
+    <div class="drawer-alt" id="drawer-alt" hidden></div>
+    <div class="drawer-kv" id="drawer-kv"></div>
+
+    <div class="drawer-packs-wrap">
+      <div class="packs-heading" id="drawer-packs-heading">All packs across shops</div>
+      <table class="pack-table">
+        <thead>
+          <tr>
+            <th>Shop</th>
+            <th>Pack</th>
+            <th class="num">Shelf</th>
+            <th class="num" id="drawer-col-metric">Per litre</th>
+          </tr>
+        </thead>
+        <tbody id="drawer-packs"></tbody>
+      </table>
+    </div>
+
+    <div class="drawer-actions">
+      <div class="drawer-links-row">
+        <a class="btn-primary" id="drawer-ah-link" href="#" target="_blank" rel="noopener noreferrer">Open shop ↗</a>
+        <a class="btn-secondary" id="drawer-ut-link" href="#" target="_blank" rel="noopener noreferrer">View on Untappd ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js?v=6"></script>
+</body>
+</html>

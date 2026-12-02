@@ -1,0 +1,119 @@
+/* Colour and theme tokens for Albert Wine.
+ * Layout, typography, radii, spacing, and control height live in sites/shared/base.css.
+ * Enforced by scripts/check_tokens.py.
+ */
+
+:root {
+  /* Surfaces */
+  --bg-page: #4d0b1d;
+  --bg-header: #340713;
+  --bg-surface: #f6efe2;
+  --bg-surface-bright: #ffffff;
+  --bg-subtle: #ebe2d2;
+  --bg-hover: #efe6d6;
+  --bg-selected: #eadbc6;
+
+  /* Outer burgundy controls */
+  --outer-chip-bg: #631328;
+  --outer-chip-border: #84263f;
+  --outer-chip-hover: #741830;
+  --outer-ink: #fbf5ea;
+  --outer-ink-bright: #ffffff;
+  --outer-muted: #dfb5bf;
+  --header-input-bg: #4d0b1d;
+  --header-input-border: #7a2339;
+
+  /* Card inks */
+  --ink: #1f0d12;
+  --ink-secondary: #573941;
+  --ink-muted: #7b5a63;
+
+  /* Rules */
+  --card-border: #25060e;
+  --line: #e5dbc9;
+  --line-strong: #c5b5a2;
+
+  /* Semantic primary accent (overridden per colour tab on body[data-wine-type]) */
+  --accent: #8a0e28;
+  --accent-hover: #69091d;
+  --tab-accent: #e03152;
+  --accent-ink: #ffffff;
+
+  /* Legacy --wine aliases kept in sync so wine selectors never break */
+  --wine: #8a0e28;
+  --wine-hover: #69091d;
+  --wine-tab-accent: #e03152;
+  --wine-ink: #ffffff;
+
+  /* Fixed wine-type dot colours for header tabs */
+  --dot-red: #c92444;
+  --dot-white: #e0ac2b;
+  --dot-rose: #e34f77;
+  --dot-sparkling: #cfb16e;
+
+  /* Neutral window / chart chrome */
+  --handle: #2b0610;
+  --dot-below: #c2b3b7;
+  --grid: #e5dbc9;
+  --axis-line: #c5b5a2;
+  --axis-text: #6f5058;
+  --chart-window-fill: rgba(77, 11, 29, 0.065);
+  --bottle-placeholder: #cbbba8;
+
+  /* Albert Heijn Bonus orange (strictly for Bonus deals) */
+  --bonus: #ff7900;
+  --bonus-hover: #e56a00;
+  --bonus-ink: #ffffff;
+  --bonus-tint: #fff4e5;
+  --bonus-tint-border: #f0c080;
+
+  /* Overlays & elevation */
+  --scrim: rgba(20, 4, 9, 0.56);
+  --shadow-sm: 0 1px 2px rgba(31, 13, 18, 0.14);
+  --shadow-md: 0 8px 20px rgba(0, 0, 0, 0.30);
+  --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.40);
+  --shadow-sheet: 0 -10px 32px rgba(0, 0, 0, 0.45);
+}
+
+body[data-wine-type="red"] {
+  --accent: #8a0e28;
+  --accent-hover: #69091d;
+  --tab-accent: #e03152;
+  --wine: #8a0e28;
+  --wine-hover: #69091d;
+  --wine-tab-accent: #e03152;
+}
+
+body[data-wine-type="white"] {
+  --accent: #946100;
+  --accent-hover: #704900;
+  --tab-accent: #e0ac2b;
+  --wine: #946100;
+  --wine-hover: #704900;
+  --wine-tab-accent: #e0ac2b;
+}
+
+body[data-wine-type="rose"] {
+  --accent: #b8224e;
+  --accent-hover: #8f183b;
+  --tab-accent: #e34f77;
+  --wine: #b8224e;
+  --wine-hover: #8f183b;
+  --wine-tab-accent: #e34f77;
+}
+
+body[data-wine-type="sparkling"] {
+  --accent: #7a5916;
+  --accent-hover: #5c420e;
+  --tab-accent: #cfb16e;
+  --wine: #7a5916;
+  --wine-hover: #5c420e;
+  --wine-tab-accent: #cfb16e;
+}
+
+/* Wine-specific header icon fill and tab dots */
+.brand-glass-wine { fill: var(--dot-red); }
+.tab-dot-red { background: var(--dot-red); }
+.tab-dot-white { background: var(--dot-white); }
+.tab-dot-rose { background: var(--dot-rose); }
+.tab-dot-sparkling { background: var(--dot-sparkling); }

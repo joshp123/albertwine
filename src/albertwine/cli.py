@@ -1,0 +1,388 @@
+"""Single CLI entrypoint for collecting, matching, refreshing, building, and serving Albert Wine & Beerculator."""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import http.server
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from albertwine.classify import classify_pending_wines
+from albertwine.delta import (
+    amsterdam_today,
+    check_shrink_guard,
+    default_data_dir,
+    default_repo_root,
+    listing_identity_hash,
+    replay_deltas,
+    write_daily_delta,
+)
+from albertwine.export_beer import build_beer_site
+from albertwine.export_wine import build_wine_site
+from albertwine.ratings import untappd, vivino
+from albertwine.stores import collect_store, stores_for_drink
+
+
+def _drinks_from_arg(drink: str) -> list[str]:
+    if drink == "all":
+        return ["wine", "beer", "beer_gb"]
+    return [drink]
+
+
+def cmd_collect(args: argparse.Namespace) -> int:
+    data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
+    day = args.date or amsterdam_today()
+    drinks = _drinks_from_arg(args.drink)
+    store_filter = {s.strip() for s in (args.stores or []) if s.strip()}
+
+    prev_state, _ = replay_deltas(data_dir / "listings", before_date=day)
+    new_records: dict[tuple[str, str, str], dict[str, Any]] = {}
+    touched_scopes: set[tuple[str, str]] = set()
+    status_lines: list[dict[str, Any]] = []
+    failures = 0
+
+    for drink in drinks:
+        targets = [s for s in stores_for_drink(drink) if not store_filter or s in store_filter]
+        for store in targets:
+            try:
+                rows = collect_store(store, drink)
+            except Exception as exc:
+                failures += 1
+                msg = f"{type(exc).__name__}: {exc}"
+                print(f"[collect] FAIL {store}/{drink}: {msg}", file=sys.stderr)
+                status_lines.append({"store": store, "drink": drink, "error": msg})
+                continue
+
+            # Group by actual record store (e.g. AH wine produces both `ah` and `gall_ah`).
+            by_store: dict[str, list[dict[str, Any]]] = {}
+            for r in rows:
+                by_store.setdefault(str(r["store"]), []).append(r)
+
+            for actual_store, srows in sorted(by_store.items()):
+                prev_cnt = sum(1 for k in prev_state if k[0] == actual_store and k[1] == drink)
+                ok, reason = check_shrink_guard(prev_cnt, len(srows), min_ok=1 if actual_store == "gall_ah" else 10)
+                if not ok and not args.no_shrink_guard:
+                    failures += 1
+                    print(f"[collect] GUARD {actual_store}/{drink}: {reason}", file=sys.stderr)
+                    status_lines.append({"store": actual_store, "drink": drink, "error": f"shrink_guard: {reason}"})
+                    continue
+                touched_scopes.add((actual_store, drink))
+                status_lines.append({"store": actual_store, "drink": drink, "seen": len(srows)})
+                for r in srows:
+                    key = (actual_store, drink, str(r["sku"]))
+                    new_records[key] = r
+                print(f"[collect] OK   {actual_store}/{drink}: {len(srows)} listings", file=sys.stderr)
+
+    if touched_scopes or status_lines:
+        out_path = write_daily_delta(
+            data_dir / "listings",
+            day,
+            new_records,
+            touched_scopes=touched_scopes,
+            status_lines=status_lines,
+        )
+        print(f"[collect] Wrote {out_path}", file=sys.stderr)
+
+    return 1 if failures and not touched_scopes else 0
+
+
+def _classify_pending_beers(
+    *,
+    data_dir: Path,
+    day: str,
+    drink: str,
+    limit: int = 0,
+    stores: set[str] | None = None,
+) -> dict[str, int]:
+    is_gb = drink == "beer_gb"
+    listings, _ = replay_deltas(data_dir / "listings", drink=drink)
+    matches, _ = replay_deltas(data_dir / "matches", drink=drink)
+
+    pending: list[dict[str, Any]] = []
+    for key, listing in sorted(listings.items()):
+        store, _dr, _sku = key
+        if stores and store not in stores:
+            continue
+        lhash = listing_identity_hash(listing)
+        prev = matches.get(key)
+        if prev is not None and (prev.get("listing_hash") in (None, lhash)):
+            continue
+        pending.append(listing)
+
+    if limit > 0:
+        pending = pending[:limit]
+    if not pending:
+        return {"pending": 0, "classified": 0, "matched": 0}
+
+    matched_rows = untappd.match_beer_listings(pending, is_gb=is_gb)
+    updated_matches = {k: dict(v) for k, v in matches.items()}
+    touched_scopes: set[tuple[str, str]] = set()
+    hash_by_key = {(str(r["store"]), str(r["sku"])): listing_identity_hash(r) for r in pending}
+    matched_n = 0
+
+    for m in matched_rows:
+        st = str(m["store"])
+        sku = str(m["sku"])
+        rec = dict(m)
+        rec["listing_hash"] = hash_by_key[(st, sku)]
+        updated_matches[(st, drink, sku)] = {k: v for k, v in rec.items() if v is not None}
+        touched_scopes.add((st, drink))
+        if rec.get("match_status") == "matched":
+            matched_n += 1
+
+    if touched_scopes:
+        status_lines = [
+            {"store": st, "drink": dr, "seen": sum(1 for k in updated_matches if (k[0], k[1]) == (st, dr))}
+            for st, dr in sorted(touched_scopes)
+        ]
+        write_daily_delta(
+            data_dir / "matches",
+            day,
+            updated_matches,
+            touched_scopes=touched_scopes,
+            status_lines=status_lines,
+        )
+
+    return {"pending": len(pending), "classified": len(matched_rows), "matched": matched_n}
+
+
+def cmd_classify(args: argparse.Namespace) -> int:
+    data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
+    day = args.date or amsterdam_today()
+    stores = set(args.stores) if args.stores else None
+    summary: dict[str, Any] = {}
+
+    for drink in _drinks_from_arg(args.drink):
+        if drink == "wine":
+            summary["wine"] = classify_pending_wines(
+                data_dir=data_dir,
+                day=day,
+                limit=args.limit,
+                stores=stores,
+            )
+        else:
+            summary[drink] = _classify_pending_beers(
+                data_dir=data_dir,
+                day=day,
+                drink=drink,
+                limit=args.limit,
+                stores=stores,
+            )
+
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+def cmd_refresh_ratings(args: argparse.Namespace) -> int:
+    """Refresh Vivino/Untappd ratings in bulk; emit match deltas only when displayed rating or threshold changes."""
+    data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
+    day = args.date or amsterdam_today()
+    report: dict[str, Any] = {}
+
+    for drink in _drinks_from_arg(args.drink):
+        matches, _ = replay_deltas(data_dir / "matches", drink=drink)
+        updated = {k: dict(v) for k, v in matches.items()}
+        touched_scopes: set[tuple[str, str]] = set()
+        changed = 0
+
+        if drink == "wine":
+            vids = [int(m["vivino_wine_id"]) for m in matches.values() if m.get("vivino_wine_id")]
+            fresh = vivino.fetch_wines_by_ids(vids)
+            for key, m in matches.items():
+                vid = m.get("vivino_wine_id")
+                if not vid or int(vid) not in fresh:
+                    continue
+                f = fresh[int(vid)]
+                old_r = round(float(m["vivino_rating"]), 2) if m.get("vivino_rating") is not None else None
+                new_r = f.get("rating")
+                old_c = int(m.get("vivino_ratings_count") or 0)
+                new_c = int(f.get("ratings_count") or 0)
+                crossed_threshold = (old_c < 100) != (new_c < 100)
+                if new_r is not None and (new_r != old_r or crossed_threshold):
+                    rec = dict(m)
+                    rec["vivino_rating"] = new_r
+                    rec["vivino_ratings_count"] = new_c
+                    updated[key] = rec
+                    touched_scopes.add((key[0], drink))
+                    changed += 1
+            report["wine"] = {"checked_ids": len(set(vids)), "changed_rows": changed}
+        else:
+            bids = [int(m["bid"]) for m in matches.values() if m.get("bid")]
+            fresh = untappd.fetch_beers_by_ids(bids)
+            for key, m in matches.items():
+                bid = m.get("bid")
+                if not bid or int(bid) not in fresh:
+                    continue
+                f = fresh[int(bid)]
+                old_r = round(float(m["rating"]), 2) if m.get("rating") is not None else None
+                new_r = f.get("rating")
+                old_c = int(m.get("ratings_count") or 0)
+                new_c = int(f.get("ratings_count") or 0)
+                crossed_threshold = (old_c < 50) != (new_c < 50)
+                if new_r is not None and (new_r != old_r or crossed_threshold):
+                    rec = dict(m)
+                    rec["rating"] = new_r
+                    rec["ratings_count"] = new_c
+                    updated[key] = rec
+                    touched_scopes.add((key[0], drink))
+                    changed += 1
+            report[drink] = {"checked_ids": len(set(bids)), "changed_rows": changed}
+
+        if touched_scopes:
+            status_lines = [
+                {"store": st, "drink": dr, "seen": sum(1 for k in updated if (k[0], k[1]) == (st, dr))}
+                for st, dr in sorted(touched_scopes)
+            ]
+            write_daily_delta(
+                data_dir / "matches",
+                day,
+                updated,
+                touched_scopes=touched_scopes,
+                status_lines=status_lines,
+            )
+
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
+    root = default_repo_root()
+    out: dict[str, Any] = {}
+
+    if args.site in ("wine", "all"):
+        w_out = Path(args.out_dir) if args.out_dir and args.site == "wine" else root / "sites" / "albertwine" / "data"
+        out["wine"] = build_wine_site(data_dir=data_dir, out_dir=w_out)
+    if args.site in ("beer", "all"):
+        b_out = Path(args.out_dir) if args.out_dir and args.site == "beer" else root / "sites" / "beerculator" / "data"
+        out["beer"] = build_beer_site(data_dir=data_dir, out_dir=b_out)
+
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    root = default_repo_root()
+    site_dir = root / "sites" / ("albertwine" if args.site == "wine" else "beerculator")
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(site_dir))
+    server = http.server.ThreadingHTTPServer((args.host, args.port), handler)
+    print(f"Serving {site_dir} on http://{args.host}:{args.port}/")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """End-to-end daily job: collect -> classify -> refresh ratings -> build -> optional git commit."""
+    data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
+    day = args.date or amsterdam_today()
+
+    rc = cmd_collect(
+        argparse.Namespace(
+            drink=args.drink,
+            stores=args.stores,
+            date=day,
+            data_dir=str(data_dir),
+            no_shrink_guard=args.no_shrink_guard,
+        )
+    )
+    if rc != 0:
+        return rc
+
+    if not args.no_classify:
+        cmd_classify(
+            argparse.Namespace(
+                drink=args.drink,
+                stores=args.stores,
+                date=day,
+                data_dir=str(data_dir),
+                limit=0,
+            )
+        )
+
+    if not args.no_refresh:
+        cmd_refresh_ratings(
+            argparse.Namespace(
+                drink=args.drink,
+                date=day,
+                data_dir=str(data_dir),
+            )
+        )
+
+    site_arg = "all" if args.drink == "all" else ("wine" if args.drink == "wine" else "beer")
+    cmd_build(argparse.Namespace(site=site_arg, data_dir=str(data_dir), out_dir=None))
+
+    if args.commit:
+        root = default_repo_root()
+        subprocess.run(["git", "-C", str(root), "add", "data/listings", "data/matches"], check=True)
+        diff = subprocess.run(["git", "-C", str(root), "diff", "--cached", "--quiet"])
+        if diff.returncode != 0:
+            subprocess.run(
+                ["git", "-C", str(root), "commit", "-m", f"data: daily scrape {day}"],
+                check=True,
+            )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="albertwine", description="Albert Wine & Beerculator data pipeline and site builder.")
+    p.add_argument("--data-dir", default=None, help="Override data directory (defaults to ./data or $ALBERTWINE_DATA)")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    c = sub.add_parser("collect", help="Scrape store catalogues and append daily listing deltas")
+    c.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
+    c.add_argument("--store", action="append", dest="stores", default=None, help="Limit to specific store(s)")
+    c.add_argument("--date", default=None, help="Override YYYY-MM-DD delta date")
+    c.add_argument("--no-shrink-guard", action="store_true")
+    c.set_defaults(func=cmd_collect)
+
+    cl = sub.add_parser("classify", help="Classify unseen/changed SKUs (LLM for wine, Algolia for beer)")
+    cl.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
+    cl.add_argument("--store", action="append", dest="stores", default=None)
+    cl.add_argument("--date", default=None)
+    cl.add_argument("--limit", type=int, default=0)
+    cl.set_defaults(func=cmd_classify)
+
+    rr = sub.add_parser("refresh-ratings", help="Refresh Vivino/Untappd ratings for already-matched IDs")
+    rr.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
+    rr.add_argument("--date", default=None)
+    rr.set_defaults(func=cmd_refresh_ratings)
+
+    b = sub.add_parser("build", help="Build static site JSON from git delta history")
+    b.add_argument("--site", choices=["wine", "beer", "all"], default="all")
+    b.add_argument("--out-dir", default=None, help="Override output directory when building a single site")
+    b.set_defaults(func=cmd_build)
+
+    s = sub.add_parser("serve", help="Serve a built static site locally")
+    s.add_argument("--site", choices=["wine", "beer"], default="wine")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.set_defaults(func=cmd_serve)
+
+    r = sub.add_parser("run", help="Run collect -> classify -> refresh-ratings -> build end-to-end")
+    r.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
+    r.add_argument("--store", action="append", dest="stores", default=None)
+    r.add_argument("--date", default=None)
+    r.add_argument("--no-classify", action="store_true")
+    r.add_argument("--no-refresh", action="store_true")
+    r.add_argument("--no-shrink-guard", action="store_true")
+    r.add_argument("--commit", action="store_true", help="Commit changed daily delta files to git")
+    r.set_defaults(func=cmd_run)
+
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

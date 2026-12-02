@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+.venv/
+dist/
+build/
+*.egg-info/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.DS_Store
+node_modules/
+sites/albertwine/data/
+sites/beerculator/data/
+.albertwine-cache/
