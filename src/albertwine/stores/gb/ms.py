@@ -3,6 +3,7 @@
 # ///
 """Run with uv run ms_uk.py. Requires Playwright Chromium or --channel chrome."""
 
+import os
 import re
 from urllib.parse import urlencode, urljoin
 
@@ -111,7 +112,7 @@ def normalize_product(page, product, category):
         raise ValueError(f"Unexpected M&S price for {product['id']}: {product['price']}")
     price = money(product.get("price"))
     stock = (product.get("stockLevelIndicator") or {}).get("trackingValue")
-    offer = " · ".join(label.get("text", "") for label in product["labels"] if isinstance(label, dict) and label.get("text")) or None
+    offer = ", ".join(label.get("text", "") for label in product["labels"] if isinstance(label, dict) and label.get("text")) or None
     return normalized(
         store=STORE, sku=product["id"], title=product["title"],
         brand=product["brand"] or "M&S", category=category, size=size, abv=abv, origin=origin, brewer=brewer,
@@ -121,16 +122,13 @@ def normalize_product(page, product, category):
     )
 
 
-def main():
-    parser = parser_for(STORE)
-    parser.add_argument("--channel", help="Browser channel, e.g. chrome")
-    parser.add_argument("--executable-path", help="Path to Chromium/Chrome executable")
-    args = parser.parse_args()
+def collect(*, executable_path=None, channel=None):
     launch_kwargs = {}
-    if args.executable_path:
-        launch_kwargs["executable_path"] = args.executable_path
-    elif args.channel:
-        launch_kwargs["channel"] = args.channel
+    exe = executable_path or os.environ.get("CHROMIUM_BIN", "").strip()
+    if exe:
+        launch_kwargs["executable_path"] = exe
+    elif channel:
+        launch_kwargs["channel"] = channel
     with sync_playwright() as playwright, playwright.chromium.launch(**launch_kwargs) as browser:
         page = browser.new_page()
         select_store(page)
@@ -153,6 +151,18 @@ def main():
         for product, category in unique.values():
             row = normalize_product(page, product, category)
             (beers if row["price_gbp"] is not None else unpriced).append(row)
+    return beers, categories, unique, unpriced
+
+
+def main():
+    parser = parser_for(STORE)
+    parser.add_argument("--channel", help="Browser channel, e.g. chrome")
+    parser.add_argument("--executable-path", help="Path to Chromium/Chrome executable")
+    args = parser.parse_args()
+    beers, categories, unique, unpriced = collect(
+        executable_path=args.executable_path,
+        channel=args.channel,
+    )
     write_snapshot(args.output, STORE, {
         "store_name": FOODHALL, "store_postcode": POSTCODE,
         "category_counts": categories, "catalogue_count": len(unique),

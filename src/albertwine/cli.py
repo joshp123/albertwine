@@ -49,7 +49,14 @@ def cmd_collect(args: argparse.Namespace) -> int:
         targets = [s for s in stores_for_drink(drink) if not store_filter or s in store_filter]
         for store in targets:
             try:
-                rows = collect_store(store, drink)
+                cached_br = None
+                if drink == "beer" and store == "beerrepublic":
+                    cached_br = {
+                        sku: (rec.get("abv"), rec.get("unit_ml"))
+                        for (st, dr, sku), rec in prev_state.items()
+                        if st == "beerrepublic" and dr == "beer" and rec.get("unit_ml") is not None
+                    }
+                rows = collect_store(store, drink, cached_br=cached_br)
             except Exception as exc:
                 failures += 1
                 msg = f"{type(exc).__name__}: {exc}"
@@ -64,7 +71,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
 
             for actual_store, srows in sorted(by_store.items()):
                 prev_cnt = sum(1 for k in prev_state if k[0] == actual_store and k[1] == drink)
-                ok, reason = check_shrink_guard(prev_cnt, len(srows), min_ok=1 if actual_store == "gall_ah" else 10)
+                min_ok = 1 if actual_store in ("gall_ah", "lidl_uk") else 10
+                ok, reason = check_shrink_guard(prev_cnt, len(srows), min_ok=min_ok)
                 if not ok and not args.no_shrink_guard:
                     failures += 1
                     print(f"[collect] GUARD {actual_store}/{drink}: {reason}", file=sys.stderr)

@@ -12,12 +12,17 @@ ALL_NL_BEER_STORES: tuple[str, ...] = NL_BEER_STORES
 ALL_GB_BEER_STORES: tuple[str, ...] = GB_BEER_STORES
 
 
-def collect_store(store: str, drink: str) -> list[dict[str, Any]]:
+def collect_store(
+    store: str,
+    drink: str,
+    *,
+    cached_br: dict[str, tuple[float | None, int | None]] | None = None,
+) -> list[dict[str, Any]]:
     """Collect normalized listings for one `(store, drink)` scope."""
     if drink == "wine":
         return collect_nl_wine(store)
     if drink == "beer":
-        return collect_nl_beer(store)
+        return collect_nl_beer(store, cached_br=cached_br)
     if drink == "beer_gb":
         return collect_gb_beer(store)
     raise ValueError(f"Unsupported drink scope: {drink!r}")

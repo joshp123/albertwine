@@ -4,7 +4,9 @@
 """Run with uv run waitrose_uk.py. Requires Playwright WebKit."""
 
 import json
+import os
 import re
+import sys
 
 from playwright.sync_api import sync_playwright
 
@@ -78,18 +80,20 @@ def normalize_product(page, product, category):
         in_stock=bool(price is not None and not product.get("markedForDelete") and not
                       (product.get("outOfStock") or detail.get("outOfStock"))),
         price=price, regular=float(regular), was=was,
-        offer=" · ".join(dict.fromkeys(labels)) or None, image=product.get("thumbnail"),
+        offer=", ".join(dict.fromkeys(labels)) or None, image=product.get("thumbnail"),
         url=result.get("canonical") or url,
         alcohol_free=any(t.get("name") == "No alcohol" for t in product.get("productTags", [])),
     )
 
 
-def main():
-    parser = parser_for(STORE)
-    parser.add_argument("--browser", choices=("webkit", "firefox"), default="webkit")
-    args = parser.parse_args()
+def collect(*, browser_name=None):
+    chosen = (
+        browser_name
+        or os.environ.get("WAITROSE_BROWSER", "").strip()
+        or ("firefox" if (sys.platform.startswith("linux") or os.environ.get("PLAYWRIGHT_BROWSERS_PATH")) else "webkit")
+    )
     with sync_playwright() as playwright:
-        engine = playwright.firefox if args.browser == "firefox" else playwright.webkit
+        engine = playwright.firefox if chosen == "firefox" else playwright.webkit
         with engine.launch() as browser:
             page = browser.new_page()
             counts = {}
@@ -104,6 +108,14 @@ def main():
                     unique.setdefault(sku, (product, category))
             beers = [normalize_product(page, product, category)
                      for sku, (product, category) in unique.items() if sku not in NON_DRINK_SKUS]
+    return beers, counts, unique
+
+
+def main():
+    parser = parser_for(STORE)
+    parser.add_argument("--browser", choices=("webkit", "firefox"), default="webkit")
+    args = parser.parse_args()
+    beers, counts, unique = collect(browser_name=args.browser)
     write_snapshot(args.output, STORE, {
         "category_counts": counts,
         "inventory_scope": "Waitrose.com online grocery listings without a postcode or booked slot",

@@ -200,9 +200,9 @@ def collect_nl_wine(store: str) -> list[dict[str, Any]]:
 
         raw_rows = collect("wine")
     elif store == "gall":
-        from albertwine.stores.nl.gall import collect
+        from albertwine.stores.nl.gall import collect_normalized
 
-        raw_rows = collect()
+        raw_rows = collect_normalized()
     elif store == "jumbo":
         from albertwine.stores.nl.jumbo import fetch_jumbo_wines
 
@@ -216,9 +216,9 @@ def collect_nl_wine(store: str) -> list[dict[str, Any]]:
 
         raw_rows = fetch_picnic_wines(_picnic_token())
     elif store == "plus":
-        from albertwine.stores.nl.plus import collect
+        from albertwine.stores.nl.plus import collect_normalized
 
-        raw_rows = collect()
+        raw_rows = collect_normalized()
     elif store == "hoogvliet":
         from albertwine.stores.nl.hoogvliet import fetch_hoogvliet_wines
 
@@ -234,7 +234,7 @@ def collect_nl_wine(store: str) -> list[dict[str, Any]]:
     elif store == "aldi":
         from albertwine.stores.nl.aldi import fetch_aldi_wines
 
-        raw_rows, _ = fetch_aldi_wines()
+        raw_rows, _ = fetch_aldi_wines(include_hamersma_only=True)
     elif store == "lidl":
         from albertwine.stores.nl.lidl import fetch_lidl_wines
 
@@ -282,7 +282,12 @@ def collect_nl_wine(store: str) -> list[dict[str, Any]]:
     return out
 
 
-def collect_nl_beer(store: str) -> list[dict[str, Any]]:
+def collect_nl_beer(
+    store: str,
+    *,
+    cached_br: dict[str, tuple[float | None, int | None]] | None = None,
+    br_enrich_limit: int = 40,
+) -> list[dict[str, Any]]:
     if store == "ah":
         from albertwine.stores.nl.ah import collect
 
@@ -291,7 +296,12 @@ def collect_nl_beer(store: str) -> list[dict[str, Any]]:
         from albertwine.stores.nl.beer import run_store
 
         token = _picnic_token() if store == "picnic" else None
-        _, raw_rows, _ = run_store(store, picnic_token=token, cached_br={})
+        _, raw_rows, _ = run_store(
+            store,
+            picnic_token=token,
+            cached_br=cached_br or {},
+            br_enrich_limit=br_enrich_limit,
+        )
     else:
         raise ValueError(f"Unknown NL beer store: {store!r}")
 

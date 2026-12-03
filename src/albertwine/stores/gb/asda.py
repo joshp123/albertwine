@@ -2,7 +2,14 @@
 
 Run with: uv run --with playwright python asda_uk.py
 """
-from albertwine.stores.gb.asda_ocado_common import main, visit
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from albertwine.stores.gb.asda_ocado_common import main, normalize_capture, visit
 
 ROOT = "https://www.asda.com/groceries/beer-wine-spirits"
 BEER = ROOT + "/beer-lager-ales"
@@ -157,6 +164,43 @@ def scrape(page):
     if result["blocked"]:
         meta["detail_blocker"] = result["blocked"]
     return {"meta": meta, "rows": list(rows.values())}
+
+
+def collect() -> list[dict]:
+    """Collect normalized Asda UK beers (uses xvfb-run + headed Chromium on Linux)."""
+    xvfb_run = os.environ.get("XVFB_RUN", "").strip()
+    chromium_bin = os.environ.get("CHROMIUM_BIN", "").strip()
+    if xvfb_run or (sys.platform.startswith("linux") and not os.environ.get("DISPLAY")):
+        xvfb_cmd = xvfb_run or "xvfb-run"
+        with tempfile.TemporaryDirectory(prefix="asda-uk-") as tmpdir:
+            out_path = Path(tmpdir) / "asda_uk.json"
+            cmd = [
+                xvfb_cmd,
+                "-a",
+                "-s",
+                "-screen 0 1366x900x24",
+                sys.executable,
+                "-m",
+                "albertwine.stores.gb.asda",
+                "--headed",
+                "--output",
+                str(out_path),
+            ]
+            if chromium_bin:
+                cmd.extend(["--executable-path", chromium_bin])
+            subprocess.run(cmd, check=True)
+            data = json.loads(out_path.read_text(encoding="utf-8"))
+            return list(data.get("beers") or [])
+
+    from playwright.sync_api import sync_playwright
+
+    launch_kwargs: dict = {"headless": True}
+    if chromium_bin:
+        launch_kwargs["executable_path"] = chromium_bin
+    with sync_playwright() as playwright, playwright.chromium.launch(**launch_kwargs) as browser:
+        capture = scrape(browser.new_page(viewport={"width": 1280, "height": 800}))
+    beers, _ = normalize_capture("asda_uk", capture)
+    return beers
 
 
 if __name__ == "__main__":

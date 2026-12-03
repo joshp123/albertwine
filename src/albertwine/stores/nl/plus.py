@@ -6,6 +6,7 @@ stops the run. --cards accepts previously captured JSONL product arrays.
 """
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 
@@ -20,8 +21,12 @@ DATA_ACTION = "/ProductLists/PLP_Content/DataActionGetProductListAndCategoryInfo
 def collect():
     from playwright.sync_api import sync_playwright
     captured = []
+    launch_kwargs = {"headless": True}
+    chromium_bin = os.environ.get("CHROMIUM_BIN", "").strip()
+    if chromium_bin:
+        launch_kwargs["executable_path"] = chromium_bin
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(**launch_kwargs)
         page = browser.new_page()
         def capture(request):
             if DATA_ACTION in request.url and request.post_data:
@@ -127,6 +132,14 @@ def normalize(p):
             "image_url": p.get("ImageURL") or None, "product_url": BASE + "/product/" + p["Slug"],
             "offline_sale_only": offline_only,
             "data_source": "product_card" if p.get("_dom_only") else "product_list"}
+
+
+def collect_normalized():
+    items = collect()
+    wines = [normalize(item) for item in items if is_wine(item) and not item.get("CitrusAdId")]
+    if not wines:
+        raise ValueError("Empty PLUS wine catalogue")
+    return wines
 
 
 def main():

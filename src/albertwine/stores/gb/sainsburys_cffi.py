@@ -112,11 +112,7 @@ def fetch_page(sess: requests.Session, path: str, page: int) -> dict:
     return {"total": total, "products": products, "next": has_next}
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--output", type=Path, required=True)
-    args = ap.parse_args()
-
+def fetch_catalogs() -> list[dict]:
     sess = requests.Session(impersonate="chrome131")
     catalogs = []
     for path in PATHS:
@@ -132,8 +128,24 @@ def main() -> None:
             more = res["next"]
             page += 1
         catalogs.append({"url": BASE + path, "total": first["total"], "pages": pages})
+    return catalogs
 
-    sainsburys_py = Path(__file__).resolve().parent / "sainsburys_uk.py"
+
+def scrape() -> list[dict]:
+    from albertwine.stores.gb import common, sainsburys
+
+    catalogs = fetch_catalogs()
+    beers, _ = common.normalize_sources(sainsburys.STORE, catalogs, sainsburys.convert)
+    return beers
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--output", type=Path, required=True)
+    args = ap.parse_args()
+
+    catalogs = fetch_catalogs()
+    sainsburys_py = Path(__file__).resolve().parent / "sainsburys.py"
     proc = subprocess.run(
         [sys.executable, str(sainsburys_py), "--input", "-", "--output", str(args.output)],
         input=json.dumps(catalogs).encode("utf-8"),

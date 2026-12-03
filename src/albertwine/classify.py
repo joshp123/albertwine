@@ -121,6 +121,7 @@ def classify_pending_wines(
     day: str | None = None,
     limit: int = 0,
     batch_size: int = 20,
+    workers: int = 6,
     stores: set[str] | None = None,
 ) -> dict[str, int]:
     """Classify unseen or identity-changed wine listings and write daily match deltas."""
@@ -164,8 +165,10 @@ def classify_pending_wines(
     touched_scopes: set[tuple[str, str]] = set()
     classified = 0
     matched = 0
+    failed_batches = 0
 
-    for i in range(0, len(pending), batch_size):
+    chunks_data: list[tuple[int, list[tuple[tuple[str, str, str], dict[str, Any], str]], list[dict[str, Any]], dict[tuple[str, str], dict[int, dict[str, Any]]]]] = []
+    for idx, i in enumerate(range(0, len(pending), batch_size)):
         chunk = pending[i : i + batch_size]
         batch_payload: list[dict[str, Any]] = []
         allowed_cands: dict[tuple[str, str], dict[int, dict[str, Any]]] = {}
@@ -194,17 +197,63 @@ def classify_pending_wines(
                     "vivino_candidates": list(cands_by_id.values())[:10],
                 }
             )
+        chunks_data.append((idx, chunk, batch_payload, allowed_cands))
 
-        rows = _call_openai_compat(batch_payload, api_url=api_url, model=model, api_key=api_key)
+    def _run_batch(
+        idx: int,
+        payload: list[dict[str, Any]],
+    ) -> tuple[int, list[dict[str, Any]] | None, str | None]:
+        for attempt in range(3):
+            try:
+                rows = _call_openai_compat(payload, api_url=api_url, model=model, api_key=api_key)
+                return idx, rows, None
+            except Exception as exc:
+                if attempt == 2:
+                    return idx, None, f"{type(exc).__name__}: {exc}"
+        return idx, None, "unknown error"
+
+    done_batches = 0
+    results_by_idx: dict[int, tuple[list[dict[str, Any]] | None, str | None]] = {}
+    if workers <= 1 or len(chunks_data) <= 1:
+        for idx, _chunk, payload, _allowed in chunks_data:
+            _, rows, err = _run_batch(idx, payload)
+            results_by_idx[idx] = (rows, err)
+            done_batches += 1
+            if err:
+                print(f"[classify] batch {idx + 1}/{len(chunks_data)} failed: {err}", file=sys.stderr)
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            futs = [pool.submit(_run_batch, idx, payload) for idx, _chunk, payload, _allowed in chunks_data]
+            for fut in concurrent.futures.as_completed(futs):
+                idx, rows, err = fut.result()
+                results_by_idx[idx] = (rows, err)
+                done_batches += 1
+                if err:
+                    print(f"[classify] batch {idx + 1}/{len(chunks_data)} failed: {err}", file=sys.stderr)
+                elif done_batches % 5 == 0 or done_batches == len(chunks_data):
+                    print(f"[classify] {done_batches}/{len(chunks_data)} batches done", file=sys.stderr)
+
+    for idx, chunk, _payload, allowed_cands in chunks_data:
+        rows, err = results_by_idx[idx]
+        if err or rows is None:
+            failed_batches += 1
+            continue
         hash_map = {(k[0], k[2]): h for k, _, h in chunk}
 
         for r in rows:
+            if not isinstance(r, dict):
+                continue
             st = str(r.get("store") or "")
             sku = str(r.get("sku") or "")
             if (st, sku) not in allowed_cands:
                 continue
             vid = r.get("vivino_wine_id")
-            cand = allowed_cands[(st, sku)].get(int(vid)) if vid else None
+            cand = None
+            if vid is not None:
+                try:
+                    cand = allowed_cands[(st, sku)].get(int(vid))
+                except (TypeError, ValueError):
+                    cand = None
             if vid and not cand:
                 # Never accept hallucinated Vivino IDs not returned by Algolia search.
                 vid = None
@@ -248,7 +297,6 @@ def classify_pending_wines(
             classified += 1
             if cand:
                 matched += 1
-        print(f"Classified {min(i + batch_size, len(pending))}/{len(pending)} wine SKUs...", file=sys.stderr)
 
     if touched_scopes:
         status_lines = [
@@ -267,7 +315,7 @@ def classify_pending_wines(
             status_lines=status_lines,
         )
 
-    return {"pending": len(pending), "classified": classified, "matched": matched}
+    return {"pending": len(pending), "classified": classified, "matched": matched, "failed_batches": failed_batches}
 
 
 def classify_main_grapes(

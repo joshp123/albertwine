@@ -67,7 +67,7 @@ def normalize(store, raw):
     }
 
 
-def save(store, capture, output):
+def normalize_capture(store, capture):
     unique = {}
     meta = dict(capture["meta"])
     for raw in capture["rows"]:
@@ -77,10 +77,15 @@ def save(store, capture, output):
     if not unique:
         raise RuntimeError(f"{store}: empty catalogue")
     beers = list(unique.values())
+    return beers, {**meta, "sku_count": len(beers)}
+
+
+def save(store, capture, output):
+    beers, meta = normalize_capture(store, capture)
     snapshot = {
         "store": store,
         "fetched_at": capture.get("fetched_at") or datetime.now(timezone.utc).isoformat(),
-        "meta": {**meta, "sku_count": len(beers)}, "beers": beers,
+        "meta": meta, "beers": beers,
     }
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=output.parent, delete=False) as file:
         temporary = Path(file.name)

@@ -117,25 +117,7 @@ def browser_data(url, collect, cdp, channel):
                 browser.close()
 
 
-def run(store, url, collect, convert):
-    parser = argparse.ArgumentParser(description=f"Save a {store} beer and cider snapshot.")
-    browser = parser.add_mutually_exclusive_group()
-    browser.add_argument("--browser-js", action="store_true", help="Print the expression for an open retailer tab.")
-    browser.add_argument("--input", type=Path, help="Normalize collected JSON. Use - for stdin.")
-    browser.add_argument("--cdp", help="Connect to an existing Chromium browser via its CDP URL.")
-    parser.add_argument("--channel", default="chrome", help="Playwright browser channel (default: chrome).")
-    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / f"{store}.json")
-    args = parser.parse_args()
-    if args.browser_js:
-        print(f"({collect})({json.dumps({'url': url})})")
-        return
-    if args.input == Path("-"):
-        sources = json.load(sys.stdin)
-    elif args.input:
-        sources = json.loads(args.input.read_text())
-    else:
-        sources = browser_data(url, collect, args.cdp, args.channel)
-
+def normalize_sources(store, sources, convert):
     meta = {
         "sources": [], "excluded_non_drinks": [], "excluded_unpriced": [], "marketplace_skus": [],
         "price_basis": "One pack, including an available single-pack loyalty price. Multi-buys are descriptive.",
@@ -171,9 +153,32 @@ def run(store, url, collect, convert):
                 meta["marketplace_skus"].append(item["sku"])
     if not beers:
         raise ValueError(f"{store} returned no priced beer or cider")
+    return list(beers.values()), meta
+
+
+def run(store, url, collect, convert):
+    parser = argparse.ArgumentParser(description=f"Save a {store} beer and cider snapshot.")
+    browser = parser.add_mutually_exclusive_group()
+    browser.add_argument("--browser-js", action="store_true", help="Print the expression for an open retailer tab.")
+    browser.add_argument("--input", type=Path, help="Normalize collected JSON. Use - for stdin.")
+    browser.add_argument("--cdp", help="Connect to an existing Chromium browser via its CDP URL.")
+    parser.add_argument("--channel", default="chrome", help="Playwright browser channel (default: chrome).")
+    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / f"{store}.json")
+    args = parser.parse_args()
+    if args.browser_js:
+        print(f"({collect})({json.dumps({'url': url})})")
+        return
+    if args.input == Path("-"):
+        sources = json.load(sys.stdin)
+    elif args.input:
+        sources = json.loads(args.input.read_text())
+    else:
+        sources = browser_data(url, collect, args.cdp, args.channel)
+
+    beers, meta = normalize_sources(store, sources, convert)
     snapshot = {
         "store": store, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "meta": meta, "beers": list(beers.values()),
+        "meta": meta, "beers": beers,
     }
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent, delete=False) as temp:
         temp_path = Path(temp.name)

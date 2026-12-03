@@ -24,7 +24,7 @@ from pathlib import Path
 
 import websockets
 
-import tesco_uk
+from albertwine.stores.gb import common, tesco
 
 
 def free_port() -> int:
@@ -56,7 +56,7 @@ def stop(process: subprocess.Popen) -> None:
 
 
 async def eval_collect(ws_url: str, url: str) -> list:
-    expr = f"({tesco_uk.COLLECT})({json.dumps({'url': url})})"
+    expr = f"({tesco.COLLECT})({json.dumps({'url': url})})"
     async with websockets.connect(ws_url, max_size=50_000_000) as ws:
         await ws.send(
             json.dumps(
@@ -83,30 +83,29 @@ async def eval_collect(ws_url: str, url: str) -> list:
             return res["result"]["value"]
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--chrome", default=os.environ.get("CHROME_BIN", "google-chrome-stable"))
-    ap.add_argument("--xvfb-run", default=os.environ.get("XVFB_RUN", "xvfb-run"))
-    ap.add_argument("--output", type=Path, required=True)
-    args = ap.parse_args()
-
+def collect_sources(
+    chrome: str | None = None,
+    xvfb_run: str | None = None,
+) -> list:
+    chrome_bin = chrome or os.environ.get("CHROME_BIN", "google-chrome-stable")
+    xvfb_bin = xvfb_run or os.environ.get("XVFB_RUN", "xvfb-run")
     port = free_port()
     prof = tempfile.mkdtemp(prefix="tesco-chrome-")
     proc = None
     try:
         cmd = [
-            args.xvfb_run,
+            xvfb_bin,
             "-a",
             "-s",
             "-screen 0 1366x900x24",
-            args.chrome,
+            chrome_bin,
             f"--user-data-dir={prof}",
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-gpu-sandbox",
             "--no-sandbox",
             f"--remote-debugging-port={port}",
-            tesco_uk.URL,
+            tesco.URL,
         ]
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
@@ -127,13 +126,28 @@ def main() -> None:
             raise RuntimeError("Timed out waiting for Tesco page in real Chrome under Xvfb")
 
         time.sleep(2.5)
-        sources = asyncio.run(eval_collect(ws_url, tesco_uk.URL))
+        return asyncio.run(eval_collect(ws_url, tesco.URL))
     finally:
         if proc is not None:
             stop(proc)
         shutil.rmtree(prof, ignore_errors=True)
 
-    tesco_py = Path(__file__).resolve().parent / "tesco_uk.py"
+
+def scrape() -> list[dict]:
+    sources = collect_sources()
+    beers, _ = common.normalize_sources(tesco.STORE, sources, tesco.convert)
+    return beers
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--chrome", default=os.environ.get("CHROME_BIN", "google-chrome-stable"))
+    ap.add_argument("--xvfb-run", default=os.environ.get("XVFB_RUN", "xvfb-run"))
+    ap.add_argument("--output", type=Path, required=True)
+    args = ap.parse_args()
+
+    sources = collect_sources(chrome=args.chrome, xvfb_run=args.xvfb_run)
+    tesco_py = Path(__file__).resolve().parent / "tesco.py"
     subprocess.run(
         [sys.executable, str(tesco_py), "--input", "-", "--output", str(args.output)],
         input=json.dumps(sources).encode("utf-8"),

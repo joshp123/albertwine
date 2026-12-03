@@ -69,21 +69,21 @@ def collect_gb_beer(store: str) -> list[dict[str, Any]]:
 
         raw_rows, _ = fetch_lidl_uk()
     elif store == "asda_uk":
-        from albertwine.stores.gb.asda import scrape
+        from albertwine.stores.gb.asda import collect
 
-        raw_rows = scrape()
+        raw_rows = collect()
     elif store == "ocado_uk":
-        from albertwine.stores.gb.ocado import scrape
+        from albertwine.stores.gb.ocado_cdp import scrape
 
         raw_rows = scrape()
     elif store == "ms_uk":
-        from albertwine.stores.gb.ms import scrape
+        from albertwine.stores.gb.ms import collect
 
-        raw_rows = scrape()
+        raw_rows, _, _, _ = collect()
     elif store == "waitrose_uk":
-        from albertwine.stores.gb.waitrose import scrape
+        from albertwine.stores.gb.waitrose import collect
 
-        raw_rows = scrape()
+        raw_rows, _, _ = collect()
     elif store == "sainsburys_uk":
         from albertwine.stores.gb.sainsburys_cffi import scrape
 

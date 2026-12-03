@@ -7,6 +7,7 @@ cards captured from an existing browser session.
 """
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 
@@ -41,8 +42,12 @@ EXTRACT = """async (path) => {
 def collect():
     from playwright.sync_api import sync_playwright
     result = []
+    launch_kwargs = {"headless": True}
+    chromium_bin = os.environ.get("CHROMIUM_BIN", "").strip()
+    if chromium_bin:
+        launch_kwargs["executable_path"] = chromium_bin
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(**launch_kwargs)
         page = browser.new_page()
         try:
             response = page.goto(BASE + "/wijn/", wait_until="domcontentloaded", timeout=30000)
@@ -96,6 +101,17 @@ def normalize(card):
             "bonus_period_desc": None, "upcoming_bonus": None, "ean": None, "abv": None,
             "origin": card.get("country"), "image_url": card.get("image"),
             "product_url": BASE + card["href"]}
+
+
+def collect_normalized():
+    cards = collect()
+    records = {}
+    for card in cards:
+        record = normalize(card)
+        records[record["sku"]] = record
+    if not records:
+        raise ValueError("Empty Gall & Gall catalogue")
+    return list(records.values())
 
 
 def main():

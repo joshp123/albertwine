@@ -27,7 +27,7 @@ from pathlib import Path
 
 import websockets
 
-import ocado_uk
+from albertwine.stores.gb import asda_ocado_common, ocado
 
 
 def free_port() -> int:
@@ -121,13 +121,13 @@ async def collect(port: int) -> dict:
         await devtools.call("Page.enable")
         rows: dict[str, dict] = {}
         counts: dict[str, dict] = {}
-        for name, url in ocado_uk.CATEGORIES.items():
+        for name, url in ocado.CATEGORIES.items():
             await devtools.open(url)
-            data = await devtools.evaluate(f"({ocado_uk.LIST})()")
+            data = await devtools.evaluate(f"({ocado.LIST})()")
             counts[name] = {"listed": data["listed"], "reported": data.get("reported"), "kept": len(data["rows"])}
             for row in data["rows"]:
                 rows.setdefault(row["sku"], row)
-        details = await devtools.evaluate(f"({ocado_uk.DETAIL})({json.dumps(list(rows.values()))})")
+        details = await devtools.evaluate(f"({ocado.DETAIL})({json.dumps(list(rows.values()))})")
 
     for sku, row in rows.items():
         row["details"] = details[sku]
@@ -138,6 +138,45 @@ async def collect(port: int) -> dict:
     }
 
 
+def collect_capture(
+    chrome: str | None = None,
+    xvfb_run: str | None = None,
+) -> dict:
+    chrome_bin = chrome or os.environ.get("CHROME_BIN", "google-chrome-stable")
+    xvfb_bin = xvfb_run or os.environ.get("XVFB_RUN", "xvfb-run")
+    port = free_port()
+    profile = tempfile.mkdtemp(prefix="ocado-chrome-")
+    process = None
+    try:
+        process = subprocess.Popen(
+            [
+                xvfb_bin, "-a", "-s", "-screen 0 1366x900x24",
+                chrome_bin,
+                f"--user-data-dir={profile}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-gpu-sandbox",
+                "--no-sandbox",
+                f"--remote-debugging-port={port}",
+                next(iter(ocado.CATEGORIES.values())),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return asyncio.run(collect(port))
+    finally:
+        if process is not None:
+            stop(process)
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+def scrape() -> list[dict]:
+    capture = collect_capture()
+    beers, _ = asda_ocado_common.normalize_capture("ocado_uk", capture)
+    return beers
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chrome", default=os.environ.get("CHROME_BIN", "google-chrome-stable"))
@@ -145,44 +184,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
-    port = free_port()
-    profile = tempfile.mkdtemp(prefix="ocado-chrome-")
-    process = None
-    capture = None
-    try:
-        process = subprocess.Popen(
-            [
-                args.xvfb_run, "-a", "-s", "-screen 0 1366x900x24",
-                args.chrome,
-                f"--user-data-dir={profile}",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-gpu-sandbox",
-                "--no-sandbox",
-                f"--remote-debugging-port={port}",
-                next(iter(ocado_uk.CATEGORIES.values())),
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        capture = asyncio.run(collect(port))
-    finally:
-        if process is not None:
-            stop(process)
-        shutil.rmtree(profile, ignore_errors=True)
-
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as file:
-        json.dump(capture, file)
-        capture_path = Path(file.name)
-    try:
-        subprocess.run(
-            [sys.executable, str(Path(__file__).resolve().parent / "ocado_uk.py"),
-             "--capture", str(capture_path), "--output", str(args.output)],
-            check=True,
-        )
-    finally:
-        capture_path.unlink(missing_ok=True)
+    capture = collect_capture(chrome=args.chrome, xvfb_run=args.xvfb_run)
+    asda_ocado_common.save("ocado_uk", capture, args.output)
 
 
 if __name__ == "__main__":
