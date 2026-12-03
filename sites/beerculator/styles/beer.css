@@ -194,6 +194,15 @@
 }
 
 @media (max-width: 720px) {
+  /* The NL/UK switch adds a third control to the phone header; tighten it to fit 360px phones. */
+  .topbar-mobile-actions {
+    gap: 6px;
+  }
+
+  .topbar-mobile-actions .country-btn {
+    padding: 4px 6px;
+  }
+
   .style-dropdown-panel {
     width: 100%;
     left: 0;
