@@ -29,7 +29,7 @@
 {"store":"picnic","drink":"beer","seen":247}
 {"store":"picnic","drink":"wine","seen":658}
 {"store":"plus","drink":"wine","seen":420}
-{"store":"sainsburys_uk","drink":"beer_gb","seen":461}
+{"store":"sainsburys_uk","drink":"beer_gb","seen":466}
 {"store":"tesco_uk","drink":"beer_gb","seen":613}
 {"store":"valkwijn","drink":"wine","seen":1590}
 {"store":"vomar","drink":"wine","seen":194}
@@ -22835,7 +22835,7 @@
 {"store":"lidl","drink":"beer","sku":"11323473","country":"Netherlands"}
 {"store":"lidl","drink":"beer","sku":"11323712","country":"Netherlands"}
 {"store":"lidl","drink":"beer","sku":"11323784","country":"Netherlands"}
-{"store":"lidl","drink":"beer","sku":"11341004","country":"Netherlands"}
+{"store":"lidl","drink":"beer","sku":"11341004","beer_abv":null,"beer_label":null,"beer_name":null,"beer_slug":null,"bid":null,"brewery_name":null,"confidence":null,"is_non_alcoholic":null,"listing_hash":"c85ba5fe6ef160a9","match_status":"unmatched","rating":null,"ratings_count":null,"reason":"single_generic_token_non_exact","type_name":null}
 {"store":"lidl","drink":"beer","sku":"11359218","country":"Netherlands"}
 {"store":"lidl","drink":"beer","sku":"11359684","country":"Netherlands"}
 {"store":"lidl","drink":"beer","sku":"11557061","country":"Netherlands"}
@@ -26336,7 +26336,12 @@
 {"store":"sainsburys_uk","drink":"beer_gb","sku":"8266887","brewery_id":618,"country":"Mexico","listing_hash":"018e2c56028d0f82","ratings_count":400369}
 {"store":"sainsburys_uk","drink":"beer_gb","sku":"8267425","beer_abv":null,"beer_ibu":null,"beer_label":null,"beer_name":null,"beer_slug":null,"bid":null,"brewery_name":null,"confidence":null,"is_non_alcoholic":null,"listing_hash":"3f9e4c115eb09180","match_status":"unmatched","rating":null,"ratings_count":null,"reason":"no_distinctive_overlap","type_name":null}
 {"store":"sainsburys_uk","drink":"beer_gb","sku":"8267528","brewery_id":386,"country":"Germany","listing_hash":"cb95d1601653f359","ratings_count":151720}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8267531","match_status":"ambiguous","reason":"tie(20076 vs 1403107)","listing_hash":"f5cad389fcfa5444"}
 {"store":"sainsburys_uk","drink":"beer_gb","sku":"8279143","brewery_id":11141,"country":"New Zealand","listing_hash":"ef881e71ca438175","ratings_count":130}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8279491","match_status":"unmatched","reason":"src=0.67 name=0.75 brew=-0.45 ex=0.00 ed=0.00 st=0.00 pop=0.06","listing_hash":"96cef478c5557b17"}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8279493","match_status":"unmatched","reason":"src=0.33 name=0.50 brew=0.20 ex=0.00 ed=0.00 st=0.00 pop=0.18","listing_hash":"a7a0e42b3fc0e813"}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8279495","match_status":"unmatched","reason":"src=0.20 name=0.00 brew=0.20 ex=0.00 ed=0.00 st=0.00 pop=0.18","listing_hash":"e3c9d4d183e88ed4"}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8279498","match_status":"unmatched","reason":"src=0.12 name=0.00 brew=0.20 ex=0.00 ed=0.00 st=0.00 pop=0.18","listing_hash":"c62df81a8acae1e9"}
 {"store":"sainsburys_uk","drink":"beer_gb","sku":"8286031","brewery_id":618,"country":"Mexico","listing_hash":"33de537c48ddbbc1","ratings_count":400369}
 {"store":"tesco_uk","drink":"beer_gb","sku":"250053638","country":"England"}
 {"store":"tesco_uk","drink":"beer_gb","sku":"251113004","country":"England"}
