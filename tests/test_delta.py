@@ -121,3 +121,100 @@ def test_identity_hash_ignores_price_and_shrink_guard() -> None:
     assert check_shrink_guard(200, 180)[0] is True
     assert check_shrink_guard(200, 40)[0] is False
     assert check_shrink_guard(0, 5)[0] is False
+
+
+def test_same_day_idempotency_and_failed_rerun_preserves_deltas(tmp_path: Path) -> None:
+    listings_dir = tmp_path / "listings"
+
+    # Day 1 baseline
+    write_daily_delta(
+        listings_dir,
+        "2026-12-01",
+        {("picnic", "wine", "p1"): {"store": "picnic", "drink": "wine", "sku": "p1", "title": "Picnic Red", "price_eur": 7.0}},
+        touched_scopes={("picnic", "wine")},
+        status_lines=[{"store": "picnic", "drink": "wine", "seen": 1}],
+    )
+
+    # Day 2 run 1: picnic succeeds with a price drop
+    day2_records = {
+        ("picnic", "wine", "p1"): {"store": "picnic", "drink": "wine", "sku": "p1", "title": "Picnic Red", "price_eur": 5.99},
+    }
+    p_day2 = write_daily_delta(
+        listings_dir,
+        "2026-12-02",
+        day2_records,
+        touched_scopes={("picnic", "wine")},
+        status_lines=[{"store": "picnic", "drink": "wine", "seen": 1}],
+    )
+    first_bytes = p_day2.read_text(encoding="utf-8")
+
+    # Day 2 run 2: identical rerun must produce byte-for-byte identical JSONL
+    write_daily_delta(
+        listings_dir,
+        "2026-12-02",
+        day2_records,
+        touched_scopes={("picnic", "wine")},
+        status_lines=[{"store": "picnic", "drink": "wine", "seen": 1}],
+    )
+    assert p_day2.read_text(encoding="utf-8") == first_bytes
+
+    # Day 2 run 3: picnic fails on a later rerun -> earlier Day 2 price drop & last_ok MUST be preserved
+    write_daily_delta(
+        listings_dir,
+        "2026-12-02",
+        {},
+        touched_scopes=set(),
+        status_lines=[{"store": "picnic", "drink": "wine", "error": "HTTP 403"}],
+    )
+    state, fresh = replay_deltas(listings_dir, drink="wine")
+    assert state[("picnic", "wine", "p1")]["price_eur"] == 5.99
+    assert fresh[("picnic", "wine")]["last_ok"] == "2026-12-02"
+    assert fresh[("picnic", "wine")]["last_error"] == "HTTP 403"
+
+    # Day 2 run 4: another failure replaces previous error line instead of duplicating it
+    write_daily_delta(
+        listings_dir,
+        "2026-12-02",
+        {},
+        touched_scopes=set(),
+        status_lines=[{"store": "picnic", "drink": "wine", "error": "HTTP 503"}],
+    )
+    lines = p_day2.read_text(encoding="utf-8").strip().splitlines()
+    err_lines = [ln for ln in lines if '"error"' in ln]
+    assert len(err_lines) == 1
+    assert "HTTP 503" in err_lines[0]
+
+    # Day 2 run 5: picnic succeeds again -> clears error and restores clean byte-for-byte file
+    write_daily_delta(
+        listings_dir,
+        "2026-12-02",
+        day2_records,
+        touched_scopes={("picnic", "wine")},
+        status_lines=[{"store": "picnic", "drink": "wine", "seen": 1}],
+    )
+    assert p_day2.read_text(encoding="utf-8") == first_bytes
+    _, fresh_ok = replay_deltas(listings_dir, drink="wine")
+    assert "last_error" not in fresh_ok[("picnic", "wine")]
+
+
+def test_concurrent_write_daily_delta_is_race_free(tmp_path: Path) -> None:
+    import concurrent.futures
+
+    listings_dir = tmp_path / "listings"
+
+    def _write(scope_idx: int) -> None:
+        st = f"shop_{scope_idx}"
+        write_daily_delta(
+            listings_dir,
+            "2026-12-02",
+            {(st, "wine", "1"): {"store": st, "drink": "wine", "sku": "1", "title": f"Wine {scope_idx}", "price_eur": 9.99}},
+            touched_scopes={(st, "wine")},
+            status_lines=[{"store": st, "drink": "wine", "seen": 1}],
+        )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(_write, range(8)))
+
+    state, fresh = replay_deltas(listings_dir, drink="wine")
+    assert len(state) == 8
+    assert len(fresh) == 8

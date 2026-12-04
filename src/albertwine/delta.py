@@ -14,13 +14,29 @@ or `{"store": ..., "drink": ..., "error": "..."}`).
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
+import threading
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from zoneinfo import ZoneInfo
+
+
+@contextmanager
+def _delta_write_lock(kind_dir: Path) -> Iterator[None]:
+    """Serialize concurrent multi-process writes to the same delta directory."""
+    kind_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = kind_dir / ".write.lock"
+    with lock_path.open("a+", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
 
 def amsterdam_today() -> str:
@@ -194,72 +210,101 @@ def write_daily_delta(
     """Write `kind_dir/YYYY/YYYY-MM-DD.jsonl` atomically and verify replay parity.
 
     If `day`'s file already exists and `preserve_other_scopes_on_same_day` is True,
-    existing lines for scopes NOT in `touched_scopes` or `status_lines` are preserved
-    so wine and beer jobs can write to the same day's file independently.
+    existing lines for scopes NOT in `touched_scopes` are preserved so wine and beer
+    jobs can write to the same day's file independently, and a failed rerun for a
+    scope that already succeeded earlier on `day` never wipes its earlier listing
+    deltas or `last_ok` status.
     """
-    prev_state, _ = replay_deltas(kind_dir, before_date=day)
+    with _delta_write_lock(kind_dir):
+        prev_state, _ = replay_deltas(kind_dir, before_date=day)
 
-    out_path = kind_dir / day[:4] / f"{day}.jsonl"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path = kind_dir / day[:4] / f"{day}.jsonl"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    status_scopes = {(str(s["store"]), str(s.get("drink") or "wine")) for s in status_lines}
-    replacing_scopes = touched_scopes | status_scopes
-
-    kept_status: list[dict[str, Any]] = []
-    kept_records: list[dict[str, Any]] = []
-    if preserve_other_scopes_on_same_day and out_path.exists():
-        with out_path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                s = line.strip()
-                if not s:
-                    continue
-                rec = json.loads(s)
-                sc = (str(rec["store"]), str(rec.get("drink") or "wine"))
-                if sc in replacing_scopes:
-                    continue
-                if "sku" not in rec:
-                    kept_status.append(rec)
-                else:
-                    kept_records.append(rec)
-
-    fresh_lines = compute_delta_lines(
-        prev_state,
-        new_records,
-        touched_scopes=touched_scopes,
-        status_lines=status_lines,
-    )
-    fresh_status = [r for r in fresh_lines if "sku" not in r]
-    fresh_records = [r for r in fresh_lines if "sku" in r]
-
-    all_status = sorted(kept_status + fresh_status, key=lambda r: (str(r["store"]), str(r.get("drink") or "wine")))
-    all_records = sorted(
-        kept_records + fresh_records,
-        key=lambda r: (str(r["store"]), str(r.get("drink") or "wine"), str(r["sku"])),
-    )
-    combined = all_status + all_records
-
-    # Self-verify replay before touching disk
-    sim_state = {k: dict(v) for k, v in prev_state.items()}
-    for rec in all_records:
-        _apply_delta(sim_state, rec)
-    for scope in touched_scopes:
-        expected = {
-            k: {fk: fv for fk, fv in v.items() if fv is not None and fk != "gone"} | {"store": k[0], "drink": k[1], "sku": k[2]}
-            for k, v in new_records.items()
-            if (k[0], k[1]) == scope
+        error_only_scopes = {
+            (str(s["store"]), str(s.get("drink") or "wine"))
+            for s in status_lines
+            if "error" in s and (str(s["store"]), str(s.get("drink") or "wine")) not in touched_scopes
         }
-        actual = {k: v for k, v in sim_state.items() if (k[0], k[1]) == scope}
-        if actual != expected:
-            raise AssertionError(
-                f"Delta replay verification failed for {scope}: expected {len(expected)} records, got {len(actual)}"
-            )
+        fresh_seen_scopes = {
+            (str(s["store"]), str(s.get("drink") or "wine"))
+            for s in status_lines
+            if "error" not in s
+        } | touched_scopes
 
-    tmp = out_path.with_suffix(".jsonl.tmp")
-    with tmp.open("w", encoding="utf-8") as fh:
-        for rec in combined:
-            fh.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
-    os.replace(tmp, out_path)
-    return out_path
+        kept_status: list[dict[str, Any]] = []
+        kept_records: list[dict[str, Any]] = []
+        if preserve_other_scopes_on_same_day and out_path.exists():
+            with out_path.open("r", encoding="utf-8") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s:
+                        continue
+                    rec = json.loads(s)
+                    sc = (str(rec["store"]), str(rec.get("drink") or "wine"))
+                    if "sku" not in rec:
+                        if sc in fresh_seen_scopes:
+                            continue
+                        if sc in error_only_scopes and "error" in rec:
+                            # Replace previous error line for this scope, while preserving
+                            # any earlier successful `seen` status line from the same day.
+                            continue
+                        kept_status.append(rec)
+                    else:
+                        if sc in touched_scopes:
+                            continue
+                        kept_records.append(rec)
+
+        fresh_lines = compute_delta_lines(
+            prev_state,
+            new_records,
+            touched_scopes=touched_scopes,
+            status_lines=status_lines,
+        )
+        fresh_status = [r for r in fresh_lines if "sku" not in r]
+        fresh_records = [r for r in fresh_lines if "sku" in r]
+
+        # Sort status lines deterministically; within the same `(store, drink)`, keep any
+        # earlier `seen` line before a later `error` line so replay preserves `last_ok`.
+        all_status = sorted(
+            kept_status + fresh_status,
+            key=lambda r: (str(r["store"]), str(r.get("drink") or "wine"), 1 if "error" in r else 0),
+        )
+        all_records = sorted(
+            kept_records + fresh_records,
+            key=lambda r: (str(r["store"]), str(r.get("drink") or "wine"), str(r["sku"])),
+        )
+        combined = all_status + all_records
+
+        # Self-verify replay before touching disk
+        sim_state = {k: dict(v) for k, v in prev_state.items()}
+        for rec in all_records:
+            _apply_delta(sim_state, rec)
+        for scope in touched_scopes:
+            expected = {
+                k: {fk: fv for fk, fv in v.items() if fv is not None and fk != "gone"} | {"store": k[0], "drink": k[1], "sku": k[2]}
+                for k, v in new_records.items()
+                if (k[0], k[1]) == scope
+            }
+            actual = {k: v for k, v in sim_state.items() if (k[0], k[1]) == scope}
+            if actual != expected:
+                raise AssertionError(
+                    f"Delta replay verification failed for {scope}: expected {len(expected)} records, got {len(actual)}"
+                )
+
+        tmp = out_path.with_name(f".{out_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            with tmp.open("w", encoding="utf-8") as fh:
+                for rec in combined:
+                    fh.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
+            os.replace(tmp, out_path)
+        finally:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+        return out_path
 
 
 def check_shrink_guard(

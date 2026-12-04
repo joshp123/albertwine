@@ -242,3 +242,57 @@ def test_classify_pending_wines_isolates_failed_batch(monkeypatch: Any, tmp_path
     assert ("ah", "wine", "0") in matches
     assert ("ah", "wine", "1") in matches
     assert ("ah", "wine", "2") not in matches
+
+
+def test_cmd_collect_runs_stores_in_parallel_and_passes_cached_records(monkeypatch: Any, tmp_path: Path) -> None:
+    import threading
+    import time
+
+    write_daily_delta(
+        tmp_path / "listings",
+        "2026-12-01",
+        {
+            ("ah", "wine", "1"): {"store": "ah", "drink": "wine", "sku": "1", "title": "A", "price_eur": 7.0},
+            ("dirk", "wine", "2"): {"store": "dirk", "drink": "wine", "sku": "2", "title": "D", "price_eur": 6.0},
+        },
+        touched_scopes={("ah", "wine"), ("dirk", "wine")},
+        status_lines=[
+            {"store": "ah", "drink": "wine", "seen": 1},
+            {"store": "dirk", "drink": "wine", "seen": 1},
+        ],
+    )
+
+    active = 0
+    max_active = 0
+    lock = threading.Lock()
+    received_caches: dict[str, set[str]] = {}
+
+    def fake_collect(store: str, drink: str, *, cached_br: Any = None, cached_records: Any = None) -> list[dict[str, Any]]:
+        nonlocal active, max_active
+        with lock:
+            active += 1
+            max_active = max(max_active, active)
+            received_caches[store] = set((cached_records or {}).keys())
+        time.sleep(0.12)
+        with lock:
+            active -= 1
+        return [
+            {"store": store, "drink": drink, "sku": f"{i}", "title": f"{store} {i}", "price_eur": 8.0}
+            for i in range(12)
+        ]
+
+    monkeypatch.setattr(cli, "collect_store", fake_collect)
+    rc = cli.cmd_collect(
+        argparse.Namespace(
+            drink="wine",
+            stores=["ah", "dirk"],
+            date="2026-12-02",
+            data_dir=str(tmp_path),
+            workers=4,
+            no_cache=False,
+            no_shrink_guard=False,
+        )
+    )
+    assert rc == 0
+    assert max_active == 2
+    assert received_caches == {"ah": {"1"}, "dirk": {"2"}}

@@ -17,14 +17,15 @@ def collect_store(
     drink: str,
     *,
     cached_br: dict[str, tuple[float | None, int | None]] | None = None,
+    cached_records: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Collect normalized listings for one `(store, drink)` scope."""
     if drink == "wine":
-        return collect_nl_wine(store)
+        return collect_nl_wine(store, cached_records=cached_records)
     if drink == "beer":
         return collect_nl_beer(store, cached_br=cached_br)
     if drink == "beer_gb":
-        return collect_gb_beer(store)
+        return collect_gb_beer(store, cached_records=cached_records)
     raise ValueError(f"Unsupported drink scope: {drink!r}")
 
 

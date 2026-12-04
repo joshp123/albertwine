@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import functools
 import http.server
+import inspect
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -33,57 +36,113 @@ def _drinks_from_arg(drink: str) -> list[str]:
     return [drink]
 
 
+def _collect_one_store(
+    store: str,
+    drink: str,
+    *,
+    cached_br: dict[str, tuple[float | None, int | None]] | None = None,
+    cached_records: dict[str, dict[str, Any]] | None = None,
+) -> tuple[str, str, list[dict[str, Any]] | None, str | None, float]:
+    t0 = time.perf_counter()
+    try:
+        sig = inspect.signature(collect_store)
+        kwargs: dict[str, Any] = {"cached_br": cached_br}
+        if "cached_records" in sig.parameters:
+            kwargs["cached_records"] = cached_records
+        rows = collect_store(store, drink, **kwargs)
+        return store, drink, rows, None, time.perf_counter() - t0
+    except Exception as exc:
+        return store, drink, None, f"{type(exc).__name__}: {exc}", time.perf_counter() - t0
+
+
 def cmd_collect(args: argparse.Namespace) -> int:
+    t_total = time.perf_counter()
     data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
     day = args.date or amsterdam_today()
     drinks = _drinks_from_arg(args.drink)
     store_filter = {s.strip() for s in (args.stores or []) if s.strip()}
+    workers = max(1, int(getattr(args, "workers", 16) or 16))
+    use_cache = not bool(getattr(args, "no_cache", False))
 
     prev_state, _ = replay_deltas(data_dir / "listings", before_date=day)
+    cache_state, _ = replay_deltas(data_dir / "listings", up_to_date=day) if use_cache else ({}, {})
     new_records: dict[tuple[str, str, str], dict[str, Any]] = {}
     touched_scopes: set[tuple[str, str]] = set()
     status_lines: list[dict[str, Any]] = []
     failures = 0
 
+    tasks: list[tuple[str, str]] = []
     for drink in drinks:
-        targets = [s for s in stores_for_drink(drink) if not store_filter or s in store_filter]
-        for store in targets:
-            try:
-                cached_br = None
-                if drink == "beer" and store == "beerrepublic":
-                    cached_br = {
-                        sku: (rec.get("abv"), rec.get("unit_ml"))
-                        for (st, dr, sku), rec in prev_state.items()
-                        if st == "beerrepublic" and dr == "beer" and rec.get("unit_ml") is not None
-                    }
-                rows = collect_store(store, drink, cached_br=cached_br)
-            except Exception as exc:
+        for store in stores_for_drink(drink):
+            if not store_filter or store in store_filter:
+                tasks.append((store, drink))
+
+    def _build_args(store: str, drink: str) -> tuple[dict[str, tuple[float | None, int | None]] | None, dict[str, dict[str, Any]] | None]:
+        cached_br = None
+        if drink == "beer" and store == "beerrepublic" and use_cache:
+            cached_br = {
+                sku: (rec.get("abv"), rec.get("unit_ml"))
+                for (st, dr, sku), rec in cache_state.items()
+                if st == "beerrepublic" and dr == "beer"
+            }
+        cached_recs: dict[str, dict[str, Any]] | None = None
+        if use_cache:
+            scoped = {
+                sku: rec
+                for (st, dr, sku), rec in cache_state.items()
+                if st == store and dr == drink
+            }
+            if scoped:
+                cached_recs = scoped
+        return cached_br, cached_recs
+
+    results: list[tuple[str, str, list[dict[str, Any]] | None, str | None, float]] = []
+    if workers <= 1 or len(tasks) <= 1:
+        for store, drink in tasks:
+            cbr, crecs = _build_args(store, drink)
+            results.append(_collect_one_store(store, drink, cached_br=cbr, cached_records=crecs))
+    else:
+        max_w = min(workers, len(tasks))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_w) as pool:
+            futs = []
+            for store, drink in tasks:
+                cbr, crecs = _build_args(store, drink)
+                futs.append(pool.submit(_collect_one_store, store, drink, cached_br=cbr, cached_records=crecs))
+            for fut in concurrent.futures.as_completed(futs):
+                results.append(fut.result())
+
+    # Process results in deterministic task order so logs & deltas are reproducible
+    order_idx = {pair: idx for idx, pair in enumerate(tasks)}
+    results.sort(key=lambda r: order_idx[(r[0], r[1])])
+
+    for store, drink, rows, err, elapsed in results:
+        if err is not None or rows is None:
+            failures += 1
+            msg = err or "unknown error"
+            print(f"[collect] FAIL {store}/{drink} ({elapsed:.1f}s): {msg}", file=sys.stderr)
+            status_lines.append({"store": store, "drink": drink, "error": msg})
+            continue
+
+        # Group by actual record store (e.g. AH wine produces both `ah` and `gall_ah`).
+        by_store: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            by_store.setdefault(str(r["store"]), []).append(r)
+
+        for actual_store, srows in sorted(by_store.items()):
+            prev_cnt = sum(1 for k in prev_state if k[0] == actual_store and k[1] == drink)
+            min_ok = 1 if actual_store in ("gall_ah", "lidl_uk") else 10
+            ok, reason = check_shrink_guard(prev_cnt, len(srows), min_ok=min_ok)
+            if not ok and not args.no_shrink_guard:
                 failures += 1
-                msg = f"{type(exc).__name__}: {exc}"
-                print(f"[collect] FAIL {store}/{drink}: {msg}", file=sys.stderr)
-                status_lines.append({"store": store, "drink": drink, "error": msg})
+                print(f"[collect] GUARD {actual_store}/{drink} ({elapsed:.1f}s): {reason}", file=sys.stderr)
+                status_lines.append({"store": actual_store, "drink": drink, "error": f"shrink_guard: {reason}"})
                 continue
-
-            # Group by actual record store (e.g. AH wine produces both `ah` and `gall_ah`).
-            by_store: dict[str, list[dict[str, Any]]] = {}
-            for r in rows:
-                by_store.setdefault(str(r["store"]), []).append(r)
-
-            for actual_store, srows in sorted(by_store.items()):
-                prev_cnt = sum(1 for k in prev_state if k[0] == actual_store and k[1] == drink)
-                min_ok = 1 if actual_store in ("gall_ah", "lidl_uk") else 10
-                ok, reason = check_shrink_guard(prev_cnt, len(srows), min_ok=min_ok)
-                if not ok and not args.no_shrink_guard:
-                    failures += 1
-                    print(f"[collect] GUARD {actual_store}/{drink}: {reason}", file=sys.stderr)
-                    status_lines.append({"store": actual_store, "drink": drink, "error": f"shrink_guard: {reason}"})
-                    continue
-                touched_scopes.add((actual_store, drink))
-                status_lines.append({"store": actual_store, "drink": drink, "seen": len(srows)})
-                for r in srows:
-                    key = (actual_store, drink, str(r["sku"]))
-                    new_records[key] = r
-                print(f"[collect] OK   {actual_store}/{drink}: {len(srows)} listings", file=sys.stderr)
+            touched_scopes.add((actual_store, drink))
+            status_lines.append({"store": actual_store, "drink": drink, "seen": len(srows)})
+            for r in srows:
+                key = (actual_store, drink, str(r["sku"]))
+                new_records[key] = r
+            print(f"[collect] OK   {actual_store}/{drink}: {len(srows)} listings ({elapsed:.1f}s)", file=sys.stderr)
 
     if touched_scopes or status_lines:
         out_path = write_daily_delta(
@@ -93,7 +152,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
             touched_scopes=touched_scopes,
             status_lines=status_lines,
         )
-        print(f"[collect] Wrote {out_path}", file=sys.stderr)
+        print(f"[collect] Wrote {out_path} (total {time.perf_counter() - t_total:.1f}s)", file=sys.stderr)
 
     return 1 if failures and not touched_scopes else 0
 
@@ -162,24 +221,33 @@ def cmd_classify(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
     day = args.date or amsterdam_today()
     stores = set(args.stores) if args.stores else None
+    drinks = _drinks_from_arg(args.drink)
     summary: dict[str, Any] = {}
 
-    for drink in _drinks_from_arg(args.drink):
+    def _run_one(drink: str) -> tuple[str, dict[str, int]]:
         if drink == "wine":
-            summary["wine"] = classify_pending_wines(
+            return drink, classify_pending_wines(
                 data_dir=data_dir,
                 day=day,
                 limit=args.limit,
                 stores=stores,
             )
-        else:
-            summary[drink] = _classify_pending_beers(
-                data_dir=data_dir,
-                day=day,
-                drink=drink,
-                limit=args.limit,
-                stores=stores,
-            )
+        return drink, _classify_pending_beers(
+            data_dir=data_dir,
+            day=day,
+            drink=drink,
+            limit=args.limit,
+            stores=stores,
+        )
+
+    if len(drinks) <= 1:
+        for drink in drinks:
+            k, v = _run_one(drink)
+            summary[k] = v
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(drinks)) as pool:
+            for k, v in pool.map(_run_one, drinks):
+                summary[k] = v
 
     print(json.dumps(summary, indent=2))
     return 0
@@ -199,101 +267,113 @@ def cmd_classify_grapes(args: argparse.Namespace) -> int:
     return 0
 
 
+def _refresh_one_drink(data_dir: Path, day: str, drink: str) -> tuple[str, dict[str, int]]:
+    matches, _ = replay_deltas(data_dir / "matches", drink=drink)
+    updated = {k: dict(v) for k, v in matches.items()}
+    touched_scopes: set[tuple[str, str]] = set()
+    changed = 0
+
+    if drink == "wine":
+        vids = [int(m["vivino_wine_id"]) for m in matches.values() if m.get("vivino_wine_id")]
+        fresh = vivino.fetch_wines_by_ids(vids)
+        for key, m in matches.items():
+            vid = m.get("vivino_wine_id")
+            if not vid or int(vid) not in fresh:
+                continue
+            f = fresh[int(vid)]
+            old_r = round(float(m["vivino_rating"]), 2) if m.get("vivino_rating") is not None else None
+            new_r = f.get("rating")
+            old_c = int(m.get("vivino_ratings_count") or 0)
+            new_c = int(f.get("ratings_count") or 0)
+            crossed_threshold = (old_c < 100) != (new_c < 100)
+            rating_changed = new_r is not None and (new_r != old_r or crossed_threshold)
+
+            new_country = f.get("country")
+            new_region = f.get("region")
+            new_grapes = f.get("grapes") or []
+            meta_changed = (
+                (new_country and m.get("vivino_country") != new_country)
+                or (new_region and m.get("vivino_region") != new_region)
+                or (new_grapes and m.get("vivino_grapes") != new_grapes)
+                or (len(new_grapes) == 1 and m.get("main_grape") != new_grapes[0])
+            )
+
+            if rating_changed or meta_changed:
+                rec = dict(m)
+                if rating_changed:
+                    rec["vivino_rating"] = new_r
+                    rec["vivino_ratings_count"] = new_c
+                if new_country:
+                    rec["vivino_country"] = new_country
+                if new_region:
+                    rec["vivino_region"] = new_region
+                if new_grapes:
+                    rec["vivino_grapes"] = new_grapes
+                    if len(new_grapes) == 1:
+                        rec["main_grape"] = new_grapes[0]
+                        rec.pop("main_grape_checked", None)
+                updated[key] = rec
+                touched_scopes.add((key[0], drink))
+                changed += 1
+        drink_report = {"checked_ids": len(set(vids)), "changed_rows": changed}
+    else:
+        bids = [int(m["bid"]) for m in matches.values() if m.get("bid")]
+        fresh = untappd.fetch_beers_by_ids(bids)
+        for key, m in matches.items():
+            bid = m.get("bid")
+            if not bid or int(bid) not in fresh:
+                continue
+            f = fresh[int(bid)]
+            old_r = round(float(m["rating"]), 2) if m.get("rating") is not None else None
+            new_r = f.get("rating")
+            old_c = int(m.get("ratings_count") or 0)
+            new_c = int(f.get("ratings_count") or 0)
+            crossed_threshold = (old_c < 50) != (new_c < 50)
+            rating_changed = new_r is not None and (new_r != old_r or crossed_threshold)
+            new_country = f.get("country")
+            country_changed = bool(new_country and m.get("country") != new_country)
+            if rating_changed or country_changed:
+                rec = dict(m)
+                if rating_changed:
+                    rec["rating"] = new_r
+                    rec["ratings_count"] = new_c
+                if new_country:
+                    rec["country"] = new_country
+                updated[key] = rec
+                touched_scopes.add((key[0], drink))
+                changed += 1
+        drink_report = {"checked_ids": len(set(bids)), "changed_rows": changed}
+
+    if touched_scopes:
+        status_lines = [
+            {"store": st, "drink": dr, "seen": sum(1 for k in updated if (k[0], k[1]) == (st, dr))}
+            for st, dr in sorted(touched_scopes)
+        ]
+        write_daily_delta(
+            data_dir / "matches",
+            day,
+            updated,
+            touched_scopes=touched_scopes,
+            status_lines=status_lines,
+        )
+    return drink, drink_report
+
+
 def cmd_refresh_ratings(args: argparse.Namespace) -> int:
     """Refresh Vivino/Untappd ratings and origin/grape metadata in bulk."""
     data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
     day = args.date or amsterdam_today()
+    drinks = _drinks_from_arg(args.drink)
     report: dict[str, Any] = {}
 
-    for drink in _drinks_from_arg(args.drink):
-        matches, _ = replay_deltas(data_dir / "matches", drink=drink)
-        updated = {k: dict(v) for k, v in matches.items()}
-        touched_scopes: set[tuple[str, str]] = set()
-        changed = 0
-
-        if drink == "wine":
-            vids = [int(m["vivino_wine_id"]) for m in matches.values() if m.get("vivino_wine_id")]
-            fresh = vivino.fetch_wines_by_ids(vids)
-            for key, m in matches.items():
-                vid = m.get("vivino_wine_id")
-                if not vid or int(vid) not in fresh:
-                    continue
-                f = fresh[int(vid)]
-                old_r = round(float(m["vivino_rating"]), 2) if m.get("vivino_rating") is not None else None
-                new_r = f.get("rating")
-                old_c = int(m.get("vivino_ratings_count") or 0)
-                new_c = int(f.get("ratings_count") or 0)
-                crossed_threshold = (old_c < 100) != (new_c < 100)
-                rating_changed = new_r is not None and (new_r != old_r or crossed_threshold)
-
-                new_country = f.get("country")
-                new_region = f.get("region")
-                new_grapes = f.get("grapes") or []
-                meta_changed = (
-                    (new_country and m.get("vivino_country") != new_country)
-                    or (new_region and m.get("vivino_region") != new_region)
-                    or (new_grapes and m.get("vivino_grapes") != new_grapes)
-                    or (len(new_grapes) == 1 and m.get("main_grape") != new_grapes[0])
-                )
-
-                if rating_changed or meta_changed:
-                    rec = dict(m)
-                    if rating_changed:
-                        rec["vivino_rating"] = new_r
-                        rec["vivino_ratings_count"] = new_c
-                    if new_country:
-                        rec["vivino_country"] = new_country
-                    if new_region:
-                        rec["vivino_region"] = new_region
-                    if new_grapes:
-                        rec["vivino_grapes"] = new_grapes
-                        if len(new_grapes) == 1:
-                            rec["main_grape"] = new_grapes[0]
-                            rec.pop("main_grape_checked", None)
-                    updated[key] = rec
-                    touched_scopes.add((key[0], drink))
-                    changed += 1
-            report["wine"] = {"checked_ids": len(set(vids)), "changed_rows": changed}
-        else:
-            bids = [int(m["bid"]) for m in matches.values() if m.get("bid")]
-            fresh = untappd.fetch_beers_by_ids(bids)
-            for key, m in matches.items():
-                bid = m.get("bid")
-                if not bid or int(bid) not in fresh:
-                    continue
-                f = fresh[int(bid)]
-                old_r = round(float(m["rating"]), 2) if m.get("rating") is not None else None
-                new_r = f.get("rating")
-                old_c = int(m.get("ratings_count") or 0)
-                new_c = int(f.get("ratings_count") or 0)
-                crossed_threshold = (old_c < 50) != (new_c < 50)
-                rating_changed = new_r is not None and (new_r != old_r or crossed_threshold)
-                new_country = f.get("country")
-                country_changed = bool(new_country and m.get("country") != new_country)
-                if rating_changed or country_changed:
-                    rec = dict(m)
-                    if rating_changed:
-                        rec["rating"] = new_r
-                        rec["ratings_count"] = new_c
-                    if new_country:
-                        rec["country"] = new_country
-                    updated[key] = rec
-                    touched_scopes.add((key[0], drink))
-                    changed += 1
-            report[drink] = {"checked_ids": len(set(bids)), "changed_rows": changed}
-
-        if touched_scopes:
-            status_lines = [
-                {"store": st, "drink": dr, "seen": sum(1 for k in updated if (k[0], k[1]) == (st, dr))}
-                for st, dr in sorted(touched_scopes)
-            ]
-            write_daily_delta(
-                data_dir / "matches",
-                day,
-                updated,
-                touched_scopes=touched_scopes,
-                status_lines=status_lines,
-            )
+    if len(drinks) <= 1:
+        for drink in drinks:
+            k, v = _refresh_one_drink(data_dir, day, drink)
+            report[k] = v
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(drinks)) as pool:
+            for k, v in pool.map(lambda d: _refresh_one_drink(data_dir, day, d), drinks):
+                report[k] = v
 
     print(json.dumps(report, indent=2))
     return 0
@@ -339,6 +419,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             stores=args.stores,
             date=day,
             data_dir=str(data_dir),
+            workers=args.workers,
+            no_cache=args.no_cache,
             no_shrink_guard=args.no_shrink_guard,
         )
     )
@@ -389,6 +471,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
     c.add_argument("--store", action="append", dest="stores", default=None, help="Limit to specific store(s)")
     c.add_argument("--date", default=None, help="Override YYYY-MM-DD delta date")
+    c.add_argument("--workers", type=int, default=16, help="Concurrent store collectors (default: 16)")
+    c.add_argument("--no-cache", action="store_true", help="Disable static metadata reuse from delta history")
     c.add_argument("--no-shrink-guard", action="store_true")
     c.set_defaults(func=cmd_collect)
 
@@ -426,6 +510,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
     r.add_argument("--store", action="append", dest="stores", default=None)
     r.add_argument("--date", default=None)
+    r.add_argument("--workers", type=int, default=16)
+    r.add_argument("--no-cache", action="store_true")
     r.add_argument("--no-classify", action="store_true")
     r.add_argument("--no-refresh", action="store_true")
     r.add_argument("--no-shrink-guard", action="store_true")

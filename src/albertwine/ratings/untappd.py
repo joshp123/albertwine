@@ -285,7 +285,7 @@ def fetch_brewery_countries(
     brewery_ids: list[int],
     *,
     batch_size: int = 500,
-    workers: int = 4,
+    workers: int = 8,
 ) -> dict[int, str]:
     """Fetch brewery country names by brewery_id from Untappd's public Algolia brewery index."""
     unique_ids = sorted({int(b) for b in brewery_ids if b})
@@ -336,7 +336,7 @@ def fetch_beers_by_ids(
     bids: list[int],
     *,
     batch_size: int = 500,
-    workers: int = 4,
+    workers: int = 8,
     include_country: bool = True,
 ) -> dict[int, dict[str, Any]]:
     """Fetch fresh Untappd beer metadata + ratings (and brewery country) by BID via Algolia `/objects`."""

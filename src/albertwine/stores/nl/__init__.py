@@ -196,7 +196,11 @@ def normalize_beer_listing(raw: dict[str, Any], default_store: str) -> dict[str,
     return out
 
 
-def collect_nl_wine(store: str) -> list[dict[str, Any]]:
+def collect_nl_wine(
+    store: str,
+    *,
+    cached_records: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     if store == "ah":
         from albertwine.stores.nl.ah import collect
 
@@ -240,11 +244,11 @@ def collect_nl_wine(store: str) -> list[dict[str, Any]]:
     elif store == "aldi":
         from albertwine.stores.nl.aldi import fetch_aldi_wines
 
-        raw_rows, _ = fetch_aldi_wines(include_hamersma_only=True)
+        raw_rows, _ = fetch_aldi_wines(include_hamersma_only=True, cached_records=cached_records)
     elif store == "lidl":
         from albertwine.stores.nl.lidl import fetch_lidl_wines
 
-        raw_rows, _ = fetch_lidl_wines()
+        raw_rows, _ = fetch_lidl_wines(cached_records=cached_records)
     elif store == "hanos":
         from albertwine.stores.nl.hanos import fetch_hanos_wines
 
@@ -256,7 +260,7 @@ def collect_nl_wine(store: str) -> list[dict[str, Any]]:
     elif store == "colaris":
         from albertwine.stores.nl.colaris import fetch_colaris_wines
 
-        raw_rows, _ = fetch_colaris_wines()
+        raw_rows, _ = fetch_colaris_wines(cached_records=cached_records)
     elif store == "okhuysen":
         from albertwine.stores.nl.okhuysen import fetch_okhuysen_wines
 

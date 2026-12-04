@@ -287,7 +287,7 @@ def fetch_wines_by_ids(
     wine_ids: list[int],
     *,
     batch_size: int = 500,
-    workers: int = 4,
+    workers: int = 8,
     include_grapes: bool = True,
 ) -> dict[int, dict[str, Any]]:
     """Fetch fresh ratings, country, region, and canonical grapes for Vivino wine IDs via Algolia."""

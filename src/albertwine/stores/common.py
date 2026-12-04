@@ -8,12 +8,14 @@ used by vivino/vivino_sync.py and vivino/export_albertwine.py.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import random
 import re
 import sqlite3
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -21,6 +23,26 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+try:
+    from curl_cffi import requests as _cffi_requests  # type: ignore[import-not-found]
+except Exception:
+    _cffi_requests = None
+
+_HTTP_TLS = threading.local()
+
+
+def get_http_session(*, fresh: bool = False, impersonate: str = "chrome131") -> Any | None:
+    """Return a thread-local pooled curl_cffi Session (HTTP/2 + keep-alive), or None if unavailable."""
+    if _cffi_requests is None:
+        return None
+    if fresh:
+        return _cffi_requests.Session(impersonate=impersonate)
+    sess = getattr(_HTTP_TLS, "session", None)
+    if sess is None:
+        sess = _cffi_requests.Session(impersonate=impersonate)
+        _HTTP_TLS.session = sess
+    return sess
 
 AMSTERDAM_TZ = ZoneInfo("Europe/Amsterdam")
 
@@ -206,6 +228,7 @@ def http_request(
     headers: dict[str, str] | None = None,
     timeout: int = 25,
     max_retries: int = 5,
+    use_pool: bool = True,
 ) -> bytes:
     req_headers = {
         "User-Agent": USER_AGENT,
@@ -213,6 +236,47 @@ def http_request(
     }
     if headers:
         req_headers.update(headers)
+
+    sess = get_http_session() if use_pool else None
+    if sess is not None:
+        method = "POST" if data is not None else "GET"
+        for attempt in range(max_retries):
+            try:
+                resp = sess.request(
+                    method,
+                    url,
+                    data=data,
+                    headers=req_headers,
+                    timeout=timeout,
+                )
+                code = int(resp.status_code)
+                if 200 <= code < 300:
+                    return bytes(resp.content)
+                if code in (429, 500, 502, 503, 504) and attempt < max_retries - 1:
+                    ra = resp.headers.get("Retry-After")
+                    base = float(ra) if (ra and str(ra).isdigit()) else min(60.0, 1.5 * (2**attempt))
+                    sleep_s = base + random.uniform(0.2, 1.0)
+                    print(f"  [retry-{code}] {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
+                    time.sleep(sleep_s)
+                    continue
+                raise urllib.error.HTTPError(
+                    url,
+                    code,
+                    f"HTTP {code}",
+                    resp.headers,  # type: ignore[arg-type]
+                    io.BytesIO(bytes(resp.content)),
+                )
+            except urllib.error.HTTPError:
+                raise
+            except Exception as e:
+                if attempt < max_retries - 1:
+                    sleep_s = min(30.0, 1.5 * (2**attempt)) + random.uniform(0.2, 1.0)
+                    print(f"  [retry-net] {e} on {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
+                    time.sleep(sleep_s)
+                    continue
+                raise
+        raise RuntimeError(f"Exhausted retries for {url}")
+
     for attempt in range(max_retries):
         req = urllib.request.Request(url, data=data, headers=req_headers)
         try:
