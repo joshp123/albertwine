@@ -42,6 +42,7 @@ def _collect_one_store(
     *,
     cached_br: dict[str, tuple[float | None, int | None]] | None = None,
     cached_records: dict[str, dict[str, Any]] | None = None,
+    daily_refresh: bool = True,
 ) -> tuple[str, str, list[dict[str, Any]] | None, str | None, float]:
     t0 = time.perf_counter()
     try:
@@ -49,6 +50,8 @@ def _collect_one_store(
         kwargs: dict[str, Any] = {"cached_br": cached_br}
         if "cached_records" in sig.parameters:
             kwargs["cached_records"] = cached_records
+        if "daily_refresh" in sig.parameters:
+            kwargs["daily_refresh"] = daily_refresh
         rows = collect_store(store, drink, **kwargs)
         return store, drink, rows, None, time.perf_counter() - t0
     except Exception as exc:
@@ -65,7 +68,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
     use_cache = not bool(getattr(args, "no_cache", False))
 
     prev_state, _ = replay_deltas(data_dir / "listings", before_date=day)
-    cache_state, _ = replay_deltas(data_dir / "listings", up_to_date=day) if use_cache else ({}, {})
+    cache_state, cache_status = replay_deltas(data_dir / "listings", up_to_date=day) if use_cache else ({}, {})
     new_records: dict[tuple[str, str, str], dict[str, Any]] = {}
     touched_scopes: set[tuple[str, str]] = set()
     status_lines: list[dict[str, Any]] = []
@@ -77,13 +80,18 @@ def cmd_collect(args: argparse.Namespace) -> int:
             if not store_filter or store in store_filter:
                 tasks.append((store, drink))
 
-    def _build_args(store: str, drink: str) -> tuple[dict[str, tuple[float | None, int | None]] | None, dict[str, dict[str, Any]] | None]:
+    def _build_args(
+        store: str, drink: str
+    ) -> tuple[dict[str, tuple[float | None, int | None]] | None, dict[str, dict[str, Any]] | None, bool]:
+        ran_today = cache_status.get((store, drink), {}).get("last_ok") == day
         cached_br = None
         if drink == "beer" and store == "beerrepublic" and use_cache:
             cached_br = {
                 sku: (rec.get("abv"), rec.get("unit_ml"))
                 for (st, dr, sku), rec in cache_state.items()
-                if st == "beerrepublic" and dr == "beer"
+                if st == "beerrepublic"
+                and dr == "beer"
+                and (ran_today or rec.get("unit_ml") is not None)
             }
         cached_recs: dict[str, dict[str, Any]] | None = None
         if use_cache:
@@ -94,20 +102,50 @@ def cmd_collect(args: argparse.Namespace) -> int:
             }
             if scoped:
                 cached_recs = scoped
-        return cached_br, cached_recs
+        return cached_br, cached_recs, not ran_today
+
+    # Start slowest / browser-backed shops first so they never queue behind fast shops
+    slow_priority = {
+        ("tesco_uk", "beer_gb"): 0,
+        ("ocado_uk", "beer_gb"): 1,
+        ("lidl", "wine"): 2,
+        ("gall", "wine"): 3,
+        ("colaris", "wine"): 4,
+        ("asda_uk", "beer_gb"): 5,
+        ("mitra", "wine"): 6,
+        ("wijnbeurs", "wine"): 7,
+        ("wijnvoordeel", "wine"): 8,
+        ("aldi", "wine"): 9,
+        ("hanos", "wine"): 10,
+        ("okhuysen", "wine"): 11,
+        ("valkwijn", "wine"): 12,
+        ("waitrose_uk", "beer_gb"): 13,
+        ("ms_uk", "beer_gb"): 14,
+        ("sainsburys_uk", "beer_gb"): 15,
+    }
+    scheduled_tasks = sorted(tasks, key=lambda pair: (slow_priority.get(pair, 50), tasks.index(pair)))
 
     results: list[tuple[str, str, list[dict[str, Any]] | None, str | None, float]] = []
     if workers <= 1 or len(tasks) <= 1:
         for store, drink in tasks:
-            cbr, crecs = _build_args(store, drink)
-            results.append(_collect_one_store(store, drink, cached_br=cbr, cached_records=crecs))
+            cbr, crecs, dref = _build_args(store, drink)
+            results.append(_collect_one_store(store, drink, cached_br=cbr, cached_records=crecs, daily_refresh=dref))
     else:
         max_w = min(workers, len(tasks))
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_w) as pool:
             futs = []
-            for store, drink in tasks:
-                cbr, crecs = _build_args(store, drink)
-                futs.append(pool.submit(_collect_one_store, store, drink, cached_br=cbr, cached_records=crecs))
+            for store, drink in scheduled_tasks:
+                cbr, crecs, dref = _build_args(store, drink)
+                futs.append(
+                    pool.submit(
+                        _collect_one_store,
+                        store,
+                        drink,
+                        cached_br=cbr,
+                        cached_records=crecs,
+                        daily_refresh=dref,
+                    )
+                )
             for fut in concurrent.futures.as_completed(futs):
                 results.append(fut.result())
 

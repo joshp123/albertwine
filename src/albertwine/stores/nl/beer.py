@@ -808,8 +808,8 @@ def _fetch_br_meta(handle: str) -> tuple[float | None, int | None]:
 
 def fetch_beerrepublic_beers(
     cached_meta: dict[str, tuple[float | None, int | None]] | None = None,
-    max_workers: int = 8,
-    enrich_delay: float = 0.0,
+    max_workers: int = 4,
+    enrich_delay: float = 0.08,
     enrich_limit: int = 0,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     cached = cached_meta or {}
@@ -905,7 +905,8 @@ def fetch_beerrepublic_beers(
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(to_enrich)))) as ex:
             for sku, abv, uml in ex.map(_enrich_one, to_enrich):
-                enriched[sku] = (abv, uml)
+                prev_abv, prev_uml = enriched.get(sku, (None, None))
+                enriched[sku] = (abv if abv is not None else prev_abv, uml if uml is not None else prev_uml)
 
     records: list[dict[str, Any]] = []
     for c in candidates:
@@ -1391,7 +1392,7 @@ def run_store(
     *,
     picnic_token: str | None,
     cached_br: dict[str, tuple[float | None, int | None]],
-    br_enrich_delay: float = 0.0,
+    br_enrich_delay: float = 0.08,
     br_enrich_limit: int = 0,
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
     if store == "dirk":

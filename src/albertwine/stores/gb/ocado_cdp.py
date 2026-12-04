@@ -28,6 +28,7 @@ from typing import Any
 
 import websockets
 
+from albertwine.stores.common import select_refresh_skus
 from albertwine.stores.gb import asda_ocado_common, ocado
 
 CATEGORY_IDS = {
@@ -292,6 +293,7 @@ async def collect(
     port: int,
     *,
     cached_records: dict[str, dict[str, Any]] | None = None,
+    daily_refresh: bool = True,
 ) -> dict:
     socket_url = None
     deadline = time.time() + 30
@@ -325,10 +327,15 @@ async def collect(
         rows: list[dict[str, Any]] = list(listing["rows"])
         counts: dict[str, dict[str, Any]] = listing["counts"]
 
-        need_pdp: list[dict[str, Any]] = []
+        mandatory_pdp: list[dict[str, Any]] = []
+        cached_details: dict[str, dict[str, Any]] = {}
+        incomplete_cached: list[str] = []
+        complete_cached: list[str] = []
+        row_by_sku: dict[str, dict[str, Any]] = {}
         reused_details = 0
         for row in rows:
             sku = str(row["sku"])
+            row_by_sku[sku] = row
             prev = cached_records.get(sku) if cached_records else None
             if (
                 row.get("in_stock")
@@ -336,18 +343,37 @@ async def collect(
                 and prev.get("title") == row.get("title")
                 and ((row.get("size") or "") == (prev.get("size") or "") or prev.get("unit_ml") is not None)
             ):
-                row["details"] = {
+                det = {
                     "url": prev.get("product_url"),
                     "origin": prev.get("origin"),
                     "abv": prev.get("abv"),
                     "brewer": prev.get("brewer"),
                     "size": prev.get("size") if not row.get("size") else None,
                 }
+                row["details"] = det
+                cached_details[sku] = det
                 reused_details += 1
+                if prev.get("abv") is None or not prev.get("origin"):
+                    incomplete_cached.append(sku)
+                else:
+                    complete_cached.append(sku)
             elif row.get("in_stock"):
-                need_pdp.append({"sku": sku, "url": row["url"]})
+                mandatory_pdp.append({"sku": sku, "url": row["url"]})
             else:
                 row["details"] = {}
+
+        refresh_skus = (
+            select_refresh_skus(
+                incomplete_cached,
+                complete_cached,
+                incomplete_budget=15,
+                revalidate_period_days=14,
+                revalidate_budget=15,
+            )
+            if (cached_records and daily_refresh)
+            else set()
+        )
+        need_pdp = mandatory_pdp + [{"sku": s, "url": row_by_sku[s]["url"]} for s in sorted(refresh_skus)]
 
         fetched_details: dict[str, dict[str, Any]] = {}
         if need_pdp:
@@ -355,7 +381,20 @@ async def collect(
             for row in rows:
                 sku = str(row["sku"])
                 if sku in fetched_details:
-                    row["details"] = fetched_details[sku]
+                    det = fetched_details[sku]
+                    if "error" in det and sku in cached_details:
+                        row["details"] = cached_details[sku]
+                    elif sku in cached_details:
+                        prev_det = cached_details[sku]
+                        row["details"] = {
+                            "url": det.get("url") or prev_det.get("url"),
+                            "origin": det.get("origin") or prev_det.get("origin"),
+                            "abv": det.get("abv") if det.get("abv") is not None else prev_det.get("abv"),
+                            "brewer": det.get("brewer") or prev_det.get("brewer"),
+                            "size": det.get("size") or prev_det.get("size"),
+                        }
+                    else:
+                        row["details"] = det
 
     return {
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -385,6 +424,7 @@ def collect_capture(
     xvfb_run: str | None = None,
     *,
     cached_records: dict[str, dict[str, Any]] | None = None,
+    daily_refresh: bool = True,
 ) -> dict:
     chrome_bin = _resolve_chrome(chrome)
     xvfb_bin = xvfb_run or os.environ.get("XVFB_RUN", "").strip()
@@ -414,15 +454,15 @@ def collect_capture(
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-        return asyncio.run(collect(port, cached_records=cached_records))
+        return asyncio.run(collect(port, cached_records=cached_records, daily_refresh=daily_refresh))
     finally:
         if process is not None:
             stop(process)
         shutil.rmtree(profile, ignore_errors=True)
 
 
-def scrape(*, cached_records: dict[str, dict[str, Any]] | None = None) -> list[dict]:
-    capture = collect_capture(cached_records=cached_records)
+def scrape(*, cached_records: dict[str, dict[str, Any]] | None = None, daily_refresh: bool = True) -> list[dict]:
+    capture = collect_capture(cached_records=cached_records, daily_refresh=daily_refresh)
     beers, _ = asda_ocado_common.normalize_capture("ocado_uk", capture)
     return beers
 

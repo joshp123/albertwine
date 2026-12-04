@@ -14,11 +14,13 @@ import concurrent.futures
 import json
 import re
 import threading
+import time
 from typing import Any
 from urllib.parse import quote, urlencode, urljoin
 
 from curl_cffi import requests as cffi_requests
 
+from albertwine.stores.common import select_refresh_skus
 from albertwine.stores.gb.catalogue import first_match, money, normalized, parser_for, write_snapshot
 
 STORE = "ms_uk"
@@ -142,7 +144,8 @@ def collect(
     executable_path: str | None = None,
     channel: str | None = None,
     cached_records: dict[str, dict[str, Any]] | None = None,
-    workers: int = 12,
+    workers: int = 2,
+    daily_refresh: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, tuple[dict[str, Any], str]], list[dict[str, Any]]]:
     del executable_path, channel  # no browser needed
     tls = threading.local()
@@ -232,7 +235,10 @@ def collect(
         raise RuntimeError(f"M&S returned no shelf prices for {FOODHALL}")
 
     # Determine which SKUs can reuse static PDP metadata vs need live PDP fetch
-    need_pdp: list[tuple[str, dict[str, Any], str]] = []
+    mandatory_pdp: list[tuple[str, dict[str, Any], str]] = []
+    cached_rows: dict[str, dict[str, Any]] = {}
+    incomplete_cached: list[str] = []
+    complete_cached: list[str] = []
     rows_by_sku: dict[str, dict[str, Any]] = {}
 
     for sku, (product, category) in unique.items():
@@ -265,17 +271,49 @@ def collect(
                 row["volume_l"] = prev.get("volume_l")
                 if row.get("volume_l") and row.get("price_gbp") is not None:
                     row["gbp_per_litre"] = round(row["price_gbp"] / row["volume_l"], 2)
+            cached_rows[sku] = row
             rows_by_sku[sku] = row
+            if abv is None or not origin:
+                incomplete_cached.append(sku)
+            else:
+                complete_cached.append(sku)
         else:
-            need_pdp.append((sku, product, category))
+            mandatory_pdp.append((sku, product, category))
+
+    refresh_skus = (
+        select_refresh_skus(
+            incomplete_cached,
+            complete_cached,
+            incomplete_budget=8,
+            revalidate_period_days=14,
+            revalidate_budget=8,
+        )
+        if (cached_records and daily_refresh)
+        else set()
+    )
+    need_pdp = mandatory_pdp + [(sku, unique[sku][0], unique[sku][1]) for sku in sorted(refresh_skus)]
+    throttled = threading.Event()
 
     def _fetch_pdp(item: tuple[str, dict[str, Any], str]) -> tuple[str, dict[str, Any]]:
         sku, product, category = item
+        if throttled.is_set() and sku in cached_rows:
+            return sku, cached_rows[sku]
+        time.sleep(0.15)
         url = urljoin(BASE, product["seoUrl"])
-        r = _sess().get(url, headers=HEADERS, timeout=25)
-        if r.status_code != 200:
-            raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
-        detail = _extract_view_model(url, r.text)
+        try:
+            r = _sess().get(url, headers=HEADERS, timeout=25)
+            if r.status_code in (403, 429, 503):
+                throttled.set()
+                if sku in cached_rows:
+                    return sku, cached_rows[sku]
+            if r.status_code != 200:
+                raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
+            detail = _extract_view_model(url, r.text)
+        except Exception:
+            if sku in cached_rows:
+                throttled.set()
+                return sku, cached_rows[sku]
+            raise
         description = " ".join(filter(None, (detail.get("description"), detail.get("descriptionExpanded"))))
         size, abv, origin, brewer = product_details(product, description)
         return sku, _normalize_from_parts(

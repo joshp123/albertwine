@@ -296,3 +296,121 @@ def test_cmd_collect_runs_stores_in_parallel_and_passes_cached_records(monkeypat
     assert rc == 0
     assert max_active == 2
     assert received_caches == {"ah": {"1"}, "dirk": {"2"}}
+
+
+def test_select_refresh_skus_retries_incomplete_and_rotates() -> None:
+    from albertwine.stores.common import select_refresh_skus
+
+    incomplete = [f"inc-{i:03d}" for i in range(50)]
+    complete = [f"ok-{i:03d}" for i in range(140)]
+
+    day1 = select_refresh_skus(incomplete, complete, day="2026-12-04", incomplete_budget=20, revalidate_period_days=14, revalidate_budget=15)
+    # Deterministic on same day
+    assert day1 == select_refresh_skus(incomplete, complete, day="2026-12-04", incomplete_budget=20, revalidate_period_days=14, revalidate_budget=15)
+    assert sum(1 for s in day1 if s.startswith("inc-")) == 20
+    assert 1 <= sum(1 for s in day1 if s.startswith("ok-")) <= 15
+
+    # Rotates across days so all incomplete and complete SKUs get covered
+    seen_inc: set[str] = set()
+    seen_ok: set[str] = set()
+    for d in range(1, 15):
+        picked = select_refresh_skus(incomplete, complete, day=f"2026-12-{d:02d}", incomplete_budget=20, revalidate_period_days=14, revalidate_budget=50)
+        seen_inc.update(s for s in picked if s.startswith("inc-"))
+        seen_ok.update(s for s in picked if s.startswith("ok-"))
+    assert seen_inc == set(incomplete)
+    assert seen_ok == set(complete)
+
+
+def test_beerrepublic_retries_incomplete_on_fresh_day_and_stays_idempotent_on_rerun(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    write_daily_delta(
+        tmp_path / "listings",
+        "2026-12-03",
+        {
+            ("beerrepublic", "beer", "br-ok"): {
+                "store": "beerrepublic",
+                "drink": "beer",
+                "sku": "br-ok",
+                "title": "Complete Beer",
+                "abv": 6.0,
+                "unit_ml": 440,
+                "price_eur": 4.5,
+            },
+            ("beerrepublic", "beer", "br-missing"): {
+                "store": "beerrepublic",
+                "drink": "beer",
+                "sku": "br-missing",
+                "title": "Missing Vol Beer",
+                "price_eur": 5.0,
+            },
+        },
+        touched_scopes={("beerrepublic", "beer")},
+        status_lines=[{"store": "beerrepublic", "drink": "beer", "seen": 2}],
+    )
+
+    seen_calls: list[dict[str, Any]] = []
+
+    def fake_collect(store: str, drink: str, *, cached_br: Any = None, cached_records: Any = None) -> list[dict[str, Any]]:
+        seen_calls.append(dict(cached_br or {}))
+        return [
+            {
+                "store": "beerrepublic",
+                "drink": "beer",
+                "sku": f"br-{i}",
+                "title": f"Beer {i}",
+                "price_eur": 4.0,
+                **({"unit_ml": 440, "abv": 6.0} if i < 10 else {}),
+            }
+            for i in range(12)
+        ]
+
+    monkeypatch.setattr(cli, "collect_store", fake_collect)
+    ns = argparse.Namespace(
+        drink="beer",
+        stores=["beerrepublic"],
+        date="2026-12-04",
+        data_dir=str(tmp_path),
+        workers=1,
+        no_cache=False,
+        no_shrink_guard=False,
+    )
+    assert cli.cmd_collect(ns) == 0
+    # Fresh run omits incomplete SKU (`br-missing`) so BeerRepublic retries its HTML page
+    assert seen_calls[0] == {"br-ok": (6.0, 440)}
+
+    assert cli.cmd_collect(ns) == 0
+    # Same-day rerun includes all SKUs seen today (including still-blank ones) to avoid backlog churn
+    assert "br-11" in seen_calls[1]
+
+
+def test_asda_scrape_returns_raw_capture_for_standalone_save(monkeypatch: Any, tmp_path: Path) -> None:
+    from albertwine.stores.gb import asda
+
+    raw_capture = {
+        "fetched_at": "2026-12-04T00:00:00+00:00",
+        "meta": {"catalogues": {}},
+        "rows": [
+            {
+                "sku": "123",
+                "title": "Test Lager 4 x 440ml",
+                "brand": "Test",
+                "category": "Lager",
+                "size": "4 x 440ml",
+                "price": 5.5,
+                "previous": 6.5,
+                "retailer_per_litre": 3.13,
+                "in_stock": True,
+                "offer": "Rollback",
+                "image": "https://example.com/123.jpg",
+                "url": "https://www.asda.com/groceries/product/lager/test/123",
+                "details": {"abv": "4.8%", "origin": "United Kingdom", "brewer": "Test"},
+            }
+        ],
+    }
+    monkeypatch.setattr(asda, "_collect_capture", lambda **kwargs: raw_capture)
+    capture = asda.scrape()
+    out = tmp_path / "asda.json"
+    asda_ocado_common.save("asda_uk", capture, out)
+    assert out.exists()
+    assert '"price_gbp": 5.5' in out.read_text(encoding="utf-8")

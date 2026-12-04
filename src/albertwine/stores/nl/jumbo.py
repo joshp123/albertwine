@@ -13,6 +13,7 @@ the JUMBO_WEB-search Apollo client headers (no login required) to pull:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import os
 import sys
@@ -236,14 +237,18 @@ def jumbo_graphql(query: str, variables: dict[str, Any], operation_name: str) ->
     return payload["data"]
 
 
-def crawl_category(friendly_url: str, *, query: str = SEARCH_PRODUCTS_QUERY, delay: float = 0.05) -> tuple[int, list[dict[str, Any]]]:
-    """Paginate a Jumbo category cleanly using offSet steps of 24."""
-    offset = 0
-    reported_total = 0
-    by_sku: dict[str, dict[str, Any]] = {}
-    ordered: list[dict[str, Any]] = []
+def crawl_category(
+    friendly_url: str,
+    *,
+    query: str = SEARCH_PRODUCTS_QUERY,
+    delay: float = 0.0,
+    workers: int = 8,
+) -> tuple[int, list[dict[str, Any]]]:
+    """Paginate a Jumbo category concurrently using offSet steps of 24."""
 
-    while True:
+    def _fetch_offset(off: int) -> dict[str, Any]:
+        if off > 0 and delay > 0:
+            time.sleep(delay)
         data = jumbo_graphql(
             query,
             {
@@ -251,32 +256,42 @@ def crawl_category(friendly_url: str, *, query: str = SEARCH_PRODUCTS_QUERY, del
                     "searchType": "category",
                     "searchTerms": "producten",
                     "friendlyUrl": friendly_url,
-                    "offSet": offset,
+                    "offSet": off,
                 }
             },
             "SearchProducts",
         )
-        sp = data["searchProducts"]
-        reported_total = int(sp.get("count") or 0)
-        prods = sp.get("products") or []
-        if not prods:
-            break
-        non_sponsored = [p for p in prods if not p.get("sponsored")]
+        return data["searchProducts"]
+
+    sp0 = _fetch_offset(0)
+    reported_total = int(sp0.get("count") or 0)
+    prods0 = sp0.get("products") or []
+    pages: list[list[dict[str, Any]]] = [prods0]
+
+    extra_offsets = list(range(24, reported_total, 24)) if prods0 and reported_total > 24 else []
+    if extra_offsets:
+        if workers <= 1 or len(extra_offsets) == 1:
+            for off in extra_offsets:
+                pages.append(_fetch_offset(off).get("products") or [])
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(extra_offsets))) as ex:
+                for sp in ex.map(_fetch_offset, extra_offsets):
+                    pages.append(sp.get("products") or [])
+
+    by_sku: dict[str, dict[str, Any]] = {}
+    ordered_skus: list[str] = []
+    seen_ordered: set[str] = set()
+    for prods in pages:
         for p in prods:
             sku = str(p["sku"])
             # Prefer non-sponsored copy if a sponsored slot precedes an organic copy
             if sku not in by_sku or (by_sku[sku].get("sponsored") and not p.get("sponsored")):
                 by_sku[sku] = p
-                if sku not in [str(x["sku"]) for x in ordered]:
-                    ordered.append(p)
-        offset += 24
-        if offset >= reported_total or not non_sponsored:
-            break
-        if delay > 0:
-            time.sleep(delay)
+                if sku not in seen_ordered:
+                    seen_ordered.add(sku)
+                    ordered_skus.append(sku)
 
-    # Refresh ordered with preferred non-sponsored objects
-    return reported_total, [by_sku[str(p["sku"])] for p in ordered]
+    return reported_total, [by_sku[sku] for sku in ordered_skus]
 
 
 def fetch_promotion_tab_runtimes() -> list[dict[str, Any]]:
@@ -458,19 +473,32 @@ def fetch_jumbo_wines(
     *,
     include_fortified: bool = True,
     enrich_details: bool = False,
-    delay: float = 0.05,
+    delay: float = 0.0,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     categories = list(WINE_CATEGORIES)
     if include_fortified:
         categories.append(FORTIFIED_CATEGORY)
+
+    subtiles = [
+        (tag_label, friendly_url)
+        for tag_label, friendly_url in TAG_SUBTILES
+        if include_fortified or "port,-sherry-en-vermouth" not in friendly_url
+    ]
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+        cat_futs = [ex.submit(crawl_category, url, delay=delay, workers=6) for _, _, url in categories]
+        sub_futs = [ex.submit(crawl_category, url, query=SUBTILE_SKUS_QUERY, delay=delay, workers=4) for _, url in subtiles]
+        rt_fut = ex.submit(fetch_promotion_tab_runtimes)
+        cat_results = [f.result() for f in cat_futs]
+        sub_results = [f.result() for f in sub_futs]
+        runtimes = rt_fut.result()
 
     products_by_sku: dict[str, dict[str, Any]] = {}
     primary_cat_by_sku: dict[str, tuple[str, str]] = {}
     subcats_by_sku: dict[str, list[str]] = {}
     reported_by_cat: dict[str, int] = {}
 
-    for wtype_hint, cat_label, friendly_url in categories:
-        rep_count, prods = crawl_category(friendly_url, delay=delay)
+    for (wtype_hint, cat_label, _url), (rep_count, prods) in zip(categories, cat_results):
         reported_by_cat[cat_label] = rep_count
         for p in prods:
             sku = str(p["sku"])
@@ -482,10 +510,7 @@ def fetch_jumbo_wines(
                 subs.append(cat_label)
 
     # Tag exact sub-tile memberships (Alcoholvrij, Champagne, Cava, Prosecco, Port, Sherry, Vermouth)
-    for tag_label, friendly_url in TAG_SUBTILES:
-        if not include_fortified and "port,-sherry-en-vermouth" in friendly_url:
-            continue
-        _, tag_prods = crawl_category(friendly_url, query=SUBTILE_SKUS_QUERY, delay=delay)
+    for (tag_label, _url), (_, tag_prods) in zip(subtiles, sub_results):
         for tp in tag_prods:
             sku = str(tp["sku"])
             if sku in products_by_sku:
@@ -506,7 +531,6 @@ def fetch_jumbo_wines(
             if delay > 0:
                 time.sleep(delay)
 
-    runtimes = fetch_promotion_tab_runtimes()
     today_nl = amsterdam_today()
     records: list[dict[str, Any]] = []
 

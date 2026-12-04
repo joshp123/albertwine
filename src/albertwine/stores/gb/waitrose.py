@@ -14,10 +14,12 @@ import concurrent.futures
 import json
 import re
 import threading
+import time
 from typing import Any
 
 from curl_cffi import requests as cffi_requests
 
+from albertwine.stores.common import select_refresh_skus
 from albertwine.stores.gb.catalogue import first_match, money, normalized, parser_for, write_snapshot
 
 STORE = "waitrose_uk"
@@ -89,7 +91,8 @@ def collect(
     *,
     browser_name: str | None = None,
     cached_records: dict[str, dict[str, Any]] | None = None,
-    workers: int = 12,
+    workers: int = 2,
+    daily_refresh: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, tuple[dict[str, Any], str]]]:
     del browser_name  # no browser needed
     tls = threading.local()
@@ -172,7 +175,10 @@ def collect(
         for sku, product in products.items():
             unique.setdefault(sku, (product, category))
 
-    need_pdp: list[tuple[str, dict[str, Any], str]] = []
+    mandatory_pdp: list[tuple[str, dict[str, Any], str]] = []
+    cached_rows: dict[str, dict[str, Any]] = {}
+    incomplete_cached: list[str] = []
+    complete_cached: list[str] = []
     rows_by_sku: dict[str, dict[str, Any]] = {}
 
     for sku, (product, category) in unique.items():
@@ -185,25 +191,63 @@ def collect(
             and (prev.get("size") or "") == (product.get("size") or "")
         ):
             fallback_url = f"{BASE}/ecom/products/product/{product['id']}"
-            rows_by_sku[sku] = _normalize_from_parts(
+            prev_url = prev.get("product_url") or fallback_url
+            cached_row = _normalize_from_parts(
                 product,
                 category,
                 abv=prev.get("abv"),
                 origin=prev.get("origin"),
                 brewer=prev.get("brewer"),
-                url=prev.get("product_url") or fallback_url,
+                url=prev_url,
                 detail_oos=False,
             )
+            cached_rows[sku] = cached_row
+            rows_by_sku[sku] = cached_row
+            if (
+                prev.get("abv") is None
+                or not prev.get("origin")
+                or "/ecom/products/product/" in prev_url
+            ):
+                incomplete_cached.append(sku)
+            else:
+                complete_cached.append(sku)
         else:
-            need_pdp.append((sku, product, category))
+            mandatory_pdp.append((sku, product, category))
+
+    refresh_skus = (
+        select_refresh_skus(
+            incomplete_cached,
+            complete_cached,
+            incomplete_budget=8,
+            revalidate_period_days=14,
+            revalidate_budget=8,
+        )
+        if (cached_records and daily_refresh)
+        else set()
+    )
+    need_pdp = mandatory_pdp + [(sku, unique[sku][0], unique[sku][1]) for sku in sorted(refresh_skus)]
+    throttled = threading.Event()
 
     def _fetch_pdp(item: tuple[str, dict[str, Any], str]) -> tuple[str, dict[str, Any]]:
         sku, product, category = item
+        if throttled.is_set() and sku in cached_rows:
+            return sku, cached_rows[sku]
+        time.sleep(0.15)
         url = f"{BASE}/ecom/products/product/{product['id']}"
-        r = _sess().get(url, headers=HEADERS, timeout=25)
-        if r.status_code != 200:
-            raise RuntimeError(f"Waitrose PDP HTTP {r.status_code} on {url}")
-        props = _extract_next_props(url, r.text)
+        try:
+            r = _sess().get(url, headers=HEADERS, timeout=25)
+            if r.status_code in (403, 429, 503):
+                throttled.set()
+                if sku in cached_rows:
+                    return sku, cached_rows[sku]
+            if r.status_code != 200:
+                raise RuntimeError(f"Waitrose PDP HTTP {r.status_code} on {url}")
+            props = _extract_next_props(url, r.text)
+        except Exception:
+            if sku in cached_rows:
+                throttled.set()
+                return sku, cached_rows[sku]
+            raise
         detail = props["product"]
         canon_m = CANONICAL_RE.search(r.text)
         canonical = canon_m.group(1) if canon_m else url

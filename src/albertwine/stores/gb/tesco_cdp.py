@@ -56,31 +56,49 @@ def stop(process: subprocess.Popen) -> None:
 
 
 async def eval_collect(ws_url: str, url: str) -> list:
-    expr = f"({tesco.COLLECT})({json.dumps({'url': url})})"
     async with websockets.connect(ws_url, max_size=50_000_000) as ws:
-        await ws.send(
-            json.dumps(
-                {
-                    "id": 1,
-                    "method": "Runtime.evaluate",
-                    "params": {
-                        "expression": expr,
-                        "awaitPromise": True,
-                        "returnByValue": True,
-                    },
-                }
+        call_id = 0
+
+        async def _eval(expression: str, *, await_promise: bool = False):
+            nonlocal call_id
+            call_id += 1
+            cid = call_id
+            await ws.send(
+                json.dumps(
+                    {
+                        "id": cid,
+                        "method": "Runtime.evaluate",
+                        "params": {
+                            "expression": expression,
+                            "awaitPromise": await_promise,
+                            "returnByValue": True,
+                        },
+                    }
+                )
             )
-        )
-        while True:
-            msg = json.loads(await ws.recv())
-            if msg.get("id") != 1:
-                continue
-            if "error" in msg:
-                raise RuntimeError(f"CDP error: {msg['error']}")
-            res = msg.get("result", {})
-            if "exceptionDetails" in res:
-                raise RuntimeError(f"Tesco JS error: {res['exceptionDetails']}")
-            return res["result"]["value"]
+            while True:
+                msg = json.loads(await ws.recv())
+                if msg.get("id") != cid:
+                    continue
+                if "error" in msg:
+                    raise RuntimeError(f"CDP error: {msg['error']}")
+                res = msg.get("result", {})
+                if "exceptionDetails" in res:
+                    raise RuntimeError(f"Tesco JS error: {res['exceptionDetails']}")
+                return res["result"].get("value")
+
+        # Wait for Tesco's Akamai JS challenge (if shown) to resolve into the hydrated category page
+        ready_deadline = time.time() + 18
+        while time.time() < ready_deadline:
+            ready = await _eval(
+                "Boolean(document.readyState === 'complete' && document.querySelector('script[type=\"application/discover+json\"]'))"
+            )
+            if ready:
+                break
+            await asyncio.sleep(0.25)
+
+        expr = f"({tesco.COLLECT})({json.dumps({'url': url})})"
+        return await _eval(expr, await_promise=True)
 
 
 def collect_sources(
@@ -125,7 +143,6 @@ def collect_sources(
         if not ws_url:
             raise RuntimeError("Timed out waiting for Tesco page in real Chrome under Xvfb")
 
-        time.sleep(1.0)
         return asyncio.run(eval_collect(ws_url, tesco.URL))
     finally:
         if proc is not None:

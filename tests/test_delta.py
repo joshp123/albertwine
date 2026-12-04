@@ -218,3 +218,7 @@ def test_concurrent_write_daily_delta_is_race_free(tmp_path: Path) -> None:
     state, fresh = replay_deltas(listings_dir, drink="wine")
     assert len(state) == 8
     assert len(fresh) == 8
+    # Lock files must live outside data/listings so `git add data/listings` never stages them
+    non_jsonl = [p for p in listings_dir.rglob("*") if p.is_file() and p.suffix != ".jsonl"]
+    assert non_jsonl == []
+    assert (tmp_path / ".locks" / "listings.lock").exists()

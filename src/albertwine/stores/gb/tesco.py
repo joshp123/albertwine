@@ -53,29 +53,44 @@ COLLECT = r"""async ({url}) => {
     const remaining = [];
     for (let p = 2; p <= totalPages; p++) remaining.push(p);
 
-    // Polite small concurrency (3); fall back to sequential retry if Akamai rate-limits
+    // Polite small concurrency (3); immediately stop parallel dispatch on the first throttle/failure
+    const pause = ms => new Promise(r => setTimeout(r, ms));
     let cursor = 0;
+    let throttled = false;
     const retryPages = [];
-    const worker = async () => {
-        while (cursor < remaining.length) {
-            const p = remaining[cursor++];
-            try {
-                const res = await read(p, pageSize);
-                if (Math.abs(res.info.total - first.info.total) > 25)
-                    throw Error(`Tesco listing total drifted (${first.info.total} -> ${res.info.total})`);
-                byPage.set(p, res.products);
-            } catch (err) {
-                retryPages.push(p);
-            }
-        }
-    };
-    await Promise.all(Array.from({length: Math.min(3, remaining.length)}, worker));
-    for (const p of retryPages.sort((a, b) => a - b)) {
-        await new Promise(r => setTimeout(r, 400));
+    const fetchAndStore = async p => {
         const res = await read(p, pageSize);
         if (Math.abs(res.info.total - first.info.total) > 25)
             throw Error(`Tesco listing total drifted (${first.info.total} -> ${res.info.total})`);
         byPage.set(p, res.products);
+    };
+    const worker = async () => {
+        while (!throttled && cursor < remaining.length) {
+            const p = remaining[cursor++];
+            try {
+                await fetchAndStore(p);
+            } catch {
+                throttled = true;
+                retryPages.push(p);
+                return;
+            }
+        }
+    };
+    await Promise.all(Array.from({length: Math.min(3, remaining.length)}, worker));
+    if (throttled) {
+        await pause(1200);
+        const serialQueue = [
+            ...new Set([...retryPages, ...remaining.slice(cursor)]),
+        ].filter(p => !byPage.has(p)).sort((a, b) => a - b);
+        for (const p of serialQueue) {
+            await pause(400);
+            try {
+                await fetchAndStore(p);
+            } catch {
+                await pause(2000);
+                await fetchAndStore(p);
+            }
+        }
     }
     const pages = [];
     for (let p = 1; p <= totalPages; p++) pages.push(byPage.get(p));

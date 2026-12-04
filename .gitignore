@@ -15,3 +15,4 @@ node_modules/
 sites/albertwine/data/
 sites/beerculator/data/
 .albertwine-cache/
+data/.locks/

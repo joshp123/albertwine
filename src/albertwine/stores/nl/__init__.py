@@ -200,6 +200,7 @@ def collect_nl_wine(
     store: str,
     *,
     cached_records: dict[str, dict[str, Any]] | None = None,
+    daily_refresh: bool = True,
 ) -> list[dict[str, Any]]:
     if store == "ah":
         from albertwine.stores.nl.ah import collect
@@ -260,7 +261,7 @@ def collect_nl_wine(
     elif store == "colaris":
         from albertwine.stores.nl.colaris import fetch_colaris_wines
 
-        raw_rows, _ = fetch_colaris_wines(cached_records=cached_records)
+        raw_rows, _ = fetch_colaris_wines(cached_records=cached_records, daily_refresh=daily_refresh)
     elif store == "okhuysen":
         from albertwine.stores.nl.okhuysen import fetch_okhuysen_wines
 

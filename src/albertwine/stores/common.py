@@ -19,6 +19,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zlib
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,47 @@ def get_http_session(*, fresh: bool = False, impersonate: str = "chrome131") -> 
         sess = _cffi_requests.Session(impersonate=impersonate)
         _HTTP_TLS.session = sess
     return sess
+
+
+def select_refresh_skus(
+    incomplete_skus: list[str],
+    complete_skus: list[str],
+    *,
+    day: str | None = None,
+    incomplete_budget: int = 25,
+    revalidate_period_days: int = 14,
+    revalidate_budget: int = 20,
+) -> set[str]:
+    """Deterministically pick cached SKUs to retry (incomplete) or revalidate (complete) on `day`.
+
+    - Retries up to `incomplete_budget` incomplete SKUs, rotating daily across the backlog.
+    - Revalidates a `1 / revalidate_period_days` slice of complete SKUs (up to `revalidate_budget`)
+      so detail-page changes under the same SKU (ABV, origin, PDP stock) are caught over time.
+    - Pure function of `(day, skus)` so same-day reruns pick the exact same SKUs (idempotent).
+    """
+    day_str = day or amsterdam_today()
+    day_ord = date.fromisoformat(day_str).toordinal()
+    chosen: set[str] = set()
+
+    inc = sorted(dict.fromkeys(incomplete_skus))
+    if inc and incomplete_budget > 0:
+        if len(inc) <= incomplete_budget:
+            chosen.update(inc)
+        else:
+            offset = (day_ord * incomplete_budget) % len(inc)
+            for i in range(incomplete_budget):
+                chosen.add(inc[(offset + i) % len(inc)])
+
+    comp = sorted(dict.fromkeys(complete_skus))
+    if comp and revalidate_budget > 0 and revalidate_period_days > 0:
+        due = [
+            sku
+            for sku in comp
+            if (zlib.crc32(sku.encode("utf-8")) + day_ord) % revalidate_period_days == 0
+        ]
+        chosen.update(due[:revalidate_budget])
+
+    return chosen
 
 AMSTERDAM_TZ = ZoneInfo("Europe/Amsterdam")
 

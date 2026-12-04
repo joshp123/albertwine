@@ -63,6 +63,7 @@ def collect_gb_beer(
     store: str,
     *,
     cached_records: dict[str, dict[str, Any]] | None = None,
+    daily_refresh: bool = True,
 ) -> list[dict[str, Any]]:
     if store == "aldi_uk":
         from albertwine.stores.gb.aldi_lidl import fetch_aldi_uk
@@ -75,19 +76,19 @@ def collect_gb_beer(
     elif store == "asda_uk":
         from albertwine.stores.gb.asda import collect
 
-        raw_rows = collect(cached_records=cached_records)
+        raw_rows = collect(cached_records=cached_records, daily_refresh=daily_refresh)
     elif store == "ocado_uk":
         from albertwine.stores.gb.ocado_cdp import scrape
 
-        raw_rows = scrape(cached_records=cached_records)
+        raw_rows = scrape(cached_records=cached_records, daily_refresh=daily_refresh)
     elif store == "ms_uk":
         from albertwine.stores.gb.ms import collect
 
-        raw_rows, _, _, _ = collect(cached_records=cached_records)
+        raw_rows, _, _, _ = collect(cached_records=cached_records, daily_refresh=daily_refresh)
     elif store == "waitrose_uk":
         from albertwine.stores.gb.waitrose import collect
 
-        raw_rows, _, _ = collect(cached_records=cached_records)
+        raw_rows, _, _ = collect(cached_records=cached_records, daily_refresh=daily_refresh)
     elif store == "sainsburys_uk":
         from albertwine.stores.gb.sainsburys_cffi import scrape
 

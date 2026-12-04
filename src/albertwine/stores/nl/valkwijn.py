@@ -23,6 +23,7 @@ VAT (BTW) & pricing notes:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import os
 import re
@@ -366,6 +367,30 @@ def extract_bulk_pricing(
     return True, min_qty, label, eff
 
 
+_INNER_PRODUCT_FIELDS = PRODUCTS_QUERY_TEMPLATE.split("products(first: $first, after: $after) {", 1)[1].rsplit("    }\n  }\n}", 1)[0]
+SEARCH_BAND_QUERY = (
+    "query ValkWijnBand($first: Int!, $after: String, $minP: Float, $maxP: Float) {\n"
+    "  site {\n"
+    "    search {\n"
+    "      searchProducts(filters: { price: { minPrice: $minP, maxPrice: $maxP } }) {\n"
+    "        products(first: $first, after: $after) {"
+    + _INNER_PRODUCT_FIELDS
+    + "        }\n"
+    "      }\n"
+    "    }\n"
+    "  }\n"
+    "}\n"
+)
+
+PRICE_BANDS: tuple[tuple[float, float | None], ...] = (
+    (0.0, 15.0),
+    (15.0, 25.0),
+    (25.0, 50.0),
+    (50.0, 100.0),
+    (100.0, None),
+)
+
+
 def fetch_valkwijn_wines(
     *,
     include_fortified: bool = True,
@@ -374,33 +399,42 @@ def fetch_valkwijn_wines(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     token = discover_storefront_token()
     all_nodes: list[dict[str, Any]] = []
-    cursor: str | None = None
     pages = 0
     total_store_items = 0
 
-    while True:
-        if pages > 0 and delay > 0:
-            time.sleep(delay)
-        data = valkwijn_graphql(
-            token,
-            PRODUCTS_QUERY_TEMPLATE,
-            {"first": page_size, "after": cursor},
-        )
-        prods = (data.get("site") or {}).get("products") or {}
-        if pages == 0:
-            total_store_items = int(
-                (prods.get("collectionInfo") or {}).get("totalItems") or 0
+    def _fetch_band(band: tuple[float, float | None]) -> tuple[list[dict[str, Any]], int, int]:
+        lo, hi = band
+        cursor: str | None = None
+        nodes: list[dict[str, Any]] = []
+        band_pages = 0
+        band_total = 0
+        while True:
+            if band_pages > 0 and delay > 0:
+                time.sleep(delay)
+            data = valkwijn_graphql(
+                token,
+                SEARCH_BAND_QUERY,
+                {"first": page_size, "after": cursor, "minP": lo, "maxP": hi},
             )
-        edges = prods.get("edges") or []
-        for edge in edges:
-            node = (edge or {}).get("node")
-            if node:
-                all_nodes.append(node)
-        pages += 1
-        page_info = prods.get("pageInfo") or {}
-        if not page_info.get("hasNextPage") or not page_info.get("endCursor"):
-            break
-        cursor = str(page_info["endCursor"])
+            prods = (((data.get("site") or {}).get("search") or {}).get("searchProducts") or {}).get("products") or {}
+            if band_pages == 0:
+                band_total = int((prods.get("collectionInfo") or {}).get("totalItems") or 0)
+            for edge in prods.get("edges") or []:
+                node = (edge or {}).get("node")
+                if node:
+                    nodes.append(node)
+            band_pages += 1
+            page_info = prods.get("pageInfo") or {}
+            if not page_info.get("hasNextPage") or not page_info.get("endCursor"):
+                break
+            cursor = str(page_info["endCursor"])
+        return nodes, band_pages, band_total
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(PRICE_BANDS)) as ex:
+        for nodes, bp, bt in ex.map(_fetch_band, PRICE_BANDS):
+            all_nodes.extend(nodes)
+            pages += bp
+            total_store_items += bt
 
     records: list[dict[str, Any]] = []
     skipped_non_wine = 0

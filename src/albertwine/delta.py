@@ -28,9 +28,16 @@ from zoneinfo import ZoneInfo
 
 @contextmanager
 def _delta_write_lock(kind_dir: Path) -> Iterator[None]:
-    """Serialize concurrent multi-process writes to the same delta directory."""
+    """Serialize concurrent multi-process writes to the same delta directory.
+
+    Stores lock files in `<data_dir>/.locks/<kind>.lock` (outside `data/listings`
+    and `data/matches`) so wholesale `git add data/listings data/matches` never
+    stages lock artifacts.
+    """
     kind_dir.mkdir(parents=True, exist_ok=True)
-    lock_path = kind_dir / ".write.lock"
+    lock_dir = kind_dir.parent / ".locks"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = lock_dir / f"{kind_dir.name}.lock"
     with lock_path.open("a+", encoding="utf-8") as lock_fh:
         fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
         try:

@@ -44,6 +44,7 @@ from albertwine.stores.common import (  # noqa: E402
     parse_iso_date,
     parse_volume_ml,
     save_store_snapshot,
+    select_refresh_skus,
     start_sync_run,
     strip_private_fields,
     summarize_records,
@@ -585,6 +586,7 @@ def fetch_colaris_wines(
     workers: int = 16,
     delay: float = 0.0,
     cached_records: dict[str, dict[str, Any]] | None = None,
+    daily_refresh: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     use_slim = bool(cached_records)
     if use_slim:
@@ -594,9 +596,14 @@ def fetch_colaris_wines(
             workers=workers,
             delay=delay,
         )
-        # Fetch full custom_attributesV2 only for new or title-changed SKUs
+        # Fetch full custom_attributesV2 for:
+        #   - all new or title-changed SKUs
+        #   - incomplete cached SKUs (missing abv, volume_ml, or country) up to a bounded budget
+        #   - a deterministic daily revalidation slice of complete cached SKUs (1/14th per day)
         assert cached_records is not None
-        need_attrs: list[str] = []
+        need_attrs: set[str] = set()
+        incomplete_cached: list[str] = []
+        complete_cached: list[str] = []
         for sku, it in items_by_sku.items():
             title = (it.get("name") or "").strip()
             if not title or NON_WINE_TITLE_RE.search(title):
@@ -610,7 +617,21 @@ def fetch_colaris_wines(
                 continue
             prev = cached_records.get(sku)
             if prev is None or prev.get("title") != title:
-                need_attrs.append(sku)
+                need_attrs.add(sku)
+            elif prev.get("abv") is None or prev.get("volume_ml") is None or not prev.get("country"):
+                incomplete_cached.append(sku)
+            else:
+                complete_cached.append(sku)
+        if daily_refresh:
+            need_attrs.update(
+                select_refresh_skus(
+                    incomplete_cached,
+                    complete_cached,
+                    incomplete_budget=100,
+                    revalidate_period_days=14,
+                    revalidate_budget=100,
+                )
+            )
         fetched_attrs = _fetch_attrs_for_skus(sorted(need_attrs), chunk_size=50, workers=workers)
     else:
         items_by_sku, reported_by_cat = _fetch_all_categories_parallel(

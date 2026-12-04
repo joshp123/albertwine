@@ -19,6 +19,7 @@ from typing import Any
 
 from curl_cffi import requests as cffi_requests
 
+from albertwine.stores.common import select_refresh_skus
 from albertwine.stores.gb.asda_ocado_common import main, normalize_capture
 
 ASDA_ORIGIN = "https://www.asda.com"
@@ -194,12 +195,13 @@ def _fetch_pdp_detail(sess: cffi_requests.Session, url: str) -> dict[str, Any]:
     }
 
 
-def collect(
+def _collect_capture(
     *,
     cached_records: dict[str, dict[str, Any]] | None = None,
-    workers: int = 12,
-) -> list[dict[str, Any]]:
-    """Collect normalized Asda UK beers via Algolia + concurrent curl_cffi PDP enrichment."""
+    workers: int = 4,
+    daily_refresh: bool = True,
+) -> dict[str, Any]:
+    """Collect raw Asda UK capture dict via Algolia + polite curl_cffi PDP enrichment."""
     sess = cffi_requests.Session(impersonate="chrome131")
     app_id, api_key, index_name = ALGOLIA_FALLBACK_APP_ID, ALGOLIA_FALLBACK_API_KEY, ALGOLIA_INDEX
 
@@ -246,8 +248,13 @@ def collect(
                 rows_by_sku[comp["sku"]] = comp
         counts[lbl] = {"listed": len(hits), "reported": res.get("nbHits"), "kept": kept}
 
-    # 3. Reuse static PDP metadata for unchanged SKUs; fetch PDPs concurrently for new/changed SKUs
-    need_pdp: list[dict[str, Any]] = []
+    # 3. Reuse static PDP metadata for complete unchanged SKUs; fetch PDPs for new/changed SKUs,
+    #    bounded incomplete retries, and a deterministic daily revalidation slice.
+    mandatory_pdp: list[dict[str, Any]] = []
+    cached_details: dict[str, dict[str, Any]] = {}
+    incomplete_cached: list[str] = []
+    complete_cached: list[str] = []
+
     for sku, row in rows_by_sku.items():
         if not row["in_stock"]:
             row["details"] = {}
@@ -258,18 +265,38 @@ def collect(
             and prev.get("title") == row["title"]
             and (prev.get("size") or "") == (row.get("size") or "")
         ):
-            row["details"] = {
+            det = {
                 "origin": prev.get("origin"),
                 "abv": prev.get("abv"),
                 "brewer": prev.get("brewer"),
                 "image": prev.get("image_url"),
                 "url": prev.get("product_url"),
             }
+            cached_details[sku] = det
+            row["details"] = det
+            if prev.get("abv") is None or not prev.get("origin"):
+                incomplete_cached.append(sku)
+            else:
+                complete_cached.append(sku)
         else:
-            need_pdp.append(row)
+            mandatory_pdp.append(row)
+
+    refresh_skus = (
+        select_refresh_skus(
+            incomplete_cached,
+            complete_cached,
+            incomplete_budget=10,
+            revalidate_period_days=14,
+            revalidate_budget=10,
+        )
+        if (cached_records and daily_refresh)
+        else set()
+    )
+    need_pdp = mandatory_pdp + [rows_by_sku[s] for s in sorted(refresh_skus)]
 
     if need_pdp:
         tls = threading.local()
+        throttled = threading.Event()
 
         def _pdp_sess() -> cffi_requests.Session:
             s = getattr(tls, "s", None)
@@ -279,16 +306,35 @@ def collect(
             return s
 
         def _worker(row: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+            sku = row["sku"]
+            if throttled.is_set() and sku in cached_details:
+                return sku, cached_details[sku]
             try:
-                return row["sku"], _fetch_pdp_detail(_pdp_sess(), row["url"])
+                det = _fetch_pdp_detail(_pdp_sess(), row["url"])
             except Exception as exc:
-                return row["sku"], {"error": str(exc)}
+                det = {"error": str(exc)}
+            err = det.get("error")
+            if err in (403, 429, 503):
+                throttled.set()
+            if err is not None and sku in cached_details:
+                # Never clobber known cached metadata on transient PDP errors/429s
+                return sku, cached_details[sku]
+            if sku in cached_details and err is None:
+                prev_det = cached_details[sku]
+                return sku, {
+                    "origin": det.get("origin") or prev_det.get("origin"),
+                    "abv": det.get("abv") if det.get("abv") is not None else prev_det.get("abv"),
+                    "brewer": det.get("brewer") or prev_det.get("brewer"),
+                    "image": det.get("image") or prev_det.get("image"),
+                    "url": det.get("url") or prev_det.get("url"),
+                }
+            return sku, det
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(need_pdp)))) as pool:
             for sku, det in pool.map(_worker, need_pdp):
                 rows_by_sku[sku]["details"] = det
 
-    capture = {
+    return {
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "meta": {
             "catalogues": counts,
@@ -297,14 +343,23 @@ def collect(
         },
         "rows": list(rows_by_sku.values()),
     }
+
+
+def collect(
+    *,
+    cached_records: dict[str, dict[str, Any]] | None = None,
+    workers: int = 4,
+    daily_refresh: bool = True,
+) -> list[dict[str, Any]]:
+    """Collect normalized Asda UK beers via Algolia + polite curl_cffi PDP enrichment."""
+    capture = _collect_capture(cached_records=cached_records, workers=workers, daily_refresh=daily_refresh)
     beers, _ = normalize_capture("asda_uk", capture)
     return beers
 
 
 def scrape(_page: Any = None) -> dict[str, Any]:
-    """Compatibility wrapper for standalone CLI invocations."""
-    beers = collect()
-    return {"meta": {"sku_count": len(beers)}, "rows": beers}
+    """Return raw Asda capture dict for `asda_ocado_common.main` / `save`."""
+    return _collect_capture()
 
 
 if __name__ == "__main__":
