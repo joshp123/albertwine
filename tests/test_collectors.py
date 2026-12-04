@@ -414,3 +414,79 @@ def test_asda_scrape_returns_raw_capture_for_standalone_save(monkeypatch: Any, t
     asda_ocado_common.save("asda_uk", capture, out)
     assert out.exists()
     assert '"price_gbp": 5.5' in out.read_text(encoding="utf-8")
+
+
+def test_lidl_leaflet_pdf_cache_keys_by_url_and_content_hash(monkeypatch: Any, tmp_path: Path) -> None:
+    from albertwine.stores.nl import lidl
+
+    monkeypatch.setenv("ALBERTWINE_CACHE_DIR", str(tmp_path / "cache"))
+    pdf_v1 = b"%PDF-1.4 fake leaflet content v1"
+    pdf_v2 = b"%PDF-1.4 fake leaflet content v2"
+    current_pdf = {"bytes": pdf_v1}
+    current_head = {"validators": ('"etag-v1"', "Thu, 04 Dec 2026 00:00:00 GMT", str(len(pdf_v1)))}
+    pdf_downloads = 0
+    extract_calls = 0
+
+    flyer_json = {
+        "flyer": {
+            "pdfUrl": "https://assets.leaflets.schwarz/files/test/flyer.pdf",
+            "startDate": "2026-12-01",
+            "endDate": "2026-12-07",
+            "title": "Week 49",
+            "pages": [{"number": 1, "keyWords": ["wijn", "merlot"], "image": "https://example.test/p1.jpg"}],
+        }
+    }
+
+    def fake_http(url: str, timeout: int = 25) -> bytes:
+        nonlocal pdf_downloads
+        if "flyer_identifier=" in url:
+            import json as _json
+
+            return _json.dumps(flyer_json).encode("utf-8")
+        pdf_downloads += 1
+        return current_pdf["bytes"]
+
+    def fake_extract(pdf_bytes: bytes, page_nums: list[int] | None = None) -> tuple[dict[int, dict[str, Any]], str]:
+        nonlocal extract_calls
+        extract_calls += 1
+        return {1: {"spans": []}}, "pypdf"
+
+    monkeypatch.setattr(lidl, "_head_validators", lambda _url: current_head["validators"])
+    monkeypatch.setattr(lidl, "http_request", fake_http)
+    monkeypatch.setattr(lidl, "extract_pdf_spans", fake_extract)
+    monkeypatch.setattr(
+        lidl,
+        "parse_lidl_leaflet_page",
+        lambda *a, **kw: [{"title": "Cached Merlot", "volume_ml": 750, "price_eur": 4.99}],
+    )
+
+    info1, items1, used1 = lidl._process_one_lidl_flyer("wk49")
+    assert pdf_downloads == 1
+    assert extract_calls == 1
+    assert used1 == "pypdf"
+    assert len(items1) == 1
+
+    # Second run with matching HEAD ETag skips both PDF download and PDF parsing
+    info2, items2, used2 = lidl._process_one_lidl_flyer("wk49")
+    assert pdf_downloads == 1
+    assert extract_calls == 1
+    assert used2 == "cache"
+    assert info2 is not None and info2.get("pdf_cache_hit") is True
+    assert items2 == items1
+
+    # Missing HEAD validators falls back to content SHA-256 and still skips parsing
+    current_head["validators"] = (None, None, None)
+    info3, items3, used3 = lidl._process_one_lidl_flyer("wk49")
+    assert pdf_downloads == 2
+    assert extract_calls == 1
+    assert used3 == "cache"
+    assert info3 is not None and info3.get("pdf_cache_hit") is True
+    assert items3 == items1
+
+    # Same URL with changed PDF bytes invalidates cache and re-parses
+    current_head["validators"] = ('"etag-v2"', "Fri, 05 Dec 2026 00:00:00 GMT", str(len(pdf_v2)))
+    current_pdf["bytes"] = pdf_v2
+    _, _, used4 = lidl._process_one_lidl_flyer("wk49")
+    assert pdf_downloads == 3
+    assert extract_calls == 2
+    assert used4 == "pypdf"

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import html as html_lib
 import io
 import json
@@ -958,13 +959,17 @@ def _extract_pdf_spans_uv_pypdf(
 
 
 def extract_pdf_spans(pdf_bytes: bytes, page_nums: list[int] | None = None) -> tuple[dict[int, dict[str, Any]], str]:
-    """Extract (x, y, font_size, text) spans for selected PDF pages across Linux & macOS."""
-    res = _extract_pdf_spans_inprocess_pypdf(pdf_bytes, page_nums)
-    if res is not None:
-        return res, "pypdf"
+    """Extract (x, y, font_size, text) spans for selected PDF pages across Linux & macOS.
+
+    Prefers native `pdftotext -bbox-layout` when installed (releases Python's GIL on multi-core
+    machines during parallel collection), falling back to in-process `pypdf`.
+    """
     res = _extract_pdf_spans_pdftotext_bbox(pdf_bytes, page_nums)
     if res is not None:
         return res, "pdftotext-bbox"
+    res = _extract_pdf_spans_inprocess_pypdf(pdf_bytes, page_nums)
+    if res is not None:
+        return res, "pypdf"
     res = _extract_pdf_spans_uv_pypdf(pdf_bytes, page_nums)
     if res is not None:
         return res, "uv-pypdf"
@@ -1330,6 +1335,114 @@ def parse_lidl_leaflet_page(
     return items
 
 
+LEAFLET_CACHE_VERSION = 1
+
+
+def _leaflet_cache_dir() -> Path:
+    base = os.environ.get("ALBERTWINE_CACHE_DIR", "").strip()
+    if base:
+        return Path(base) / "lidl_leaflets"
+    return Path.home() / ".cache" / "albertwine" / "lidl_leaflets"
+
+
+def _head_validators(url: str, timeout: int = 10) -> tuple[str | None, str | None, str | None]:
+    """Return (etag, last_modified, content_length) from a lightweight HEAD request."""
+    try:
+        from albertwine.stores.common import get_http_session
+
+        sess = get_http_session()
+        if sess is not None:
+            r = sess.head(url, timeout=timeout)
+            if r.status_code == 200:
+                h = {k.lower(): v for k, v in r.headers.items()}
+                return h.get("etag"), h.get("last-modified"), h.get("content-length")
+    except Exception:
+        pass
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if getattr(resp, "status", 200) == 200:
+                return resp.headers.get("ETag"), resp.headers.get("Last-Modified"), resp.headers.get("Content-Length")
+    except Exception:
+        pass
+    return None, None, None
+
+
+def _read_cached_leaflet_entry(
+    pdf_url: str,
+    *,
+    cand_pages: list[int],
+    slug: str,
+    title: str,
+    start_d: str | None,
+    end_d: str | None,
+    page_img_by_no: dict[int, str],
+) -> dict[str, Any] | None:
+    url_hash = hashlib.sha256(pdf_url.encode("utf-8")).hexdigest()[:24]
+    path = _leaflet_cache_dir() / f"{url_hash}.json"
+    if not path.exists():
+        return None
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if (
+        cached.get("version") == LEAFLET_CACHE_VERSION
+        and cached.get("pdf_url") == pdf_url
+        and cached.get("cand_pages") == cand_pages
+        and cached.get("slug") == slug
+        and cached.get("title") == title
+        and cached.get("start_date") == start_d
+        and cached.get("end_date") == end_d
+        and cached.get("page_img_by_no") == {str(k): v for k, v in page_img_by_no.items()}
+        and isinstance(cached.get("items"), list)
+    ):
+        return cached
+    return None
+
+
+def _save_cached_leaflet(
+    pdf_url: str,
+    content_sha256: str,
+    *,
+    cand_pages: list[int],
+    slug: str,
+    title: str,
+    start_d: str | None,
+    end_d: str | None,
+    page_img_by_no: dict[int, str],
+    items: list[dict[str, Any]],
+    etag: str | None = None,
+    last_modified: str | None = None,
+    content_length: str | None = None,
+) -> None:
+    try:
+        cdir = _leaflet_cache_dir()
+        cdir.mkdir(parents=True, exist_ok=True)
+        url_hash = hashlib.sha256(pdf_url.encode("utf-8")).hexdigest()[:24]
+        path = cdir / f"{url_hash}.json"
+        atomic_write_json(
+            path,
+            {
+                "version": LEAFLET_CACHE_VERSION,
+                "pdf_url": pdf_url,
+                "content_sha256": content_sha256,
+                "etag": etag,
+                "last_modified": last_modified,
+                "content_length": content_length,
+                "cand_pages": cand_pages,
+                "slug": slug,
+                "title": title,
+                "start_date": start_d,
+                "end_date": end_d,
+                "page_img_by_no": {str(k): v for k, v in page_img_by_no.items()},
+                "items": items,
+            },
+        )
+    except Exception:
+        pass
+
+
 def _process_one_lidl_flyer(slug: str) -> tuple[dict[str, Any] | None, list[dict[str, Any]], str | None]:
     api_url = f"{SCHWARZ_FLYER_API}?flyer_identifier={urllib.parse.quote(slug)}"
     try:
@@ -1373,7 +1486,50 @@ def _process_one_lidl_flyer(slug: str) -> tuple[dict[str, Any] | None, list[dict
         return flyer_info, [], None
 
     try:
+        cached_entry = _read_cached_leaflet_entry(
+            pdf_url,
+            cand_pages=cand_pages,
+            slug=slug,
+            title=title,
+            start_d=start_d,
+            end_d=end_d,
+            page_img_by_no=page_img_by_no,
+        )
+        etag, last_mod, content_len = _head_validators(pdf_url)
+        if cached_entry is not None:
+            etag_ok = bool(etag and cached_entry.get("etag") == etag)
+            lm_ok = bool(
+                last_mod
+                and content_len
+                and cached_entry.get("last_modified") == last_mod
+                and cached_entry.get("content_length") == content_len
+            )
+            if etag_ok or lm_ok:
+                flyer_info["wines_extracted"] = len(cached_entry["items"])
+                flyer_info["pdf_cache_hit"] = True
+                return flyer_info, cached_entry["items"], "cache"
+
         pdf_bytes = http_request(pdf_url, timeout=60)
+        content_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+        if cached_entry is not None and cached_entry.get("content_sha256") == content_sha256:
+            if etag or last_mod or content_len:
+                _save_cached_leaflet(
+                    pdf_url,
+                    content_sha256,
+                    cand_pages=cand_pages,
+                    slug=slug,
+                    title=title,
+                    start_d=start_d,
+                    end_d=end_d,
+                    page_img_by_no=page_img_by_no,
+                    items=cached_entry["items"],
+                    etag=etag,
+                    last_modified=last_mod,
+                    content_length=content_len or str(len(pdf_bytes)),
+                )
+            flyer_info["wines_extracted"] = len(cached_entry["items"])
+            flyer_info["pdf_cache_hit"] = True
+            return flyer_info, cached_entry["items"], "cache"
         extracted, used = extract_pdf_spans(pdf_bytes, cand_pages)
     except Exception as exc:
         print(f"  [lidl-pdf-err] {slug}: {exc}", file=sys.stderr)
@@ -1396,6 +1552,20 @@ def _process_one_lidl_flyer(slug: str) -> tuple[dict[str, Any] | None, list[dict
         )
         items.extend(pg_wines)
         flyer_info["wines_extracted"] += len(pg_wines)
+    _save_cached_leaflet(
+        pdf_url,
+        content_sha256,
+        cand_pages=cand_pages,
+        slug=slug,
+        title=title,
+        start_d=start_d,
+        end_d=end_d,
+        page_img_by_no=page_img_by_no,
+        items=items,
+        etag=etag,
+        last_modified=last_mod,
+        content_length=content_len or str(len(pdf_bytes)),
+    )
     return flyer_info, items, used
 
 

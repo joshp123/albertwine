@@ -242,10 +242,23 @@ def collect(
     rows_by_sku: dict[str, dict[str, Any]] = {}
 
     for sku, (product, category) in unique.items():
-        prev = cached_records.get(sku) if cached_records else None
         plp_weight = product.get("weight") or ""
         pack_override = PACK_LABELS.get(product.get("imageUrl") or "")
         expected_size = pack_override[0] if pack_override else plp_weight
+        stock = (product.get("stockLevelIndicator") or {}).get("trackingValue")
+        # Unpriced or out-of-stock SKUs are excluded from the live catalogue; avoid wasting
+        # ~47 Akamai-rate-limited PDP fetches on them every run.
+        if not product.get("price") or stock not in {"in_stock", "low_stock"}:
+            rows_by_sku[sku] = _normalize_from_parts(
+                product,
+                category,
+                size=expected_size,
+                abv=pack_override[1] if pack_override else None,
+                origin=pack_override[2] if pack_override else None,
+                brewer=pack_override[3] if pack_override else None,
+            )
+            continue
+        prev = cached_records.get(sku) if cached_records else None
         if (
             prev is not None
             and prev.get("title") == product.get("title")

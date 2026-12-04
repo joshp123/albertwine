@@ -5,21 +5,17 @@ from albertwine.stores.gb.common import run, normalize, single_pack_price
 STORE = "tesco_uk"
 URL = "https://www.tesco.com/shop/en-GB/browse/groceries-and-essentials/drinks/beer-and-cider"
 COLLECT = r"""async ({url}) => {
-    async function read(page, count) {
-        const target = new URL(url);
-        target.search = new URLSearchParams({page, count, sortBy: 'relevance'});
-        const response = await fetch(target, {signal: AbortSignal.timeout(30000)});
-        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+    function parseDoc(doc, page, baseUrl) {
         const data = doc.querySelector('script[type="application/discover+json"]');
-        if (!response.ok || !data) throw Error(
-            `${response.status} ${target}: ${doc.title} ${doc.body.textContent.replace(/\s+/g, ' ').trim().slice(0, 500)}`
-        );
+        if (!data) return null;
         const cache = JSON.parse(data.text)['mfe-orchestrator'].props.apolloCache;
-        const listing = Object.entries(cache.ROOT_QUERY).find(([key]) => key.startsWith('category('))[1];
+        const entry = Object.entries(cache.ROOT_QUERY).find(([key]) => key.startsWith('category('));
+        if (!entry) return null;
+        const listing = entry[1];
         if (listing.info.page !== page || !Array.isArray(listing.results) || listing.results.length === 0)
-            throw Error(`Invalid Tesco listing on page ${page}`);
+            return null;
         const links = new Map([...doc.querySelectorAll('a[href*="/products/"]')].map(a => {
-            const href = new URL(a.getAttribute('href'), url);
+            const href = new URL(a.getAttribute('href'), baseUrl);
             return [href.pathname.split('/').pop(), href.href];
         }));
         const products = listing.results.map(({node}) => {
@@ -39,15 +35,36 @@ COLLECT = r"""async ({url}) => {
         }).filter(Boolean);
         return {info: listing.info, products};
     }
-    let count = 48;
-    let first;
-    try {
-        first = await read(1, count);
-    } catch {
-        count = 24;
-        first = await read(1, count);
+    async function read(page, count) {
+        const target = new URL(url);
+        target.search = new URLSearchParams({page, count, sortBy: 'relevance'});
+        const response = await fetch(target, {signal: AbortSignal.timeout(30000)});
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const parsed = response.ok ? parseDoc(doc, page, url) : null;
+        if (!parsed) throw Error(
+            `${response.status} ${target}: ${doc.title} ${doc.body.textContent.replace(/\s+/g, ' ').trim().slice(0, 500)}`
+        );
+        return parsed;
     }
-    const pageSize = first.info.pageSize || count;
+    // Reuse already-hydrated page 1 from the initial tab when Chrome opened count>=48 directly
+    let first = null;
+    try {
+        if (typeof document !== 'undefined') {
+            const tabFirst = parseDoc(document, 1, url);
+            if (tabFirst && (tabFirst.info.pageSize || 0) >= 48) first = tabFirst;
+        }
+    } catch {}
+    if (!first) {
+        for (const cnt of [96, 48, 24]) {
+            try {
+                first = await read(1, cnt);
+                break;
+            } catch (err) {
+                if (cnt === 24) throw err;
+            }
+        }
+    }
+    const pageSize = first.info.pageSize || 96;
     const totalPages = Math.ceil(first.info.total / pageSize);
     const byPage = new Map([[1, first.products]]);
     const remaining = [];

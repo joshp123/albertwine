@@ -123,7 +123,7 @@ def collect_sources(
             "--disable-gpu-sandbox",
             "--no-sandbox",
             f"--remote-debugging-port={port}",
-            tesco.URL,
+            f"{tesco.URL}?page=1&count=96&sortBy=relevance",
         ]
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 

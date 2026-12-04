@@ -590,20 +590,60 @@ def fetch_colaris_wines(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     use_slim = bool(cached_records)
     if use_slim:
-        items_by_sku, reported_by_cat = _fetch_all_categories_parallel(
-            query=SLIM_PRODUCTS_QUERY,
-            page_size=page_size,
-            workers=workers,
-            delay=delay,
-        )
-        # Fetch full custom_attributesV2 for:
-        #   - all new or title-changed SKUs
-        #   - incomplete cached SKUs (missing abv, volume_ml, or country) up to a bounded budget
-        #   - a deterministic daily revalidation slice of complete cached SKUs (1/14th per day)
         assert cached_records is not None
+        # Overlap the known daily revalidation / incomplete-retry attr lookup with
+        # the slim catalogue pagination, keeping total concurrency <= `workers`.
+        prefetch_skus: list[str] = []
+        if daily_refresh:
+            pre_inc = [
+                sku
+                for sku, prev in cached_records.items()
+                if prev.get("abv") is None or prev.get("volume_ml") is None or not prev.get("country")
+            ]
+            pre_comp = [
+                sku
+                for sku, prev in cached_records.items()
+                if not (prev.get("abv") is None or prev.get("volume_ml") is None or not prev.get("country"))
+            ]
+            prefetch_skus = sorted(
+                select_refresh_skus(
+                    pre_inc,
+                    pre_comp,
+                    incomplete_budget=100,
+                    revalidate_period_days=14,
+                    revalidate_budget=100,
+                )
+            )
+
+        attr_workers = min(4, max(1, workers // 4)) if prefetch_skus else 0
+        slim_workers = max(1, workers - attr_workers)
+        fetched_attrs: dict[str, dict[str, Any]] = {}
+        if prefetch_skus:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pf_pool:
+                pf_fut = pf_pool.submit(
+                    _fetch_attrs_for_skus,
+                    prefetch_skus,
+                    chunk_size=50,
+                    workers=attr_workers,
+                )
+                items_by_sku, reported_by_cat = _fetch_all_categories_parallel(
+                    query=SLIM_PRODUCTS_QUERY,
+                    page_size=page_size,
+                    workers=slim_workers,
+                    delay=delay,
+                )
+                fetched_attrs.update(pf_fut.result())
+        else:
+            items_by_sku, reported_by_cat = _fetch_all_categories_parallel(
+                query=SLIM_PRODUCTS_QUERY,
+                page_size=page_size,
+                workers=workers,
+                delay=delay,
+            )
+
+        # Fetch full custom_attributesV2 for any genuinely new or title-changed SKUs
+        # not already covered by the overlapped refresh batch.
         need_attrs: set[str] = set()
-        incomplete_cached: list[str] = []
-        complete_cached: list[str] = []
         for sku, it in items_by_sku.items():
             title = (it.get("name") or "").strip()
             if not title or NON_WINE_TITLE_RE.search(title):
@@ -616,23 +656,10 @@ def fetch_colaris_wines(
                 # Out-of-stock items are filtered out downstream in normalize_wine_listing
                 continue
             prev = cached_records.get(sku)
-            if prev is None or prev.get("title") != title:
+            if (prev is None or prev.get("title") != title) and sku not in fetched_attrs:
                 need_attrs.add(sku)
-            elif prev.get("abv") is None or prev.get("volume_ml") is None or not prev.get("country"):
-                incomplete_cached.append(sku)
-            else:
-                complete_cached.append(sku)
-        if daily_refresh:
-            need_attrs.update(
-                select_refresh_skus(
-                    incomplete_cached,
-                    complete_cached,
-                    incomplete_budget=100,
-                    revalidate_period_days=14,
-                    revalidate_budget=100,
-                )
-            )
-        fetched_attrs = _fetch_attrs_for_skus(sorted(need_attrs), chunk_size=50, workers=workers)
+        if need_attrs:
+            fetched_attrs.update(_fetch_attrs_for_skus(sorted(need_attrs), chunk_size=50, workers=workers))
     else:
         items_by_sku, reported_by_cat = _fetch_all_categories_parallel(
             query=PRODUCTS_QUERY,

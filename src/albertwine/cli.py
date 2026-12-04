@@ -64,11 +64,28 @@ def cmd_collect(args: argparse.Namespace) -> int:
     day = args.date or amsterdam_today()
     drinks = _drinks_from_arg(args.drink)
     store_filter = {s.strip() for s in (args.stores or []) if s.strip()}
-    workers = max(1, int(getattr(args, "workers", 16) or 16))
+    workers = max(1, int(getattr(args, "workers", 24) or 24))
     use_cache = not bool(getattr(args, "no_cache", False))
 
-    prev_state, _ = replay_deltas(data_dir / "listings", before_date=day)
-    cache_state, cache_status = replay_deltas(data_dir / "listings", up_to_date=day) if use_cache else ({}, {})
+    day_file = data_dir / "listings" / day[:4] / f"{day}.jsonl"
+    prev_state, prev_status = replay_deltas(data_dir / "listings", before_date=day)
+    if use_cache:
+        if day_file.exists():
+            cache_state, cache_status = replay_deltas(data_dir / "listings", up_to_date=day)
+        else:
+            cache_state, cache_status = prev_state, prev_status
+    else:
+        cache_state, cache_status = {}, {}
+
+    prev_counts: dict[tuple[str, str], int] = {}
+    for st, dr, _ in prev_state:
+        prev_counts[(st, dr)] = prev_counts.get((st, dr), 0) + 1
+
+    cache_by_scope: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+    if use_cache:
+        for (st, dr, sku), rec in cache_state.items():
+            cache_by_scope.setdefault((st, dr), {})[sku] = rec
+
     new_records: dict[tuple[str, str, str], dict[str, Any]] = {}
     touched_scopes: set[tuple[str, str]] = set()
     status_lines: list[dict[str, Any]] = []
@@ -84,25 +101,15 @@ def cmd_collect(args: argparse.Namespace) -> int:
         store: str, drink: str
     ) -> tuple[dict[str, tuple[float | None, int | None]] | None, dict[str, dict[str, Any]] | None, bool]:
         ran_today = cache_status.get((store, drink), {}).get("last_ok") == day
+        scoped = cache_by_scope.get((store, drink)) if use_cache else None
         cached_br = None
-        if drink == "beer" and store == "beerrepublic" and use_cache:
+        if drink == "beer" and store == "beerrepublic" and use_cache and scoped:
             cached_br = {
                 sku: (rec.get("abv"), rec.get("unit_ml"))
-                for (st, dr, sku), rec in cache_state.items()
-                if st == "beerrepublic"
-                and dr == "beer"
-                and (ran_today or rec.get("unit_ml") is not None)
+                for sku, rec in scoped.items()
+                if ran_today or rec.get("unit_ml") is not None
             }
-        cached_recs: dict[str, dict[str, Any]] | None = None
-        if use_cache:
-            scoped = {
-                sku: rec
-                for (st, dr, sku), rec in cache_state.items()
-                if st == store and dr == drink
-            }
-            if scoped:
-                cached_recs = scoped
-        return cached_br, cached_recs, not ran_today
+        return cached_br, scoped, not ran_today
 
     # Start slowest / browser-backed shops first so they never queue behind fast shops
     slow_priority = {
@@ -112,16 +119,17 @@ def cmd_collect(args: argparse.Namespace) -> int:
         ("gall", "wine"): 3,
         ("colaris", "wine"): 4,
         ("asda_uk", "beer_gb"): 5,
-        ("mitra", "wine"): 6,
-        ("wijnbeurs", "wine"): 7,
-        ("wijnvoordeel", "wine"): 8,
-        ("aldi", "wine"): 9,
-        ("hanos", "wine"): 10,
-        ("okhuysen", "wine"): 11,
-        ("valkwijn", "wine"): 12,
-        ("waitrose_uk", "beer_gb"): 13,
-        ("ms_uk", "beer_gb"): 14,
-        ("sainsburys_uk", "beer_gb"): 15,
+        ("beerrepublic", "beer"): 6,
+        ("mitra", "wine"): 7,
+        ("wijnbeurs", "wine"): 8,
+        ("wijnvoordeel", "wine"): 9,
+        ("aldi", "wine"): 10,
+        ("hanos", "wine"): 11,
+        ("okhuysen", "wine"): 12,
+        ("valkwijn", "wine"): 13,
+        ("waitrose_uk", "beer_gb"): 14,
+        ("ms_uk", "beer_gb"): 15,
+        ("sainsburys_uk", "beer_gb"): 16,
     }
     scheduled_tasks = sorted(tasks, key=lambda pair: (slow_priority.get(pair, 50), tasks.index(pair)))
 
@@ -167,7 +175,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
             by_store.setdefault(str(r["store"]), []).append(r)
 
         for actual_store, srows in sorted(by_store.items()):
-            prev_cnt = sum(1 for k in prev_state if k[0] == actual_store and k[1] == drink)
+            prev_cnt = prev_counts.get((actual_store, drink), 0)
             min_ok = 1 if actual_store in ("gall_ah", "lidl_uk") else 10
             ok, reason = check_shrink_guard(prev_cnt, len(srows), min_ok=min_ok)
             if not ok and not args.no_shrink_guard:
@@ -509,7 +517,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
     c.add_argument("--store", action="append", dest="stores", default=None, help="Limit to specific store(s)")
     c.add_argument("--date", default=None, help="Override YYYY-MM-DD delta date")
-    c.add_argument("--workers", type=int, default=16, help="Concurrent store collectors (default: 16)")
+    c.add_argument("--workers", type=int, default=24, help="Concurrent store collectors (default: 24)")
     c.add_argument("--no-cache", action="store_true", help="Disable static metadata reuse from delta history")
     c.add_argument("--no-shrink-guard", action="store_true")
     c.set_defaults(func=cmd_collect)
@@ -548,7 +556,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
     r.add_argument("--store", action="append", dest="stores", default=None)
     r.add_argument("--date", default=None)
-    r.add_argument("--workers", type=int, default=16)
+    r.add_argument("--workers", type=int, default=24)
     r.add_argument("--no-cache", action="store_true")
     r.add_argument("--no-classify", action="store_true")
     r.add_argument("--no-refresh", action="store_true")

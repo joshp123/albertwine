@@ -44,17 +44,22 @@ class _GallPageParser(HTMLParser):
         self._capture_stack: list[tuple[str, int, list[str]]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        ad = dict(attrs)
-        cls_raw = ad.get("class") or ""
-        cls_tokens = cls_raw.split()
         is_void = tag in VOID_TAGS
-
         if not self._in_card:
-            if "ptile" in cls_tokens and "data-product" in ad and ad["data-product"]:
+            if tag != "div" or not attrs:
+                return
+            cls_raw = ""
+            data_prod = None
+            for k, v in attrs:
+                if k == "class" and v:
+                    cls_raw = v
+                elif k == "data-product" and v:
+                    data_prod = v
+            if data_prod and "ptile" in cls_raw.split():
                 self._in_card = True
                 self._card_depth = 1
                 self._card = {
-                    "product": json.loads(ad["data-product"]),
+                    "product": json.loads(data_prod),
                     "href": None,
                     "image": None,
                     "aria": None,
@@ -68,17 +73,44 @@ class _GallPageParser(HTMLParser):
         if not is_void:
             self._card_depth += 1
 
+        if not attrs or tag in ("svg", "use", "path", "figure", "picture", "source", "br", "hr"):
+            return
+
+        cls_raw = ""
+        href = None
+        src = None
+        itemprop = None
+        aria = None
+        for k, v in attrs:
+            if k == "class" and v:
+                cls_raw = v
+            elif k == "href":
+                href = v
+            elif k == "src":
+                src = v
+            elif k == "itemprop":
+                itemprop = v
+            elif k == "aria-label":
+                aria = v
+
         card = self._card
         assert card is not None
 
+        if tag == "img":
+            if itemprop == "image" and card["image"] is None:
+                card["image"] = src
+            return
+
+        if not cls_raw:
+            return
+        cls_tokens = cls_raw.split()
+
         if tag == "a" and "ptile_link" in cls_tokens and card["href"] is None:
-            card["href"] = ad.get("href")
-        if tag == "img" and ad.get("itemprop") == "image" and card["image"] is None:
-            card["image"] = ad.get("src")
+            card["href"] = href
         if "ptile_price" in cls_tokens and card["aria"] is None:
-            card["aria"] = ad.get("aria-label")
+            card["aria"] = aria
         if "ptile_loyalty-card" in cls_tokens and card["premium"] is None:
-            card["premium"] = ad.get("aria-label")
+            card["premium"] = aria
 
         if not is_void:
             if "ptile_country" in cls_tokens and card["country"] is None:
@@ -122,10 +154,17 @@ class _GallPageParser(HTMLParser):
 def _fetch_chunk(path: str, start: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
     url = f"{BASE}{path}?start={start}&sz={page_size}"
     html = http_request(url, timeout=25).decode("utf-8", errors="replace")
-    parser = _GallPageParser()
-    parser.feed(html)
     m_tot = re.search(r"([\d.]+)\s+producten", html, re.I)
     total = int(m_tot.group(1).replace(".", "")) if m_tot else 0
+    # Slice away header/nav/filter-sidebar and footer before running HTMLParser
+    s_idx = html.find('<!-- dwMarker="product"')
+    if s_idx == -1:
+        p_idx = html.find('data-product="')
+        s_idx = max(0, html.rfind("<div", 0, p_idx)) if p_idx != -1 else 0
+    e_idx = html.find("<footer", s_idx)
+    grid_html = html[s_idx:e_idx] if e_idx != -1 else html[s_idx:]
+    parser = _GallPageParser()
+    parser.feed(grid_html)
     if not parser.cards or not total:
         raise RuntimeError(f"No catalogue on {url}; possible challenge")
     return parser.cards, total
