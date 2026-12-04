@@ -13,7 +13,7 @@
 {"store":"picnic","drink":"beer","seen":247}
 {"store":"picnic","drink":"wine","seen":660}
 {"store":"plus","drink":"wine","seen":427}
-{"store":"tesco_uk","drink":"beer_gb","seen":614}
+{"store":"tesco_uk","drink":"beer_gb","seen":615}
 {"store":"waitrose_uk","drink":"beer_gb","seen":383}
 {"store":"wijnbeurs","drink":"wine","seen":405}
 {"store":"ah","drink":"beer","sku":"386099","rating":2.7,"ratings_count":15719}
@@ -144,6 +144,7 @@
 {"store":"plus","drink":"wine","sku":"975313","listing_hash":"e90dd631e914e78d","sellable_wine":true,"color":"rose","volume_ml":750,"own_label":false,"vivino_wine_id":1131073,"vivino_winery":"Hardys","vivino_name":"VR Rosé","vivino_country":"Australia","vivino_region":"South Eastern Australia","vivino_grapes":["Cabernet Sauvignon","Grenache","Shiraz/Syrah"],"main_grape_checked":true,"vivino_rating":3.4,"vivino_ratings_count":1793,"style":"Dry","taste_note":"Soft strawberry and red apple with a light fruity finish.","confidence":"high","reason":"Exact Hardys VR Rosé match; equal multi-grape blend"}
 {"store":"tesco_uk","drink":"beer_gb","sku":"301840870","rating":3.66,"ratings_count":117}
 {"store":"tesco_uk","drink":"beer_gb","sku":"323651714","rating":3.11,"ratings_count":270}
+{"store":"tesco_uk","drink":"beer_gb","sku":"340567823","match_status":"unmatched","reason":"no_distinctive_overlap","listing_hash":"c58f20c71c3b1638"}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"328682","rating":3.73,"ratings_count":43}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"981869","rating":3.98,"ratings_count":1279}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"998952","rating":3.2,"ratings_count":1004}

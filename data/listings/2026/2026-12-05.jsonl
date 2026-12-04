@@ -21,7 +21,7 @@
 {"store":"jumbo","drink":"beer","seen":460}
 {"store":"jumbo","drink":"wine","seen":508}
 {"store":"lidl","drink":"beer","seen":36}
-{"store":"lidl","drink":"wine","seen":158}
+{"store":"lidl","drink":"wine","seen":160}
 {"store":"lidl_uk","drink":"beer_gb","seen":6}
 {"store":"mitra","drink":"wine","seen":477}
 {"store":"ms_uk","drink":"beer_gb","seen":92}
@@ -31,7 +31,7 @@
 {"store":"picnic","drink":"wine","seen":331}
 {"store":"plus","drink":"wine","seen":423}
 {"store":"sainsburys_uk","drink":"beer_gb","seen":466}
-{"store":"tesco_uk","drink":"beer_gb","error":"RuntimeError: Timed out waiting for Tesco page in real Chrome under Xvfb"}
+{"store":"tesco_uk","drink":"beer_gb","seen":605}
 {"store":"valkwijn","drink":"wine","seen":1582}
 {"store":"vomar","drink":"wine","seen":194}
 {"store":"waitrose_uk","drink":"beer_gb","seen":383}
@@ -161,8 +161,6 @@
 {"store":"jumbo","drink":"beer","sku":"752899BLK","price_eur":2.69,"regular_price_eur":2.69}
 {"store":"jumbo","drink":"beer","sku":"760483DS","price_eur":11.79,"regular_price_eur":11.79}
 {"store":"jumbo","drink":"beer","sku":"771906BLK","price_eur":3.09,"regular_price_eur":3.09}
-{"store":"lidl","drink":"wine","sku":"leaflet-barolo-riserva-750","gone":true}
-{"store":"lidl","drink":"wine","sku":"leaflet-chateauneuf-du-pape-premium-750","gone":true}
 {"store":"ocado_uk","drink":"beer_gb","sku":"202810011","image_url":"https://www.ocado.com/images-v3/eafa5127-d256-497b-9609-4869092accd6/bf3f9bda-64da-4abf-a7f7-7be1b21de059/300x300.jpg"}
 {"store":"ocado_uk","drink":"beer_gb","sku":"45458011","image_url":"https://www.ocado.com/images-v3/eafa5127-d256-497b-9609-4869092accd6/f7e047cb-c609-461b-8252-0bc329a1c717/300x300.jpg"}
 {"store":"ocado_uk","drink":"beer_gb","sku":"484635011","image_url":"https://www.ocado.com/images-v3/eafa5127-d256-497b-9609-4869092accd6/df69c0f9-6609-4ebd-bcbf-3272e10d99eb/300x300.jpg"}
@@ -288,3 +286,10 @@
 {"store":"plus","drink":"wine","sku":"961393","brand":"Marqués de Cáceres"}
 {"store":"plus","drink":"wine","sku":"975313","title":"Hardys VR Rosé","brand":"Hardys","category":"Wijn","wine_type":"rose","size":"750 ml","volume_ml":750,"price_eur":5.29,"regular_price_eur":5.29,"image_url":"https://images.ctfassets.net/s0lodsnpsezb/975313_M/625ba0a3da2af7824b8d37a521938fbf/975313.png","product_url":"https://www.plus.nl/product/hardys-vr-rose-fles-750-ml-975313","is_alcohol_free":false,"is_multipack":false,"is_offer":false,"is_multibuy":false,"min_qualifying_qty":1,"in_stock":true}
 {"store":"plus","drink":"wine","sku":"995611","bonus_end_date":"2026-12-08","bonus_start_date":"2026-12-02","is_offer":true,"price_eur":3.99,"price_was_eur":4.99}
+{"store":"tesco_uk","drink":"beer_gb","sku":"258545196","price_gbp":4.75,"regular_price_gbp":4.75}
+{"store":"tesco_uk","drink":"beer_gb","sku":"313966737","image_url":"https://digitalcontent.api.tesco.com/v2/media/ghs/e12965ae-e338-4ff9-9ed2-6242dafb530b/639b99f6-2b49-4b62-8e6a-20ff627d6c66_1021275902.jpeg?h=225&w=225"}
+{"store":"tesco_uk","drink":"beer_gb","sku":"323655745","title":"Rekorderlig Pineapple-Kiwi Premium Swedish Fruit Cider 500ml","brand":"REKORDERLIG","category":"Cider","size":"500ml","pack_count":1,"unit_ml":500,"volume_l":0.5,"is_alcohol_free":false,"price_gbp":2.6,"regular_price_gbp":2.6,"is_offer":true,"discount_desc":"2 for £5 or 4 for £8 Clubcard Price - Selected Beers","image_url":"https://digitalcontent.api.tesco.com/v2/media/ghs/9a035ccb-993d-49d2-b819-0998035456d9/1847b845-431d-429c-ab44-e300f045e0f9_178443478.jpeg?h=225&w=225","product_url":"https://www.tesco.com/shop/en-GB/products/323655745","in_stock":true}
+{"store":"tesco_uk","drink":"beer_gb","sku":"323910408","image_url":"https://digitalcontent.api.tesco.com/v2/media/ghs/17f1ab2f-e993-44e3-8568-728d2cb0b0d5/c0da87cb-d1cb-4f4e-b094-af7b8d885a28_3118649853.jpeg?h=225&w=225"}
+{"store":"tesco_uk","drink":"beer_gb","sku":"325734455","gone":true}
+{"store":"tesco_uk","drink":"beer_gb","sku":"340567823","title":"FREE SAMPLE - Carabao Lager 320ml","brand":"Carabao","category":"Beer - Lager","size":"320ml","pack_count":1,"unit_ml":320,"volume_l":0.32,"is_alcohol_free":false,"price_gbp":0.01,"regular_price_gbp":0.01,"is_offer":true,"discount_desc":"CC 100% OFF FREE SAMPLE - Buy 1 Get 100% On Samples","image_url":"https://digitalcontent.api.tesco.com/v2/media/ghs/999acb42-db3c-4ad4-938b-51c45118e9ba/8d5f65a8-7e9e-4870-9e62-a5cf38a71aa1_1207573987.jpeg?h=225&w=225","product_url":"https://www.tesco.com/shop/en-GB/products/340567823","in_stock":true}
+{"store":"tesco_uk","drink":"beer_gb","sku":"380440769","gone":true}
