@@ -1831,8 +1831,19 @@ input {
   gap: var(--space-1);
 }
 
+.buy-cell-two-slots {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  align-items: center;
+  justify-items: end;
+  gap: var(--space-1);
+}
+
 .buy-cell-slots .buy-link,
-.buy-cell-slots .cell-muted {
+.buy-cell-slots .cell-muted,
+.buy-cell-two-slots .buy-link,
+.buy-cell-two-slots .cell-muted {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;

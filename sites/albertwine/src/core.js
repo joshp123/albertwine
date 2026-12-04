@@ -13,6 +13,8 @@
  * - Accent-folded search
  */
 
+import { makeListingKey, makeListingUrlKey, resolveExactSavedListing } from "../shared/saved.js";
+
 export const BAND_EPS = 0.15;
 export const MIN_REVIEWS = 100;
 export const MIN_TOP_PICK_RATING = 3.5;
@@ -582,8 +584,8 @@ export function resolveActivePricing(w, todayNl = getAmsterdamToday(), bonusMode
 }
 
 export function getListingKey(w) {
-  if (!w || w.sku == null) return null;
-  return w.store ? `${w.store}:${w.sku}` : String(w.sku);
+  if (!w) return null;
+  return makeListingKey(w.store, w.sku);
 }
 
 export function getWineGroupKey(w) {
@@ -593,9 +595,7 @@ export function getWineGroupKey(w) {
 }
 
 export function getListingUrlKey(store, url) {
-  if (!store || !url) return null;
-  const clean = String(url).trim();
-  return clean ? `${store}|${clean}` : null;
+  return makeListingUrlKey(store, url);
 }
 
 export function getSavedTillPrice(w) {
@@ -609,26 +609,8 @@ export function getSavedTillPrice(w) {
   return null;
 }
 
-/**
- * Resolve a saved favourite without substitution:
- * 1. Exact shop + SKU in catalog.byListingId
- * 2. Exact shop + stable retailer product_url in catalog.byStoreUrl (e.g. Picnic SKU renumbering)
- * Otherwise returns null (no longer listed at that shop).
- */
 export function resolveSavedListingRaw(key, meta, catalog) {
-  if (!catalog) return null;
-  const byListingId = catalog.byListingId;
-  const store = meta?.store || null;
-  const sku = meta?.sku != null ? String(meta.sku) : null;
-  const lid = store && sku ? `${store}:${sku}` : key;
-  if (lid && byListingId?.has(lid)) {
-    return byListingId.get(lid);
-  }
-  const urlKey = getListingUrlKey(store, meta?.product_url);
-  if (urlKey && catalog.byStoreUrl?.has(urlKey)) {
-    return catalog.byStoreUrl.get(urlKey);
-  }
-  return null;
+  return resolveExactSavedListing(key, meta, catalog);
 }
 
 // Cached resolved listingId -> savedKey lookup so chart/table heart checks stay O(1)

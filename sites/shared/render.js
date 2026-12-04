@@ -15,10 +15,16 @@ export const HEART_ICON_SVG =
   '<path d="M10 17.2l-1.25-1.14C4.3 12.02 1.5 9.48 1.5 6.38 1.5 3.84 3.48 1.9 6 1.9c1.42 0 2.78.66 3.68 1.7L10 4l.32-.4C11.22 2.56 12.58 1.9 14 1.9c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L10 17.2z" />' +
   "</svg>";
 
-export function buildHeartBtnHtml({ saved = false, savedKey = "", title = "", withLabel = false }) {
-  const actLabel = saved ? `Remove ${title || "wine"} from saved` : `Save ${title || "wine"}`;
+export function buildHeartBtnHtml({
+  saved = false,
+  savedKey = "",
+  title = "",
+  itemNoun = "wine",
+  withLabel = false,
+}) {
+  const actLabel = saved ? `Remove ${title || itemNoun} from saved` : `Save ${title || itemNoun}`;
   const textSpan = withLabel ? `<span>${saved ? "Saved" : "Save"}</span>` : "";
-  return `<button type="button" class="heart-btn${saved ? " is-saved" : ""}${withLabel ? " heart-btn-labeled" : ""}" data-saved-key="${escapeHtml(savedKey)}" aria-pressed="${saved ? "true" : "false"}" aria-label="${escapeHtml(actLabel)}" title="${escapeHtml(saved ? "Saved (click to remove)" : "Save wine")}">${HEART_ICON_SVG}${textSpan}</button>`;
+  return `<button type="button" class="heart-btn${saved ? " is-saved" : ""}${withLabel ? " heart-btn-labeled" : ""}" data-saved-key="${escapeHtml(savedKey)}" aria-pressed="${saved ? "true" : "false"}" aria-label="${escapeHtml(actLabel)}" title="${escapeHtml(saved ? "Saved (click to remove)" : `Save ${itemNoun}`)}">${HEART_ICON_SVG}${textSpan}</button>`;
 }
 
 let cachedPlaceholderUri = null;

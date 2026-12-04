@@ -27,14 +27,11 @@ import {
   parseRegionKey,
   resolveActivePricing,
 } from "./core.js";
+import { loadSavedCookie, persistSavedCookie } from "../shared/saved.js";
 
 const STORAGE_KEY_STORES = "albertwine_selected_stores_v1";
 const SAVED_COOKIE_PREFIX = "aw_saved_";
-const SAVED_COOKIE_CHUNK_LEN = 3500;
-const SAVED_COOKIE_MAX_AGE_SEC = 400 * 24 * 60 * 60; // 400 days
-const SAVED_COOKIE_ATTRS = `Path=/; Max-Age=${SAVED_COOKIE_MAX_AGE_SEC}; SameSite=Lax; Secure`;
-const SAVED_COOKIE_EXPIRE_ATTRS = "Path=/; Max-Age=0; SameSite=Lax; Secure";
-const SAVED_COOKIE_NAME_RE = /^aw_saved_(\d+)$/;
+const KNOWN_STORE_SET = new Set(ALL_STORE_IDS);
 
 const HTML_ESCAPE_MAP = {
   "&": "&amp;",
@@ -86,121 +83,20 @@ export function persistSelectedStores(storeSet, storage = typeof localStorage !=
   }
 }
 
-const KNOWN_STORE_SET = new Set(ALL_STORE_IDS);
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-function toBase64Url(str) {
-  const bytes = new TextEncoder().encode(str);
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function fromBase64Url(b64) {
-  const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
-  const bin = atob(b64.replace(/-/g, "+").replace(/_/g, "/") + pad);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder().decode(bytes);
-}
-
-function readSavedCookieChunks(cookieStr) {
-  const chunks = new Map();
-  if (!cookieStr || typeof cookieStr !== "string") return chunks;
-  for (const part of cookieStr.split(";")) {
-    const eq = part.indexOf("=");
-    if (eq <= 0) continue;
-    const name = part.slice(0, eq).trim();
-    const match = SAVED_COOKIE_NAME_RE.exec(name);
-    if (!match) continue;
-    const idx = Number(match[1]);
-    const val = part.slice(eq + 1).trim();
-    if (Number.isInteger(idx) && idx >= 0 && val) {
-      chunks.set(idx, val);
-    }
-  }
-  return chunks;
-}
-
 export function loadPersistedSaved(cookieTarget = typeof document !== "undefined" ? document : null) {
-  const out = new Map();
-  if (!cookieTarget || typeof cookieTarget.cookie !== "string") return out;
-  try {
-    const chunks = readSavedCookieChunks(cookieTarget.cookie);
-    if (!chunks.size) return out;
-    const maxIdx = Math.max(...chunks.keys());
-    let encoded = "";
-    for (let i = 0; i <= maxIdx; i += 1) {
-      const part = chunks.get(i);
-      if (!part) return out;
-      encoded += part;
-    }
-    const parsed = JSON.parse(fromBase64Url(encoded));
-    if (!Array.isArray(parsed)) return out;
-    for (const row of parsed) {
-      if (!Array.isArray(row) || row.length < 2) continue;
-      const store = typeof row[0] === "string" ? row[0].trim() : "";
-      const sku = row[1] != null ? String(row[1]).trim() : "";
-      if (!KNOWN_STORE_SET.has(store) || !sku) continue;
-      const priceNum = Number(row[2]);
-      const savedPrice =
-        Number.isFinite(priceNum) && priceNum > 0 ? Math.round(priceNum * 100) / 100 : null;
-      const savedAt = typeof row[3] === "string" && ISO_DATE_RE.test(row[3]) ? row[3] : null;
-      const title = typeof row[4] === "string" ? row[4].slice(0, 200) : "";
-      const productUrl = typeof row[5] === "string" ? safeHttpUrl(row[5]) : null;
-      const key = `${store}:${sku}`;
-      out.set(key, {
-        key,
-        store,
-        sku,
-        saved_price_eur: savedPrice,
-        saved_at: savedAt,
-        title,
-        product_url: productUrl,
-      });
-    }
-  } catch {
-    return out;
-  }
-  return out;
+  return loadSavedCookie({
+    prefix: SAVED_COOKIE_PREFIX,
+    knownStores: KNOWN_STORE_SET,
+    safeUrl: safeHttpUrl,
+    cookieTarget,
+  });
 }
 
 export function persistSavedWines(savedMap, cookieTarget = typeof document !== "undefined" ? document : null) {
-  if (!cookieTarget || !savedMap) return;
-  try {
-    const existing = readSavedCookieChunks(cookieTarget.cookie || "");
-    const rows = [];
-    for (const meta of savedMap.values()) {
-      if (!meta?.store || meta?.sku == null) continue;
-      rows.push([
-        meta.store,
-        String(meta.sku),
-        typeof meta.saved_price_eur === "number" && meta.saved_price_eur > 0
-          ? Math.round(meta.saved_price_eur * 100) / 100
-          : null,
-        meta.saved_at || null,
-        meta.title || "",
-        meta.product_url || null,
-      ]);
-    }
-    const chunks = [];
-    if (rows.length > 0) {
-      const encoded = toBase64Url(JSON.stringify(rows));
-      for (let i = 0; i < encoded.length; i += SAVED_COOKIE_CHUNK_LEN) {
-        chunks.push(encoded.slice(i, i + SAVED_COOKIE_CHUNK_LEN));
-      }
-    }
-    for (let i = 0; i < chunks.length; i += 1) {
-      cookieTarget.cookie = `${SAVED_COOKIE_PREFIX}${i}=${chunks[i]}; ${SAVED_COOKIE_ATTRS}`;
-    }
-    for (const oldIdx of existing.keys()) {
-      if (oldIdx >= chunks.length) {
-        cookieTarget.cookie = `${SAVED_COOKIE_PREFIX}${oldIdx}=; ${SAVED_COOKIE_EXPIRE_ATTRS}`;
-      }
-    }
-  } catch {
-    // Ignore restricted cookie contexts
-  }
+  persistSavedCookie(savedMap, {
+    prefix: SAVED_COOKIE_PREFIX,
+    cookieTarget,
+  });
 }
 
 export function createInitialState(persistedStores = null, persistedSaved = null) {
