@@ -45,15 +45,16 @@ export const STORES = [
   { id: "hema", group: "supermarket", shortLabel: "HEMA", label: "HEMA", buyLabel: "HEMA ↗", priority: 12 },
   // Wholesale (opt-in)
   { id: "hanos", group: "wholesale", shortLabel: "HANOS", label: "HANOS", buyLabel: "HANOS ↗", priority: 13 },
+  { id: "makro", group: "wholesale", shortLabel: "Makro", label: "Makro", buyLabel: "Makro ↗", priority: 14 },
   // Specialists (opt-in)
-  { id: "valkwijn", group: "specialist", shortLabel: "Valk Wijn", label: "Valk Wijn", buyLabel: "Valk Wijn ↗", priority: 14 },
-  { id: "colaris", group: "specialist", shortLabel: "Colaris", label: "Colaris", buyLabel: "Colaris ↗", priority: 15 },
-  { id: "okhuysen", group: "specialist", shortLabel: "Okhuysen", label: "Okhuysen", buyLabel: "Okhuysen ↗", priority: 16 },
-  { id: "mitra", group: "specialist", shortLabel: "Mitra", label: "Mitra", buyLabel: "Mitra ↗", priority: 17 },
-  { id: "dirckiii", group: "specialist", shortLabel: "DirckIII", label: "DirckIII", buyLabel: "DirckIII ↗", priority: 18 },
-  { id: "wijnbeurs", group: "specialist", shortLabel: "Wijnbeurs", label: "Wijnbeurs", buyLabel: "Wijnbeurs ↗", priority: 19 },
-  { id: "wijnvoordeel", group: "specialist", shortLabel: "Wijnvoordeel", label: "Wijnvoordeel", buyLabel: "Wijnvoordeel ↗", priority: 20 },
-  { id: "bovino", group: "specialist", shortLabel: "Bovino", label: "Bovino", buyLabel: "Bovino ↗", priority: 21 },
+  { id: "valkwijn", group: "specialist", shortLabel: "Valk Wijn", label: "Valk Wijn", buyLabel: "Valk Wijn ↗", priority: 15 },
+  { id: "colaris", group: "specialist", shortLabel: "Colaris", label: "Colaris", buyLabel: "Colaris ↗", priority: 16 },
+  { id: "okhuysen", group: "specialist", shortLabel: "Okhuysen", label: "Okhuysen", buyLabel: "Okhuysen ↗", priority: 17 },
+  { id: "mitra", group: "specialist", shortLabel: "Mitra", label: "Mitra", buyLabel: "Mitra ↗", priority: 18 },
+  { id: "dirckiii", group: "specialist", shortLabel: "DirckIII", label: "DirckIII", buyLabel: "DirckIII ↗", priority: 19 },
+  { id: "wijnbeurs", group: "specialist", shortLabel: "Wijnbeurs", label: "Wijnbeurs", buyLabel: "Wijnbeurs ↗", priority: 20 },
+  { id: "wijnvoordeel", group: "specialist", shortLabel: "Wijnvoordeel", label: "Wijnvoordeel", buyLabel: "Wijnvoordeel ↗", priority: 21 },
+  { id: "bovino", group: "specialist", shortLabel: "Bovino", label: "Bovino", buyLabel: "Bovino ↗", priority: 22 },
 ];
 
 export const STORE_MAP = Object.fromEntries(STORES.map((s) => [s.id, s]));
@@ -382,7 +383,10 @@ export function isAhProductUrl(w) {
 
 export function getDisplayStoreMeta(w) {
   if (isAhProductUrl(w)) return STORE_MAP.ah;
-  return getStoreMeta(w?.store);
+  const shop = getStoreMeta(w?.store);
+  if (!w?.price_branch) return shop;
+  const label = `${shop.label} ${w.price_branch}`;
+  return { ...shop, label, shortLabel: label };
 }
 
 export function canAddToAhBasket(w) {
@@ -916,6 +920,7 @@ export function deduplicateByVivino(rows) {
       sku: o.sku,
       ah_sku: o.ah_sku,
       store: o.store,
+      price_branch: o.price_branch,
       title: o.title,
       volume_ml: o.volume_ml,
       is_standard_75cl: o.is_standard_75cl,

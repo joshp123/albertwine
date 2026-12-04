@@ -175,7 +175,12 @@ def build_wine_site(
         bonus_end = raw.get("bonus_end_date")
         min_qty = int(raw.get("min_qualifying_qty") or 1)
         is_multibuy = bool(raw.get("is_multibuy") or min_qty > 1)
-        promo_label = _clean_promo(c.get("promo_english") or raw.get("discount_desc") or raw.get("multibuy_desc"))
+        # Makro supplies today's shelf and bulk terms directly. Classifications can
+        # outlive a promotion because price changes do not change a wine's identity.
+        promo_text = raw.get("discount_desc") or raw.get("multibuy_desc")
+        if st != "makro":
+            promo_text = c.get("promo_english") or promo_text
+        promo_label = _clean_promo(promo_text)
         upcoming_bonus = raw.get("upcoming_bonus")
 
         promo_elig = (raw.get("promo_eligibility") or "").upper()
@@ -263,6 +268,7 @@ def build_wine_site(
             "title": raw.get("title") or raw.get("name") or "",
             "brand": raw.get("brand") or raw.get("producer") or c.get("vivino_winery"),
             "store": store_out,
+            "price_branch": raw.get("price_branch"),
             "wine_type": color,
             "size": raw.get("size") or raw.get("sales_unit_size") or f"{vol} ml",
             "volume_ml": vol,

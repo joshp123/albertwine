@@ -8,9 +8,11 @@ import functools
 import http.server
 import inspect
 import json
+import multiprocessing
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +115,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
 
     # Start slowest / browser-backed shops first so they never queue behind fast shops
     slow_priority = {
+        ("makro", "wine"): 0,
         ("tesco_uk", "beer_gb"): 0,
         ("ocado_uk", "beer_gb"): 1,
         ("lidl", "wine"): 2,
@@ -140,10 +143,22 @@ def cmd_collect(args: argparse.Namespace) -> int:
             results.append(_collect_one_store(store, drink, cached_br=cbr, cached_records=crecs, daily_refresh=dref))
     else:
         max_w = min(workers, len(tasks))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_w) as pool:
+        with ExitStack() as stack:
+            # Together, Makro's branch catalogue and Gall's HTML parser contend
+            # for the GIL with the other shops during a full collection.
+            separate = {("makro", "wine"), ("gall", "wine")}.intersection(tasks)
+            processes = None
+            if ("makro", "wine") in separate and max_w > len(separate):
+                n = len(separate)
+                processes = stack.enter_context(concurrent.futures.ProcessPoolExecutor(
+                    max_workers=n, mp_context=multiprocessing.get_context("spawn")
+                ))
+                max_w -= n
+            threads = stack.enter_context(concurrent.futures.ThreadPoolExecutor(max_workers=max_w))
             futs = []
             for store, drink in scheduled_tasks:
                 cbr, crecs, dref = _build_args(store, drink)
+                pool = processes if processes and (store, drink) in separate else threads
                 futs.append(
                     pool.submit(
                         _collect_one_store,

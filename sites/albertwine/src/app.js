@@ -1499,6 +1499,7 @@ function renderDetailDrawer(vm) {
     ["Value", valueNote],
     ["Shop", formatStore(w)],
   ];
+  if (w.store === "makro") kvRows.push(["In-store shopping", "Makro card required"]);
   if (w.online_min_order_qty > 1) {
     kvRows.push(["Online order", `Minimum quantity ${w.online_min_order_qty}`]);
   }

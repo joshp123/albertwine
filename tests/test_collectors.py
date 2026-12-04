@@ -713,3 +713,97 @@ def test_xvfb_display_allocates_distinct_numbers_and_lidl_bbox_sanitizes_control
     assert len(spans) == 1
     assert spans[0][3] == "* Barolo Riserva"
     assert 9.5 <= spans[0][2] <= 10.5
+
+
+def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
+    from albertwine.stores.nl import collect_nl_wine, makro
+
+    branches = {"1": {"city": "Amsterdam"}, "2": {"city": "Den Bosch"}}
+    skus = ["A0032", "G0032"]
+    monkeypatch.setattr(makro, "http_request", lambda *a, **kw: b'window.exploreOnlineVisibleStores=["1","2"];')
+    monkeypatch.setenv("ALBERTWINE_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(makro, "select_refresh_skus", lambda *args, **kwargs: set())
+    identity_calls = []
+    def api(path, **params):
+        if path.startswith("cia/"):
+            return {"storeInformationMap": branches}
+        if path.endswith("/search"):
+            return {"page": 1, "resultIds": skus, "totalPages": 1, "amount": 2,
+                    "results": {s: {"stores": ["1", "2"]} for s in skus}}
+        ids = {"bettyVariantId": skus[0], "articleNumber": "A", "variantNumber": "0032"}
+        packs = {n: {"bundleId": dict(ids, bundleNumber=n), "bundleSize": count,
+                     "description": "Test Merlot 75 cl"} for n, count in (("B", 1), ("C", 6))}
+        wine = {"categories": [], "group": {"mainGroupName": "RODE WIJN"}, "bundles": packs}
+        if params["attribute"] == makro.TAXONOMY:
+            identity_calls.append(params["ids"])
+            glass = {"categories": [], "group": {"mainGroupName": "GLAZEN"}}
+            return {"result": {"A": {"variants": {"0032": wine}}, "G": {"variants": {"0032": glass}}}}
+        if params["attribute"] == makro.IDENTITY_FIELDS:
+            return {"result": {"A": {"variants": {"0032": wine}}}}
+        if params["attribute"] == makro.PACK_FIELDS:
+            assert params["storeIds"] == "1,2"
+        else:
+            branch = params["storeIds"]
+            if params["attribute"] == makro.OFFER_FIELDS:
+                assert params["ids"] == ["A0032B"]
+                del packs["C"]
+            else:
+                assert params["ids"] == ["A0032"]
+            for number, pack in packs.items():
+                pack["availability"] = "UNAVAILABLE" if branch == "1" and number == "B" else "AVAILABLE"
+                price = 10.89 if number == "C" else {"1": 6.05, "2": 12.10}[branch]
+                pack["stores"] = {branch: {"sellingPriceInfo": {
+                    "valid": True, "currency": "EUR", "finalPrice": price,
+                    "promotionLabels": {}, "grossStrikeThrough": None,
+                    "dnrInfo": {"1": {"logic": "ML", "name": "3 = 2 OP WIJN"}},
+                }}}
+        return {"result": {"A": {"variants": {"0032": wine}}}}
+
+    monkeypatch.setattr(makro, "_get", api)
+    cached = None
+    for _ in range(2):
+        wine, = collect_nl_wine("makro", cached_records=cached)
+        cached = {wine["sku"]: wine}
+        assert (wine["title"], wine["volume_ml"], wine["wine_type"]) == ("Test Merlot", 750, "red")
+        assert (wine["price_eur"], wine["price_branch"]) == (12.10, "Den Bosch")
+        assert wine["min_qualifying_qty"] == 3
+        assert wine["multibuy_effective_unit_eur"] == 8.07
+    assert identity_calls == [skus]
+
+    # A missing branch quote or a throttle must leave the successful same-day
+    # delta intact, including a product added earlier that day.
+    import urllib.error
+
+    args = argparse.Namespace(drink="wine", stores=["makro"], date="2026-12-05",
+                              data_dir=str(tmp_path), workers=1, no_shrink_guard=True)
+    assert cli.cmd_collect(args) == 0
+    before, _ = replay_deltas(tmp_path / "listings")
+    assert set(before) == {("makro", "wine", skus[0])}
+    for fault in ("missing", "throttled"):
+        def incomplete(path, **params):
+            if params.get("attribute") == makro.QUOTE_FIELDS:
+                if fault == "throttled":
+                    raise urllib.error.HTTPError(path, 429, "Too Many Requests", {}, None)
+                return {"result": {}}
+            return api(path, **params)
+
+        monkeypatch.setattr(makro, "_get", incomplete)
+        assert cli.cmd_collect(args) != 0
+        after, status = replay_deltas(tmp_path / "listings")
+        assert after == before
+        assert status["makro", "wine"]["last_ok"] == args.date
+        assert status["makro", "wine"]["last_error"]
+
+
+def test_makro_bulk_discount_uses_displayed_net_tier_price() -> None:
+    from albertwine.stores.nl.makro import _offer
+
+    offer = _offer({
+        "netPrice": 5.25, "finalPrice": 6.35, "vatPercent": 0.21,
+        "promotionLabels": {"dnr": {}},
+        "dnrInfo": {"1": {"type": "002", "logic": "QD", "name": "Bulkbeloning wijn kies en mix",
+                          "levels": {"6.00": {"value": "10.00"}}}},
+    })
+    assert "mix and match" in offer["multibuy_desc"]
+    assert offer["regular_price_eur"] == 6.35
+    assert offer["multibuy_effective_unit_eur"] == 5.72

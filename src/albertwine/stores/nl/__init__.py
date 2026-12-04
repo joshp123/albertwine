@@ -20,6 +20,7 @@ NL_WINE_STORES: tuple[str, ...] = (
     "aldi",
     "lidl",
     "hanos",
+    "makro",
     "valkwijn",
     "colaris",
     "okhuysen",
@@ -48,6 +49,7 @@ _WINE_KEEP_FIELDS = (
     "drink",
     "sku",
     "shop_type",
+    "price_branch",
     "title",
     "brand",
     "category",
@@ -254,6 +256,10 @@ def collect_nl_wine(
         from albertwine.stores.nl.hanos import fetch_hanos_wines
 
         raw_rows, _ = fetch_hanos_wines()
+    elif store == "makro":
+        from albertwine.stores.nl.makro import fetch_makro_wines
+
+        raw_rows = fetch_makro_wines(use_cache=cached_records is not None, daily_refresh=daily_refresh)
     elif store == "valkwijn":
         from albertwine.stores.nl.valkwijn import fetch_valkwijn_wines
 
