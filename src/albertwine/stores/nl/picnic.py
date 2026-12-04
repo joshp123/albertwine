@@ -12,6 +12,8 @@ writes normalized JSON aligned with dirk_sync.py and jumbo_sync.py.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 import os
 import re
@@ -38,7 +40,6 @@ APP_HEADERS = {
     "Content-Type": "application/json; charset=UTF-8",
     "User-Agent": "okhttp/4.9.0",
     "x-picnic-agent": "30100;1.206.1-#15408",
-    "x-picnic-did": "598F770380CA54B6",
 }
 
 WINE_L2_CATEGORIES: list[tuple[str, str, str]] = [
@@ -78,7 +79,15 @@ def load_token(token_file: Path) -> str:
 
 
 def api_get(path: str, token: str) -> dict[str, Any]:
-    headers = {**APP_HEADERS, "x-picnic-auth": token}
+    try:
+        _, payload, _ = token.split(".")
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        device_id = claims["pc:did"]
+        if not isinstance(device_id, str) or not device_id:
+            raise ValueError
+    except (ValueError, KeyError, TypeError, binascii.Error):
+        raise RuntimeError("Picnic session has no valid device ID") from None
+    headers = {**APP_HEADERS, "x-picnic-auth": token, "x-picnic-did": device_id}
     req = urllib.request.Request(BASE_URL + path, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
