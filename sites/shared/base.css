@@ -2008,7 +2008,7 @@ input {
 
 .saved-item-foot {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-2);
   margin-top: var(--space-1);
@@ -2018,13 +2018,14 @@ input {
 .saved-item-foot .m-price-wrap {
   display: flex;
   align-items: baseline;
-  gap: var(--space-1);
-  flex-wrap: nowrap;
+  gap: 2px var(--space-1);
+  flex-wrap: wrap;
   min-width: 0;
 }
 
 .saved-item-foot .buy-cell {
   gap: var(--space-1);
+  flex-shrink: 0;
 }
 
 .saved-item-note {

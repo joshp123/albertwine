@@ -194,59 +194,56 @@
 }
 
 @media (max-width: 720px) {
-  /* The NL/UK switch adds an extra control to the phone header; tighten it to fit 390px/375px phones. */
-  .topbar-mobile-actions {
-    gap: var(--space-1);
+  /* Albert Wine is NL-only, so hide the Beer/Wine switch on UK phones and keep NL header spacing. */
+  body[data-market="gb"] .site-switch-mobile {
+    display: none;
   }
 
   .topbar-mobile-actions .country-btn {
-    padding: 0 5px;
+    padding: 0 7px;
     height: calc(var(--control-h) - 6px);
   }
 
-  body.has-uk-switch .topbar-brand-row {
+  body.has-uk-switch[data-market="nl"] .topbar-brand-row {
     padding: var(--space-2) 6px;
     gap: 4px;
   }
 
-  body.has-uk-switch .topbar-mobile-actions {
+  body.has-uk-switch[data-market="nl"] .topbar-mobile-actions {
     gap: 3px;
   }
 
-  body.has-uk-switch .brand {
+  body.has-uk-switch[data-market="nl"] .brand {
     font-size: var(--text-sm);
     gap: 4px;
   }
 
-  body.has-uk-switch .brand-mark {
+  body.has-uk-switch[data-market="nl"] .brand-mark {
     width: 20px;
     height: 20px;
   }
 
-  body.has-uk-switch .brand-glass {
+  body.has-uk-switch[data-market="nl"] .brand-glass {
     width: 12px;
     height: 15px;
   }
 
-  body.has-uk-switch .topbar-mobile-actions .country-btn {
+  body.has-uk-switch[data-market="nl"] .topbar-mobile-actions .country-btn,
+  body.has-uk-switch[data-market="nl"] .site-switch-mobile .site-switch-active,
+  body.has-uk-switch[data-market="nl"] .site-switch-mobile .site-switch-link {
     padding: 0 4px;
   }
 
-  body.has-uk-switch .site-switch-mobile .site-switch-active,
-  body.has-uk-switch .site-switch-mobile .site-switch-link {
-    padding: 0 4px;
-  }
-
-  body.has-uk-switch .saved-nav-btn-mobile {
+  body.has-uk-switch[data-market="nl"] .saved-nav-btn-mobile {
     padding: 0 4px;
     gap: 2px;
   }
 
-  body.has-uk-switch .saved-nav-btn-mobile .saved-nav-deal {
+  body.has-uk-switch[data-market="nl"] .saved-nav-btn-mobile .saved-nav-deal {
     padding: 1px 4px;
   }
 
-  body.has-uk-switch .mobile-search-btn {
+  body.has-uk-switch[data-market="nl"] .mobile-search-btn {
     width: 28px;
   }
 

@@ -314,6 +314,7 @@ function cancelInlineHandleEdit() {
    Header: Country switch + Drink tabs
    ============================================================ */
 function renderCountrySwitch() {
+  document.body.dataset.market = state.country;
   document.body.classList.toggle("has-uk-switch", Boolean(state.ukEnabled));
   for (const id of ["country-switch", "country-switch-mobile"]) {
     const wrap = $(id);
@@ -1474,45 +1475,59 @@ function beerDrawerPriceModel(item, country) {
   const pk = item.pack;
   const sym = getCurrencySymbol(country);
   const offerWord = country === "gb" ? "Offer" : "Bonus";
-  const price = pk.price_eur;
+  const hasPerLitre = pk.eur_per_litre != null && pk.eur_per_litre > 0;
+  const price = hasPerLitre ? pk.eur_per_litre : pk.price_eur;
+  const unitSuffix = hasPerLitre ? "/L" : "";
   const promoWas =
-    pk.price_was_eur != null && pk.price_was_eur > price + 0.005 ? pk.price_was_eur : null;
-  const dropFrom = item.priceDrop ? item.priceDrop.fromPrice : null;
-  const priceWas = dropFrom != null ? dropFrom : promoWas;
+    hasPerLitre && pk.was_per_litre != null && pk.was_per_litre > price + 0.005
+      ? pk.was_per_litre
+      : !hasPerLitre && pk.price_was_eur != null && pk.price_was_eur > price + 0.005
+        ? pk.price_was_eur
+        : null;
+  const dropFrom =
+    item.priceDrop && hasPerLitre && pk.volume_l > 0
+      ? +(item.priceDrop.fromPrice / pk.volume_l).toFixed(2)
+      : item.priceDrop
+        ? item.priceDrop.fromPrice
+        : null;
+  const priceWas = dropFrom != null && dropFrom > price + 0.005 ? dropFrom : promoWas;
   const pct = promoWas != null ? Math.round((1 - price / promoWas) * 100) : null;
   const pillText =
     promoWas != null ? (pct >= 5 ? `${offerWord} −${pct}%` : offerWord) : null;
+  const cardMetric = hasPerLitre ? pk.card_per_litre : pk.card_price_eur;
   const cardTag =
     dropFrom == null &&
     promoWas == null &&
     !pk.multibuy?.discount_desc &&
-    pk.card_price_eur != null &&
-    pk.card_price_eur < price - 0.005 &&
+    cardMetric != null &&
+    cardMetric < price - 0.005 &&
     pk.card_label
-      ? `${sym}${pk.card_price_eur.toFixed(2)} ${pk.card_label}`
+      ? `${sym}${cardMetric.toFixed(2)}${unitSuffix} ${pk.card_label}`
       : null;
+  const upMetric = hasPerLitre ? pk.upcoming_per_litre : pk.upcoming_bonus?.price_eur;
   const subNote =
     dropFrom == null &&
     promoWas == null &&
     !pk.multibuy?.discount_desc &&
     !cardTag &&
-    pk.upcoming_bonus?.price_eur != null &&
+    upMetric != null &&
     pk.upcoming_bonus?.start_date
-      ? `${sym}${pk.upcoming_bonus.price_eur.toFixed(2)} from ${formatShortWeekday(pk.upcoming_bonus.start_date)}`
+      ? `${sym}${upMetric.toFixed(2)}${unitSuffix} from ${formatShortWeekday(pk.upcoming_bonus.start_date)}`
       : null;
 
   return {
     currency: sym,
     price,
     priceWas,
-    unitSuffix: "",
+    unitSuffix,
     pillText,
     extraNote: null,
     multibuyDesc: promoWas == null && pk.multibuy?.discount_desc ? pk.multibuy.discount_desc : null,
     multibuyEffNote: null,
     cardTag,
     subNote,
-    sizeNote: null,
+    sizeNote:
+      hasPerLitre && pk.pack_label ? `${sym}${pk.price_eur.toFixed(2)} for ${pk.pack_label}` : null,
   };
 }
 
@@ -1568,13 +1583,12 @@ function renderSavedNavAndDrawer(vm) {
       const row = document.createElement("article");
       row.className = "saved-item";
       const title = b?.display_name || item.meta?.title || item.key;
-      const sizeLabel = pk?.pack_label || item.meta?.pack_label || "";
       const priceModel =
         pk && item.inSelectedStores ? beerDrawerPriceModel(item, state.country) : null;
       const missingShop = item.meta?.store ? getStoreMeta(item.meta.store) : null;
       const statusNote =
         !item.inSelectedStores && pk
-          ? `${sym}${pk.price_eur.toFixed(2)} at ${getStoreMeta(pk.store).label} (unchecked in Shops)`
+          ? `${sym}${(pk.eur_per_litre ?? pk.price_eur).toFixed(2)}${pk.eur_per_litre ? "/L" : ""} at ${getStoreMeta(pk.store).label} (unchecked in Shops)`
           : !pk
             ? missingShop
               ? `No longer listed at ${missingShop.label}`
@@ -1594,7 +1608,6 @@ function renderSavedNavAndDrawer(vm) {
       row.innerHTML = buildSavedDrawerItemInnerHtml({
         imageUrl: b?.image_url || null,
         title,
-        sizeLabel,
         priceModel,
         buyHtml,
         statusNote,
