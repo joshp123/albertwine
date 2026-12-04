@@ -7,9 +7,9 @@
   <title>Beerculator: Dutch supermarket beers rated on Untappd</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1c12'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23e5a024'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles/fonts.css" />
-  <link rel="stylesheet" href="./shared/base.css?v=7" />
-  <link rel="stylesheet" href="./styles/tokens.css?v=7" />
-  <link rel="stylesheet" href="./styles/beer.css?v=7" />
+  <link rel="stylesheet" href="./shared/base.css?v=8" />
+  <link rel="stylesheet" href="./styles/tokens.css?v=8" />
+  <link rel="stylesheet" href="./styles/beer.css?v=8" />
 </head>
 <body data-beer-tab="beer">
 
@@ -38,6 +38,21 @@
           </div>
           <button
             type="button"
+            class="saved-nav-btn saved-nav-btn-mobile"
+            id="saved-nav-btn-mobile"
+            aria-label="Saved beers"
+            aria-expanded="false"
+            aria-controls="saved-drawer"
+          >
+            <svg class="heart-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+              <path d="M10 17.2l-1.25-1.14C4.3 12.02 1.5 9.48 1.5 6.38 1.5 3.84 3.48 1.9 6 1.9c1.42 0 2.78.66 3.68 1.7L10 4l.32-.4C11.22 2.56 12.58 1.9 14 1.9c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L10 17.2z" />
+            </svg>
+            <span class="saved-nav-label" id="saved-nav-label-mobile">Saved</span>
+            <span class="saved-nav-count" id="saved-nav-count-mobile" hidden></span>
+            <span class="saved-nav-deal" id="saved-nav-deal-mobile" hidden></span>
+          </button>
+          <button
+            type="button"
             class="mobile-search-btn"
             id="mobile-search-btn"
             aria-label="Search for a beer"
@@ -63,6 +78,21 @@
           <span class="site-switch-active" aria-current="page">Beer</span>
           <a class="site-switch-link" href="https://albertwine.jjpcodes.com" title="Open wine prices">Wine</a>
         </div>
+        <button
+          type="button"
+          class="saved-nav-btn"
+          id="saved-nav-btn-desktop"
+          aria-label="Saved beers"
+          aria-expanded="false"
+          aria-controls="saved-drawer"
+        >
+          <svg class="heart-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+            <path d="M10 17.2l-1.25-1.14C4.3 12.02 1.5 9.48 1.5 6.38 1.5 3.84 3.48 1.9 6 1.9c1.42 0 2.78.66 3.68 1.7L10 4l.32-.4C11.22 2.56 12.58 1.9 14 1.9c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L10 17.2z" />
+          </svg>
+          <span class="saved-nav-label" id="saved-nav-label-desktop">Saved</span>
+          <span class="saved-nav-count" id="saved-nav-count-desktop" hidden></span>
+          <span class="saved-nav-deal" id="saved-nav-deal-desktop" hidden></span>
+        </button>
         <div class="search-wrap" id="desktop-search-wrap">
           <svg class="search-icon" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="9" cy="9" r="6" />
@@ -287,7 +317,15 @@
           <div class="wine-origin meta-row" id="drawer-sub"></div>
         </div>
       </div>
-      <button type="button" class="btn-quiet" id="drawer-close" aria-label="Close details">Close</button>
+      <div class="drawer-head-actions">
+        <button type="button" class="heart-btn heart-btn-labeled" id="drawer-save-btn" aria-pressed="false">
+          <svg class="heart-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+            <path d="M10 17.2l-1.25-1.14C4.3 12.02 1.5 9.48 1.5 6.38 1.5 3.84 3.48 1.9 6 1.9c1.42 0 2.78.66 3.68 1.7L10 4l.32-.4C11.22 2.56 12.58 1.9 14 1.9c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L10 17.2z" />
+          </svg>
+          <span id="drawer-save-label">Save</span>
+        </button>
+        <button type="button" class="btn-quiet" id="drawer-close" aria-label="Close details">Close</button>
+      </div>
     </div>
 
     <div class="drawer-alt" id="drawer-alt" hidden></div>
@@ -316,6 +354,15 @@
     </div>
   </div>
 
-  <script type="module" src="./src/app.js?v=7"></script>
+  <!-- Saved beers slide-over drawer (desktop) / bottom sheet (mobile) -->
+  <div class="drawer saved-drawer" id="saved-drawer" role="dialog" aria-modal="true" aria-labelledby="saved-drawer-title" hidden>
+    <div class="drawer-head">
+      <h2 class="drawer-title" id="saved-drawer-title">Saved beers</h2>
+      <button type="button" class="btn-quiet" id="saved-drawer-close" aria-label="Close saved beers">Close</button>
+    </div>
+    <div class="saved-drawer-body" id="saved-drawer-body"></div>
+  </div>
+
+  <script type="module" src="./src/app.js?v=8"></script>
 </body>
 </html>

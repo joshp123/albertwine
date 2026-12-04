@@ -194,13 +194,60 @@
 }
 
 @media (max-width: 720px) {
-  /* The NL/UK switch adds a third control to the phone header; tighten it to fit 360px phones. */
+  /* The NL/UK switch adds an extra control to the phone header; tighten it to fit 390px/375px phones. */
   .topbar-mobile-actions {
-    gap: 6px;
+    gap: var(--space-1);
   }
 
   .topbar-mobile-actions .country-btn {
-    padding: 4px 6px;
+    padding: 0 5px;
+    height: calc(var(--control-h) - 6px);
+  }
+
+  body.has-uk-switch .topbar-brand-row {
+    padding: var(--space-2) 6px;
+    gap: 4px;
+  }
+
+  body.has-uk-switch .topbar-mobile-actions {
+    gap: 3px;
+  }
+
+  body.has-uk-switch .brand {
+    font-size: var(--text-sm);
+    gap: 4px;
+  }
+
+  body.has-uk-switch .brand-mark {
+    width: 20px;
+    height: 20px;
+  }
+
+  body.has-uk-switch .brand-glass {
+    width: 12px;
+    height: 15px;
+  }
+
+  body.has-uk-switch .topbar-mobile-actions .country-btn {
+    padding: 0 4px;
+  }
+
+  body.has-uk-switch .site-switch-mobile .site-switch-active,
+  body.has-uk-switch .site-switch-mobile .site-switch-link {
+    padding: 0 4px;
+  }
+
+  body.has-uk-switch .saved-nav-btn-mobile {
+    padding: 0 4px;
+    gap: 2px;
+  }
+
+  body.has-uk-switch .saved-nav-btn-mobile .saved-nav-deal {
+    padding: 1px 4px;
+  }
+
+  body.has-uk-switch .mobile-search-btn {
+    width: 28px;
   }
 
   .style-dropdown-panel {
