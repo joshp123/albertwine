@@ -1190,9 +1190,20 @@ export function createBandChart({
     brushArea.addEventListener("pointerleave", () => {
       tooltip.hidden = true;
     });
+    // On touchscreens a click follows pointerup. Open details on that click so
+    // it cannot land on the newly opened drawer's backdrop and close it again.
+    let tappedPoint = null;
+    brushArea.addEventListener("click", () => {
+      if (!tappedPoint) return;
+      const key = tappedPoint.skuStr;
+      tappedPoint = null;
+      tooltip.hidden = true;
+      onSelectKey(key);
+    });
     brushArea.addEventListener("pointerdown", (ev) => {
+      tappedPoint = null;
       if (ev.button !== 0) return;
-      ev.preventDefault();
+      if (ev.pointerType === "mouse") ev.preventDefault();
       const rect = svg.getBoundingClientRect();
       const xStart = ((ev.clientX - rect.left) / rect.width) * W;
       const yStart = ((ev.clientY - rect.top) / rect.height) * H;
@@ -1209,16 +1220,12 @@ export function createBandChart({
         const nextMax = Math.min(maxP, Math.max(nextMin + minGap, Math.max(pAnchor, pCurr)));
         onWindowLive(nextMin, nextMax);
       };
-      const onUp = () => {
+      const onUp = (upEv) => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onUp);
-        if (!moved) {
-          const hit = findNearestLower(xStart, yStart);
-          if (hit) {
-            tooltip.hidden = true;
-            onSelectKey(hit.skuStr);
-          }
+        if (!moved && upEv.type === "pointerup") {
+          tappedPoint = findNearestLower(xStart, yStart);
         }
       };
       window.addEventListener("pointermove", onMove);

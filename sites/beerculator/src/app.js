@@ -942,7 +942,7 @@ function beerPriceModel(p, vm) {
     if (cardMetric != null && bp.card_label) {
       subNote = `${sym}${cardMetric.toFixed(2)}${suffix} with ${bp.card_label}`;
     } else if (upcomingMetric != null && bp.upcoming_bonus?.start_date) {
-      subNote = `${sym}${upcomingMetric.toFixed(2)}${suffix} from ${formatShortWeekday(bp.upcoming_bonus.start_date)}`;
+      subNote = `From ${formatShortWeekday(bp.upcoming_bonus.start_date)} ${sym}${upcomingMetric.toFixed(2)}${suffix}`;
     }
   }
 
@@ -1534,7 +1534,7 @@ function beerDrawerPriceModel(item, country) {
     !cardTag &&
     upMetric != null &&
     pk.upcoming_bonus?.start_date
-      ? `${sym}${upMetric.toFixed(2)}${unitSuffix} from ${formatShortWeekday(pk.upcoming_bonus.start_date)}`
+      ? `From ${formatShortWeekday(pk.upcoming_bonus.start_date)} ${sym}${upMetric.toFixed(2)}${unitSuffix}`
       : null;
 
   return {

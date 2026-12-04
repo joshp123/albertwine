@@ -1013,7 +1013,7 @@ function winePriceModel(
       !cardPrice &&
       w.upcoming_bonus &&
       upcomingPrice != null
-        ? `€${upcomingPrice.toFixed(2)} from ${formatShortWeekday(w.upcoming_bonus.start_date)}`
+        ? `From ${formatShortWeekday(w.upcoming_bonus.start_date)} €${upcomingPrice.toFixed(2)}`
         : null,
     sizeNote,
   };
