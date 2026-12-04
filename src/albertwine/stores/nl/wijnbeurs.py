@@ -169,7 +169,8 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
     all_pages = [ps1]
     if total_pages > 1:
         pages = list(range(2, total_pages + 1))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(pages))) as ex:
+        # wijnbeurs and wijnvoordeel share the same Baarsma GraphQL backend, so cap at 5 per store.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, len(pages))) as ex:
             all_pages.extend(ex.map(_fetch_page, pages))
 
     for ps in all_pages:

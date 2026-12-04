@@ -307,8 +307,8 @@ def _collect_capture(
 
         def _worker(row: dict[str, Any]) -> tuple[str, dict[str, Any]]:
             sku = row["sku"]
-            if throttled.is_set() and sku in cached_details:
-                return sku, cached_details[sku]
+            if throttled.is_set():
+                return sku, cached_details[sku] if sku in cached_details else {"error": "throttled"}
             try:
                 det = _fetch_pdp_detail(_pdp_sess(), row["url"])
             except Exception as exc:
@@ -331,8 +331,17 @@ def _collect_capture(
             return sku, det
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(need_pdp)))) as pool:
-            for sku, det in pool.map(_worker, need_pdp):
-                rows_by_sku[sku]["details"] = det
+            futs = {pool.submit(_worker, row): row["sku"] for row in need_pdp}
+            for fut in concurrent.futures.as_completed(futs):
+                sku = futs[fut]
+                if fut.cancelled():
+                    rows_by_sku[sku]["details"] = cached_details[sku] if sku in cached_details else {"error": "throttled"}
+                    continue
+                res_sku, det = fut.result()
+                rows_by_sku[res_sku]["details"] = det
+                if throttled.is_set():
+                    for pending in futs:
+                        pending.cancel()
 
     return {
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

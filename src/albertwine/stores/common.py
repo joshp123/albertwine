@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import random
 import re
@@ -19,7 +20,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-import zlib
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -77,12 +77,13 @@ def select_refresh_skus(
 
     comp = sorted(dict.fromkeys(complete_skus))
     if comp and revalidate_budget > 0 and revalidate_period_days > 0:
-        due = [
-            sku
-            for sku in comp
-            if (zlib.crc32(sku.encode("utf-8")) + day_ord) % revalidate_period_days == 0
-        ]
-        chosen.update(due[:revalidate_budget])
+        per_day = min(revalidate_budget, max(1, math.ceil(len(comp) / revalidate_period_days)))
+        if len(comp) <= per_day:
+            chosen.update(comp)
+        else:
+            offset = (day_ord * per_day) % len(comp)
+            for i in range(per_day):
+                chosen.add(comp[(offset + i) % len(comp)])
 
     return chosen
 

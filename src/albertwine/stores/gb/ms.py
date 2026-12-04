@@ -309,9 +309,15 @@ def collect(
 
     def _fetch_pdp(item: tuple[str, dict[str, Any], str]) -> tuple[str, dict[str, Any]]:
         sku, product, category = item
-        if throttled.is_set() and sku in cached_rows:
-            return sku, cached_rows[sku]
+        if throttled.is_set():
+            if sku in cached_rows:
+                return sku, cached_rows[sku]
+            raise RuntimeError(f"M&S PDP fetch aborted after throttle for {sku}")
         time.sleep(0.15)
+        if throttled.is_set():
+            if sku in cached_rows:
+                return sku, cached_rows[sku]
+            raise RuntimeError(f"M&S PDP fetch aborted after throttle for {sku}")
         url = urljoin(BASE, product["seoUrl"])
         try:
             r = _sess().get(url, headers=HEADERS, timeout=25)
@@ -319,6 +325,7 @@ def collect(
                 throttled.set()
                 if sku in cached_rows:
                     return sku, cached_rows[sku]
+                raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
             if r.status_code != 200:
                 raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
             detail = _extract_view_model(url, r.text)
@@ -341,8 +348,27 @@ def collect(
 
     if need_pdp:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(need_pdp)))) as pool:
-            for sku, row in pool.map(_fetch_pdp, need_pdp):
-                rows_by_sku[sku] = row
+            futs = {pool.submit(_fetch_pdp, item): item[0] for item in need_pdp}
+            first_err: Exception | None = None
+            for fut in concurrent.futures.as_completed(futs):
+                sku = futs[fut]
+                if fut.cancelled():
+                    if sku in cached_rows:
+                        rows_by_sku[sku] = cached_rows[sku]
+                    elif first_err is None:
+                        first_err = RuntimeError(f"M&S PDP fetch aborted after throttle for {sku}")
+                    continue
+                try:
+                    res_sku, row = fut.result()
+                    rows_by_sku[res_sku] = row
+                except Exception as exc:
+                    if first_err is None:
+                        first_err = exc
+                if throttled.is_set():
+                    for pending in futs:
+                        pending.cancel()
+            if first_err is not None:
+                raise first_err
 
     beers: list[dict[str, Any]] = []
     unpriced: list[dict[str, Any]] = []

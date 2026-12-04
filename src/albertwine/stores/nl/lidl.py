@@ -1497,14 +1497,19 @@ def _process_one_lidl_flyer(slug: str) -> tuple[dict[str, Any] | None, list[dict
         )
         etag, last_mod, content_len = _head_validators(pdf_url)
         if cached_entry is not None:
-            etag_ok = bool(etag and cached_entry.get("etag") == etag)
-            lm_ok = bool(
-                last_mod
-                and content_len
-                and cached_entry.get("last_modified") == last_mod
-                and cached_entry.get("content_length") == content_len
-            )
-            if etag_ok or lm_ok:
+            cached_etag = cached_entry.get("etag")
+            if etag or cached_etag:
+                # When an ETag exists on either side, require an exact ETag match;
+                # never fall back to Last-Modified/Content-Length after an ETag change.
+                head_ok = bool(etag and cached_etag == etag)
+            else:
+                head_ok = bool(
+                    last_mod
+                    and content_len
+                    and cached_entry.get("last_modified") == last_mod
+                    and cached_entry.get("content_length") == content_len
+                )
+            if head_ok:
                 flyer_info["wines_extracted"] = len(cached_entry["items"])
                 flyer_info["pdf_cache_hit"] = True
                 return flyer_info, cached_entry["items"], "cache"

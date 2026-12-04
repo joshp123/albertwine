@@ -11,10 +11,12 @@ import argparse
 import concurrent.futures
 import json
 import math
+import random
 import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -46,12 +48,7 @@ def find_impressions(value):
     return None
 
 
-def fetch_page(sess: requests.Session, path: str, page: int) -> dict:
-    target = BASE + path + ("" if page == 1 else f"/opt/page:{page}")
-    r = sess.get(target, timeout=30, headers={"Accept-Language": "en-GB,en;q=0.9"})
-    if r.status_code != 200:
-        raise RuntimeError(f"HTTP {r.status_code} for {target}")
-    html = r.text
+def _parse_page_html(target: str, page: int, html: str) -> dict:
     chunks = []
     for m in NEXT_F_RE.finditer(html):
         try:
@@ -115,7 +112,27 @@ def fetch_page(sess: requests.Session, path: str, page: int) -> dict:
     return {"total": total, "products": products, "next": has_next}
 
 
-def fetch_catalogs(*, workers: int = 8) -> list[dict]:
+def fetch_page(sess: requests.Session, path: str, page: int, *, max_attempts: int = 3) -> dict:
+    target = BASE + path + ("" if page == 1 else f"/opt/page:{page}")
+    cur_sess = sess
+    last_exc: Exception | None = None
+    for attempt in range(max_attempts):
+        try:
+            r = cur_sess.get(target, timeout=30, headers={"Accept-Language": "en-GB,en;q=0.9"})
+            if r.status_code != 200:
+                raise RuntimeError(f"HTTP {r.status_code} for {target}")
+            return _parse_page_html(target, page, r.text)
+        except Exception as exc:
+            last_exc = exc
+            if attempt + 1 >= max_attempts:
+                break
+            time.sleep(0.8 * (attempt + 1) + random.uniform(0.1, 0.4))
+            cur_sess = requests.Session(impersonate="chrome131")
+    assert last_exc is not None
+    raise last_exc
+
+
+def fetch_catalogs(*, workers: int = 4) -> list[dict]:
     tls = threading.local()
 
     def _sess() -> requests.Session:
@@ -126,10 +143,10 @@ def fetch_catalogs(*, workers: int = 8) -> list[dict]:
         return s
 
     # Fetch page 1 of all 4 categories concurrently
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(PATHS)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(PATHS))) as pool:
         firsts = dict(zip(PATHS, pool.map(lambda p: fetch_page(_sess(), p, 1), PATHS)))
 
-    # Predict exact remaining page numbers from page 1 count and fetch all in parallel
+    # Predict exact remaining page numbers from page 1 count and fetch politely in parallel
     extra_tasks: list[tuple[str, int]] = []
     pages_by_path: dict[str, dict[int, dict]] = {}
     for path in PATHS:
@@ -146,7 +163,10 @@ def fetch_catalogs(*, workers: int = 8) -> list[dict]:
             futs = {pool.submit(fetch_page, _sess(), path, pg): (path, pg) for path, pg in extra_tasks}
             for fut in concurrent.futures.as_completed(futs):
                 path, pg = futs[fut]
-                pages_by_path[path][pg] = fut.result()
+                res = fut.result()
+                if res["total"] != firsts[path]["total"] or pg > firsts[path]["total"]:
+                    raise RuntimeError(f"Invalid pagination for {path} at page {pg}")
+                pages_by_path[path][pg] = res
 
     # Follow any tail pages if per-page count varied (e.g. promoted carousels inflating page 1)
     catalogs = []

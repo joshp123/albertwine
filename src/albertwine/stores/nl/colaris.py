@@ -583,7 +583,7 @@ def fetch_colaris_wines(
     *,
     include_fortified: bool = True,
     page_size: int = 50,
-    workers: int = 16,
+    workers: int = 12,
     delay: float = 0.0,
     cached_records: dict[str, dict[str, Any]] | None = None,
     daily_refresh: bool = True,

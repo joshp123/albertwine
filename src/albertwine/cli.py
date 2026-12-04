@@ -200,7 +200,11 @@ def cmd_collect(args: argparse.Namespace) -> int:
         )
         print(f"[collect] Wrote {out_path} (total {time.perf_counter() - t_total:.1f}s)", file=sys.stderr)
 
-    return 1 if failures and not touched_scopes else 0
+    if failures:
+        if getattr(args, "allow_partial", False) and touched_scopes:
+            return 0
+        return 1
+    return 0
 
 
 def _classify_pending_beers(
@@ -520,6 +524,11 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--workers", type=int, default=24, help="Concurrent store collectors (default: 24)")
     c.add_argument("--no-cache", action="store_true", help="Disable static metadata reuse from delta history")
     c.add_argument("--no-shrink-guard", action="store_true")
+    c.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help="Exit 0 when at least one store succeeds even if other stores failed",
+    )
     c.set_defaults(func=cmd_collect)
 
     cl = sub.add_parser("classify", help="Classify unseen/changed SKUs (LLM for wine, Algolia for beer)")

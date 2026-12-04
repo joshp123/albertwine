@@ -166,7 +166,8 @@ def test_collect_gb_lidl_min_ok_and_beerrepublic_cache(monkeypatch: Any, tmp_pat
             no_shrink_guard=False,
         )
     )
-    assert rc_gb == 0
+    # Any failed shop makes cmd_collect return non-zero while still saving healthy shops + error status
+    assert rc_gb == 1
     gb_state, gb_fresh = replay_deltas(tmp_path / "listings", drink="beer_gb")
     assert sum(1 for k in gb_state if k[0] == "lidl_uk") == 4
     assert "transient outage" in gb_fresh[("aldi_uk", "beer_gb")]["last_error"]
@@ -299,6 +300,8 @@ def test_cmd_collect_runs_stores_in_parallel_and_passes_cached_records(monkeypat
 
 
 def test_select_refresh_skus_retries_incomplete_and_rotates() -> None:
+    from datetime import date, timedelta
+
     from albertwine.stores.common import select_refresh_skus
 
     incomplete = [f"inc-{i:03d}" for i in range(50)]
@@ -310,15 +313,33 @@ def test_select_refresh_skus_retries_incomplete_and_rotates() -> None:
     assert sum(1 for s in day1 if s.startswith("inc-")) == 20
     assert 1 <= sum(1 for s in day1 if s.startswith("ok-")) <= 15
 
-    # Rotates across days so all incomplete and complete SKUs get covered
+    # Rotates across days so 100% of Waitrose (206 complete, budget=8) and Ocado (561 complete, budget=15) get covered
+    base = date(2026, 12, 1)
+    waitrose_complete = [f"w-{i:04d}" for i in range(206)]
+    seen_waitrose: set[str] = set()
+    for offset in range(26):
+        d = (base + timedelta(days=offset)).isoformat()
+        seen_waitrose.update(
+            select_refresh_skus([], waitrose_complete, day=d, incomplete_budget=6, revalidate_period_days=14, revalidate_budget=8)
+        )
+    assert seen_waitrose == set(waitrose_complete)
+
+    ocado_complete = [f"o-{i:04d}" for i in range(561)]
+    seen_ocado: set[str] = set()
+    for offset in range(38):
+        d = (base + timedelta(days=offset)).isoformat()
+        seen_ocado.update(
+            select_refresh_skus([], ocado_complete, day=d, incomplete_budget=15, revalidate_period_days=14, revalidate_budget=15)
+        )
+    assert seen_ocado == set(ocado_complete)
+
     seen_inc: set[str] = set()
-    seen_ok: set[str] = set()
-    for d in range(1, 15):
-        picked = select_refresh_skus(incomplete, complete, day=f"2026-12-{d:02d}", incomplete_budget=20, revalidate_period_days=14, revalidate_budget=50)
-        seen_inc.update(s for s in picked if s.startswith("inc-"))
-        seen_ok.update(s for s in picked if s.startswith("ok-"))
+    for offset in range(3):
+        d = (base + timedelta(days=offset)).isoformat()
+        seen_inc.update(
+            select_refresh_skus(incomplete, [], day=d, incomplete_budget=20, revalidate_period_days=14, revalidate_budget=15)
+        )
     assert seen_inc == set(incomplete)
-    assert seen_ok == set(complete)
 
 
 def test_beerrepublic_retries_incomplete_on_fresh_day_and_stays_idempotent_on_rerun(
@@ -483,10 +504,181 @@ def test_lidl_leaflet_pdf_cache_keys_by_url_and_content_hash(monkeypatch: Any, t
     assert info3 is not None and info3.get("pdf_cache_hit") is True
     assert items3 == items1
 
-    # Same URL with changed PDF bytes invalidates cache and re-parses
-    current_head["validators"] = ('"etag-v2"', "Fri, 05 Dec 2026 00:00:00 GMT", str(len(pdf_v2)))
+    # Same URL with changed ETag + changed bytes but IDENTICAL Last-Modified and Content-Length
+    # must NOT hit cache; it must re-download and re-parse.
+    assert len(pdf_v1) == len(pdf_v2)
+    current_head["validators"] = ('"etag-v2"', "Thu, 04 Dec 2026 00:00:00 GMT", str(len(pdf_v2)))
     current_pdf["bytes"] = pdf_v2
     _, _, used4 = lidl._process_one_lidl_flyer("wk49")
     assert pdf_downloads == 3
     assert extract_calls == 2
     assert used4 == "pypdf"
+
+
+def test_sainsburys_missing_payload_fails_run(monkeypatch: Any, tmp_path: Path) -> None:
+    import pytest
+
+    from albertwine.stores.gb import sainsburys_cffi
+
+    class FakeResp:
+        status_code = 200
+        text = "<html><body>no flight payload</body></html>"
+
+    class FakeSess:
+        def get(self, url: str, **kwargs: Any) -> FakeResp:
+            return FakeResp()
+
+    monkeypatch.setattr(sainsburys_cffi.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(sainsburys_cffi.requests, "Session", lambda **kw: FakeSess())
+    with pytest.raises(RuntimeError, match="Missing productImpressions payload"):
+        sainsburys_cffi.fetch_page(FakeSess(), "beer/c:1019285", 3, max_attempts=2)
+
+
+def test_asda_ms_waitrose_stop_uncached_pdps_after_throttle(monkeypatch: Any) -> None:
+    import pytest
+
+    from albertwine.stores.gb import asda, ms, waitrose
+
+    # 1. Asda: after a 429 on the first uncached PDP, workers=1 must not dispatch remaining uncached PDPs
+    asda_calls: list[str] = []
+    monkeypatch.setattr(
+        asda,
+        "_algolia_query",
+        lambda *_a, **_kw: {"facets": {"PRIMARY_TAXONOMY.AISLE_NAME": {"Beer": 5}}},
+    )
+    monkeypatch.setattr(
+        asda,
+        "_algolia_multi_query",
+        lambda *_a, **_kw: [
+            {
+                "nbHits": 4,
+                "hits": [
+                    {
+                        "CIN": f"sku-{i}",
+                        "NAME": f"Beer {i} 440ml",
+                        "BRAND": "Brew",
+                        "IS_BWS": True,
+                        "PACK_SIZE": "440ml",
+                        "PRICES": {"EN": {"PRICE": 2.0}},
+                        "STOCK": {asda.ASDA_DEFAULT_STORE_ID: 10},
+                        "PRIMARY_TAXONOMY": {"AISLE_NAME": "Beer"},
+                    }
+                    for i in range(4)
+                ],
+            },
+            {"nbHits": 0, "hits": []},
+            {"nbHits": 0, "hits": []},
+        ],
+    )
+
+    def fake_asda_pdp(_sess: Any, url: str) -> dict[str, Any]:
+        asda_calls.append(url)
+        return {"error": 429}
+
+    monkeypatch.setattr(asda, "_fetch_pdp_detail", fake_asda_pdp)
+    cap = asda._collect_capture(cached_records=None, workers=1)
+    assert len(asda_calls) == 1
+    assert sum(1 for r in cap["rows"] if r["details"].get("error") == "throttled") == 3
+
+    # 2. M&S: after 429 on first uncached PDP, remaining uncached PDPs are NOT requested and collect raises
+    ms_pdp_calls: list[str] = []
+
+    class FakeMSResp:
+        def __init__(self, status: int, text: str = "", payload: Any = None) -> None:
+            self.status_code = status
+            self.text = text
+            self._payload = payload
+
+        def json(self) -> Any:
+            return self._payload
+
+    class FakeMSSess:
+        class _Cookies:
+            def set(self, *_a: Any, **_kw: Any) -> None:
+                pass
+
+        cookies = _Cookies()
+
+        def get(self, url: str, **kwargs: Any) -> FakeMSResp:
+            if "/food/l/" in url:
+                return FakeMSResp(200, text='<script>window.__INITIAL_STATE__={"categoryId":"cat1"}</script>')
+            if "/_data/api/fetch-plp" in url:
+                return FakeMSResp(
+                    200,
+                    payload={
+                        "pagination": {"totalPages": 1, "totalItems": 4},
+                        "productLists": {
+                            "main": [
+                                {
+                                    "id": f"ms-{i}",
+                                    "title": f"MS Beer {i}",
+                                    "price": {"currentPrice": 2.5},
+                                    "weight": "440ml",
+                                    "stockLevelIndicator": {"trackingValue": "in_stock"},
+                                    "seoUrl": f"/food/p/ms-{i}",
+                                }
+                                for i in range(4)
+                            ]
+                        },
+                    },
+                )
+            ms_pdp_calls.append(url)
+            return FakeMSResp(429, text="throttled")
+
+    monkeypatch.setattr(ms.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(ms, "_extract_view_model", lambda _u, _h: {"categoryId": "cat1"})
+    monkeypatch.setattr(ms.cffi_requests, "Session", lambda **kw: FakeMSSess())
+    with pytest.raises(RuntimeError, match="M&S PDP"):
+        ms.collect(cached_records=None, workers=1)
+    assert len(ms_pdp_calls) == 1
+
+    # 3. Waitrose: after 429 on first uncached PDP, remaining uncached PDPs are NOT requested and collect raises
+    w_pdp_calls: list[str] = []
+
+    class FakeWResp:
+        def __init__(self, status: int, text: str = "", payload: Any = None) -> None:
+            self.status_code = status
+            self.text = text
+            self._payload = payload
+
+        def json(self) -> Any:
+            return self._payload
+
+    class FakeWSess:
+        def get(self, url: str, **kwargs: Any) -> FakeWResp:
+            if "/ecom/shop/browse/" in url:
+                return FakeWResp(200, text="ok")
+            w_pdp_calls.append(url)
+            return FakeWResp(429, text="throttled")
+
+        def post(self, url: str, **kwargs: Any) -> FakeWResp:
+            return FakeWResp(
+                200,
+                payload={
+                    "productsInResultset": 4,
+                    "componentsAndProducts": [
+                        {
+                            "searchProduct": {
+                                "id": f"id-{i}",
+                                "lineNumber": f"w-{i}",
+                                "name": f"Waitrose Beer {i}",
+                                "size": "440ml",
+                                "displayPrice": "£2.50",
+                                "currentSaleUnitPrice": {"price": {"amount": 2.5}},
+                            }
+                        }
+                        for i in range(4)
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(waitrose.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(
+        waitrose,
+        "_extract_next_props",
+        lambda _u, _h: {"category": "c1", "response": {"totalMatches": 4}},
+    )
+    monkeypatch.setattr(waitrose.cffi_requests, "Session", lambda **kw: FakeWSess())
+    with pytest.raises(RuntimeError, match="Waitrose PDP"):
+        waitrose.collect(cached_records=None, workers=1)
+    assert len(w_pdp_calls) == 1

@@ -283,20 +283,30 @@ def write_daily_delta(
         )
         combined = all_status + all_records
 
-        # Self-verify replay before touching disk
+        # Self-verify replay before touching disk (single O(N) pass across scopes)
         sim_state = {k: dict(v) for k, v in prev_state.items()}
         for rec in all_records:
             _apply_delta(sim_state, rec)
+        expected_by_scope: dict[tuple[str, str], dict[tuple[str, str, str], dict[str, Any]]] = {
+            sc: {} for sc in touched_scopes
+        }
+        for k, v in new_records.items():
+            sc = (k[0], k[1])
+            if sc in expected_by_scope:
+                expected_by_scope[sc][k] = {
+                    fk: fv for fk, fv in v.items() if fv is not None and fk != "gone"
+                } | {"store": k[0], "drink": k[1], "sku": k[2]}
+        actual_by_scope: dict[tuple[str, str], dict[tuple[str, str, str], dict[str, Any]]] = {
+            sc: {} for sc in touched_scopes
+        }
+        for k, v in sim_state.items():
+            sc = (k[0], k[1])
+            if sc in actual_by_scope:
+                actual_by_scope[sc][k] = v
         for scope in touched_scopes:
-            expected = {
-                k: {fk: fv for fk, fv in v.items() if fv is not None and fk != "gone"} | {"store": k[0], "drink": k[1], "sku": k[2]}
-                for k, v in new_records.items()
-                if (k[0], k[1]) == scope
-            }
-            actual = {k: v for k, v in sim_state.items() if (k[0], k[1]) == scope}
-            if actual != expected:
+            if actual_by_scope[scope] != expected_by_scope[scope]:
                 raise AssertionError(
-                    f"Delta replay verification failed for {scope}: expected {len(expected)} records, got {len(actual)}"
+                    f"Delta replay verification failed for {scope}: expected {len(expected_by_scope[scope])} records, got {len(actual_by_scope[scope])}"
                 )
 
         tmp = out_path.with_name(f".{out_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")

@@ -132,27 +132,36 @@ def collect(
 
     def _browse_page(task: tuple[str, str, int, int]) -> tuple[str, int, dict[str, Any]]:
         path, cat_id, start, _expected = task
-        r = _sess().post(
-            BROWSE,
-            headers=BROWSE_HEADERS,
-            json={
-                "customerSearchRequest": {
-                    "queryParams": {
-                        "category": cat_id,
-                        "size": PAGE_SIZE,
-                        "start": start,
-                        "sortBy": "MOST_POPULAR",
+        last_err: str | None = None
+        for attempt in range(3):
+            r = _sess().post(
+                BROWSE,
+                headers=BROWSE_HEADERS,
+                json={
+                    "customerSearchRequest": {
+                        "queryParams": {
+                            "category": cat_id,
+                            "size": PAGE_SIZE,
+                            "start": start,
+                            "sortBy": "MOST_POPULAR",
+                        }
                     }
-                }
-            },
-            timeout=25,
-        )
-        if r.status_code != 200:
-            raise RuntimeError(f"Waitrose browse HTTP {r.status_code} for {path} start={start}")
-        return path, start, r.json()
+                },
+                timeout=25,
+            )
+            if r.status_code == 200:
+                payload = r.json()
+                if payload.get("productsInResultset"):
+                    return path, start, payload
+                last_err = f"Waitrose {path} empty page at offset {start}"
+            else:
+                last_err = f"Waitrose browse HTTP {r.status_code} for {path} start={start}"
+            if attempt < 2:
+                time.sleep(0.8 * (attempt + 1))
+        raise RuntimeError(last_err or f"Waitrose browse failed for {path} start={start}")
 
     by_path_start: dict[str, dict[int, dict[str, Any]]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(8, len(browse_tasks)))) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(4, len(browse_tasks)))) as pool:
         for path, start, result in pool.map(_browse_page, browse_tasks):
             by_path_start.setdefault(path, {})[start] = result
 
@@ -218,7 +227,7 @@ def collect(
         select_refresh_skus(
             incomplete_cached,
             complete_cached,
-            incomplete_budget=8,
+            incomplete_budget=6,
             revalidate_period_days=14,
             revalidate_budget=8,
         )
@@ -230,9 +239,15 @@ def collect(
 
     def _fetch_pdp(item: tuple[str, dict[str, Any], str]) -> tuple[str, dict[str, Any]]:
         sku, product, category = item
-        if throttled.is_set() and sku in cached_rows:
-            return sku, cached_rows[sku]
+        if throttled.is_set():
+            if sku in cached_rows:
+                return sku, cached_rows[sku]
+            raise RuntimeError(f"Waitrose PDP fetch aborted after throttle for {sku}")
         time.sleep(0.15)
+        if throttled.is_set():
+            if sku in cached_rows:
+                return sku, cached_rows[sku]
+            raise RuntimeError(f"Waitrose PDP fetch aborted after throttle for {sku}")
         url = f"{BASE}/ecom/products/product/{product['id']}"
         try:
             r = _sess().get(url, headers=HEADERS, timeout=25)
@@ -240,6 +255,7 @@ def collect(
                 throttled.set()
                 if sku in cached_rows:
                     return sku, cached_rows[sku]
+                raise RuntimeError(f"Waitrose PDP HTTP {r.status_code} on {url}")
             if r.status_code != 200:
                 raise RuntimeError(f"Waitrose PDP HTTP {r.status_code} on {url}")
             props = _extract_next_props(url, r.text)
@@ -282,8 +298,27 @@ def collect(
 
     if need_pdp:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(need_pdp)))) as pool:
-            for sku, row in pool.map(_fetch_pdp, need_pdp):
-                rows_by_sku[sku] = row
+            futs = {pool.submit(_fetch_pdp, item): item[0] for item in need_pdp}
+            first_err: Exception | None = None
+            for fut in concurrent.futures.as_completed(futs):
+                sku = futs[fut]
+                if fut.cancelled():
+                    if sku in cached_rows:
+                        rows_by_sku[sku] = cached_rows[sku]
+                    elif first_err is None:
+                        first_err = RuntimeError(f"Waitrose PDP fetch aborted after throttle for {sku}")
+                    continue
+                try:
+                    res_sku, row = fut.result()
+                    rows_by_sku[res_sku] = row
+                except Exception as exc:
+                    if first_err is None:
+                        first_err = exc
+                if throttled.is_set():
+                    for pending in futs:
+                        pending.cancel()
+            if first_err is not None:
+                raise first_err
 
     beers = [rows_by_sku[sku] for sku in unique if sku not in NON_DRINK_SKUS]
     return beers, counts, unique
