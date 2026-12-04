@@ -800,6 +800,7 @@ function renderLegendAndSummary(vm) {
     notBestValueCount: vm.lowerRatedCount,
     savedCount: savedInViewCount,
     savedCheaperCount: savedCheaperInViewCount,
+    savedCheaperLabel: appState.bonusMode === "next_week" ? "Cheaper next week" : "Cheaper now",
   });
 
   const availableIds = appState.catalog.availableStores;
@@ -1497,23 +1498,6 @@ function renderDetailDrawer(vm) {
     ["Value", valueNote],
     ["Shop", formatStore(w)],
   ];
-  if (w.otherStores && w.otherStores.length) {
-    kvRows.push([
-      "Also at",
-      w.otherStores
-        .map((o) => {
-          const p = o.checkout_price_eur ?? o.price_eur;
-          const cp = o.checkout_card_price_eur ?? o.card_price_eur;
-          const base = `${getDisplayStoreMeta(o).label} €${p.toFixed(2)}`;
-          if (o.is_multibuy && o.multibuy_desc) return `${base} (${o.multibuy_desc})`;
-          if (cp) {
-            return `${base} (${formatCardOfferNote(o, cp)})`;
-          }
-          return base;
-        })
-        .join(", "),
-    ]);
-  }
   kvRows.push(["Bottle size", cleanSize]);
   if (w.taste_note) kvRows.push(["Taste note", w.taste_note]);
   if (w.vivino_name && w.vivino_name.toLowerCase() !== (w.title || "").toLowerCase()) {
@@ -1524,6 +1508,114 @@ function renderDetailDrawer(vm) {
   }
 
   $("drawer-kv").innerHTML = buildDrawerKvHtml(kvRows);
+
+  const otherWrap = $("drawer-other-stores");
+  const otherBody = $("drawer-other-stores-body");
+  if (otherWrap && otherBody) {
+    if (w.otherStores && w.otherStores.length) {
+      otherWrap.hidden = false;
+      otherBody.textContent = "";
+      for (const o of w.otherStores) {
+        const oKey = getListingKey(o);
+        const oSm = getDisplayStoreMeta(o);
+        const oBuy = safeHttpUrl(o.buy_url);
+        const oIsHamersma = Boolean(oBuy && oBuy.includes("degrotehamersma.nl"));
+        const tr = document.createElement("tr");
+        if (oKey) tr.dataset.listingKey = oKey;
+
+        const tdShop = document.createElement("td");
+        if (oBuy) {
+          const a = document.createElement("a");
+          a.className = `buy-link${oIsHamersma ? " buy-link-muted" : ""}`;
+          a.href = oBuy;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = oIsHamersma ? `${oSm.label} (Hamersma)` : oSm.label;
+          tdShop.appendChild(a);
+        } else {
+          tdShop.textContent = oSm.label;
+        }
+
+        const p = o.checkout_price_eur ?? o.price_eur;
+        const was = o.checkout_price_was_eur ?? o.price_was_eur;
+        const cp = o.checkout_card_price_eur ?? o.card_price_eur;
+        const up = o.upcoming_bonus
+          ? (o.upcoming_bonus.checkout_price_eur ?? o.upcoming_bonus.price_eur)
+          : null;
+
+        const tdPrice = document.createElement("td");
+        tdPrice.className = "num";
+        const priceLine = document.createElement("div");
+        priceLine.className = "price-line";
+        if (was && was > p + 0.005) {
+          const sWas = document.createElement("span");
+          sWas.className = "price-was";
+          sWas.textContent = `€${was.toFixed(2)}`;
+          priceLine.appendChild(sWas);
+        }
+        const sCur = document.createElement("span");
+        sCur.textContent = `€${p.toFixed(2)}`;
+        priceLine.appendChild(sCur);
+        tdPrice.appendChild(priceLine);
+
+        if (was && was > p + 0.005) {
+          const pct = Math.round((1 - p / was) * 100);
+          const sub = document.createElement("div");
+          sub.className = "price-sub";
+          const pill = document.createElement("span");
+          pill.className = "bonus-pill";
+          pill.textContent = pct >= 5 ? `Bonus −${pct}%` : "Bonus";
+          sub.appendChild(pill);
+          tdPrice.appendChild(sub);
+          if (o.is_next_week_preview && o.upcoming_bonus?.start_date) {
+            const note = document.createElement("div");
+            note.className = "price-note";
+            note.textContent = `From ${formatShortWeekday(o.upcoming_bonus.start_date)}`;
+            tdPrice.appendChild(note);
+          }
+        } else if (o.is_multibuy && o.multibuy_desc) {
+          const sub = document.createElement("div");
+          sub.className = "price-sub";
+          const tag = document.createElement("span");
+          tag.className = "neutral-tag";
+          tag.textContent = o.multibuy_desc;
+          sub.appendChild(tag);
+          tdPrice.appendChild(sub);
+        } else if (cp) {
+          const note = document.createElement("div");
+          note.className = "price-note";
+          note.textContent = formatCardOfferBadge(o, cp);
+          tdPrice.appendChild(note);
+        } else if (up != null && o.upcoming_bonus?.start_date) {
+          const note = document.createElement("div");
+          note.className = "price-note";
+          note.textContent = `€${up.toFixed(2)} from ${formatShortWeekday(o.upcoming_bonus.start_date)}`;
+          tdPrice.appendChild(note);
+        }
+
+        const tdSave = document.createElement("td");
+        tdSave.className = "num pack-save-cell";
+        if (oKey) {
+          tdSave.innerHTML = buildHeartBtnHtml({
+            saved: isWineSaved(o, appState.savedWines, appState.catalog),
+            savedKey: oKey,
+            title: `${o.title || w.title} (${oSm.label})`,
+            itemNoun: "wine",
+          });
+          tdSave.querySelector(".heart-btn")?.addEventListener("click", (e) => {
+            e.stopPropagation();
+            dispatch({ type: "TOGGLE_SAVED", wine: o });
+          });
+        }
+
+        tr.append(tdShop, tdPrice, tdSave);
+        otherBody.appendChild(tr);
+      }
+    } else {
+      otherWrap.hidden = true;
+      otherBody.textContent = "";
+    }
+  }
 
   const t = w.taste || {};
   const meters = [

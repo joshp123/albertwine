@@ -117,49 +117,6 @@
   display: none;
 }
 
-/* Multi-pack comparison table inside beer detail drawer */
-.packs-heading {
-  font-size: var(--text-xs);
-  font-weight: 700;
-  color: var(--ink-muted);
-  margin-bottom: 6px;
-}
-
-.pack-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-
-.pack-table th {
-  text-align: left;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--ink-muted);
-  padding: 6px var(--space-1);
-  border-bottom: 1px solid var(--line-strong);
-}
-
-.pack-table th.num,
-.pack-table td.num {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.pack-table td {
-  padding: var(--space-2) var(--space-1);
-  border-bottom: 1px solid var(--line);
-  vertical-align: middle;
-}
-
-.pack-table tr.is-best td {
-  font-weight: 700;
-}
-
-.pack-table tr.is-other-store td {
-  opacity: 0.72;
-}
-
 .drawer-hero {
   flex: 1;
   min-width: 0;

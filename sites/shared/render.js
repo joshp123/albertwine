@@ -33,6 +33,7 @@ export function buildChartLegendHtml({
   notBestValueCount = 0,
   savedCount = 0,
   savedCheaperCount = 0,
+  savedCheaperLabel = "Cheaper now",
 }) {
   const fmt = (n) => (n || 0).toLocaleString("en-US");
   const items = [
@@ -47,7 +48,7 @@ export function buildChartLegendHtml({
     );
     if (savedCheaperCount > 0) {
       items.push(
-        `<span class="lg-item lg-desktop-only"><span class="lg-heart lg-heart-bonus" aria-hidden="true">${HEART_ICON_SVG}</span><span>Cheaper now <strong class="lg-num">${fmt(savedCheaperCount)}</strong></span></span>`
+        `<span class="lg-item lg-desktop-only"><span class="lg-heart lg-heart-bonus" aria-hidden="true">${HEART_ICON_SVG}</span><span>${escapeHtml(savedCheaperLabel)} <strong class="lg-num">${fmt(savedCheaperCount)}</strong></span></span>`
       );
     }
   }

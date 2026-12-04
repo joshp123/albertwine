@@ -15,6 +15,7 @@ import {
   resolvePackPricing,
   toggleSavedBeerPack,
 } from "../src/core.js";
+import { buildChartLegendHtml } from "../../shared/render.js";
 
 function createMockCookieJar() {
   const store = new Map();
@@ -342,4 +343,26 @@ test("Beerculator bc_saved_* cookie chunks split 65 saved packs without dropping
   persistSavedBeers(new Map(), jar);
   assert.equal(jar.store.size, 0);
   assert.equal(loadPersistedSavedBeers(jar).size, 0);
+});
+
+test("buildChartLegendHtml labels saved cheaper count for next week during preview", () => {
+  const todayHtml = buildChartLegendHtml({
+    topCount: 10,
+    offerCount: 2,
+    notBestValueCount: 30,
+    savedCount: 1,
+    savedCheaperCount: 1,
+  });
+  assert.match(todayHtml, /Cheaper now <strong class="lg-num">1<\/strong>/);
+
+  const nextWeekHtml = buildChartLegendHtml({
+    topCount: 10,
+    offerCount: 2,
+    notBestValueCount: 30,
+    savedCount: 1,
+    savedCheaperCount: 1,
+    savedCheaperLabel: "Cheaper next week",
+  });
+  assert.match(nextWeekHtml, /Cheaper next week <strong class="lg-num">1<\/strong>/);
+  assert.doesNotMatch(nextWeekHtml, /Cheaper now/);
 });

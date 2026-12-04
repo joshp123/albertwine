@@ -783,6 +783,7 @@ function renderLegendAndSummary(vm) {
     notBestValueCount: lowCnt,
     savedCount: savedInViewCount,
     savedCheaperCount: savedCheaperInViewCount,
+    savedCheaperLabel: vm.bonusMode === "next_week" ? "Cheaper next week" : "Cheaper now",
   });
 
   const summaryEl = $("chart-summary");
@@ -1334,10 +1335,13 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
   const tbody = $("drawer-packs");
   tbody.textContent = "";
 
-  for (const [idx, pk] of displayPacks.entries()) {
+  for (const pk of displayPacks) {
     const sm = getStoreMeta(pk.store);
+    const pkKey = getPackListingKey(pk);
+    const isFeatured = pkKey === bestKey;
     const isUnselected = !state.stores.has(pk.store);
-    const tr = el("tr", `${idx === 0 ? "is-best" : ""}${isUnselected ? " is-other-store" : ""}`.trim());
+    const tr = el("tr", `${isFeatured ? "is-best" : ""}${isUnselected ? " is-other-store" : ""}`.trim());
+    if (pkKey) tr.dataset.listingKey = pkKey;
 
     const tdShop = document.createElement("td");
     if (pk.url) {
@@ -1382,7 +1386,24 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
     }
 
     const tdMetric = el("td", "num", `${vm.meta.fmt(pk[metricKey])}${vm.meta.suffix}`);
-    tr.append(tdShop, tdPack, tdShelf, tdMetric);
+    const tdSave = el("td", "num pack-save-cell");
+    if (pkKey) {
+      const saved = isPackSaved(pk, state.savedBeers, allBeers);
+      const labelTitle = pk.pack_label
+        ? `${b.display_name} (${sm.label}, ${pk.pack_label})`
+        : `${b.display_name} (${sm.label})`;
+      tdSave.innerHTML = buildHeartBtnHtml({
+        saved,
+        savedKey: pkKey,
+        title: labelTitle,
+        itemNoun: "beer",
+      });
+      tdSave.querySelector(".heart-btn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleSavedPack({ beer: b, pack: pk });
+      });
+    }
+    tr.append(tdShop, tdPack, tdShelf, tdMetric, tdSave);
     tbody.appendChild(tr);
   }
 

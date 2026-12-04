@@ -40,6 +40,7 @@ import {
   persistSelectedStores,
   reduce,
 } from "../src/state.js";
+import { buildChartLegendHtml } from "../../shared/render.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "..", "data");
@@ -1304,4 +1305,17 @@ test("First-party chunked cookie storage splits large saved lists without droppi
   persistSavedWines(new Map(), jar);
   assert.equal(jar.store.size, 0);
   assert.equal(loadPersistedSaved(jar).size, 0);
+});
+
+test("Chart legend labels saved cheaper count for next week during preview", () => {
+  const html = buildChartLegendHtml({
+    topCount: 12,
+    offerCount: 3,
+    notBestValueCount: 40,
+    savedCount: 2,
+    savedCheaperCount: 1,
+    savedCheaperLabel: "Cheaper next week",
+  });
+  assert.match(html, /Cheaper next week <strong class="lg-num">1<\/strong>/);
+  assert.doesNotMatch(html, /Cheaper now/);
 });
