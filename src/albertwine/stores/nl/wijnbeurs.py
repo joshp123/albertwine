@@ -18,6 +18,7 @@ Pricing notes:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import html as html_mod
 import json
 import os
@@ -149,32 +150,34 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
 
     all_views: dict[str, dict[str, Any]] = {}
     reported_total = 0
-    page = 1
-    page_size = 100
+    page_size = 50
 
-    while True:
+    def _fetch_page(pg: int) -> dict[str, Any]:
         raw = http_request(
             endpoint,
-            data=json.dumps({"query": SEARCH_QUERY, "variables": {"page": page, "pageSize": page_size}}).encode("utf-8"),
+            data=json.dumps({"query": SEARCH_QUERY, "variables": {"page": pg, "pageSize": page_size}}).encode("utf-8"),
             headers=headers,
         )
         payload = json.loads(raw.decode("utf-8"))
         if payload.get("errors"):
             raise RuntimeError(f"{store} GraphQL errors: {payload['errors'][:2]}")
-        ps = (payload.get("data") or {}).get("productSearch") or {}
-        if page == 1:
-            reported_total = int(ps.get("total_count") or 0)
-        items = ps.get("items") or []
-        for it in items:
+        return (payload.get("data") or {}).get("productSearch") or {}
+
+    ps1 = _fetch_page(1)
+    reported_total = int(ps1.get("total_count") or 0)
+    total_pages = int((ps1.get("page_info") or {}).get("total_pages") or 1)
+    all_pages = [ps1]
+    if total_pages > 1:
+        pages = list(range(2, total_pages + 1))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(pages))) as ex:
+            all_pages.extend(ex.map(_fetch_page, pages))
+
+    for ps in all_pages:
+        for it in ps.get("items") or []:
             pv = it.get("productView") or {}
             sku = str(pv.get("sku") or "").strip()
             if sku and sku not in all_views:
                 all_views[sku] = pv
-        page_info = ps.get("page_info") or {}
-        total_pages = int(page_info.get("total_pages") or 1)
-        if page >= total_pages or not items:
-            break
-        page += 1
 
     records: list[dict[str, Any]] = []
     skipped_non_wine = 0

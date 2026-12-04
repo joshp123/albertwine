@@ -167,13 +167,20 @@ def crawl_algolia_category(facet_value: str, partition_by_country: bool) -> tupl
         return fetch_algolia_filter([f"allCategoryNamesAndCodes:{facet_value}"])
 
     by_code: dict[str, dict[str, Any]] = {}
-    for country in sorted(countries):
-        _, c_hits = fetch_algolia_filter(
-            [
-                f"allCategoryNamesAndCodes:{facet_value}",
-                f"features.countryOfOrigin:{country}",
-            ]
+    sorted_countries = sorted(countries)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(sorted_countries))) as ex:
+        country_results = list(
+            ex.map(
+                lambda country: fetch_algolia_filter(
+                    [
+                        f"allCategoryNamesAndCodes:{facet_value}",
+                        f"features.countryOfOrigin:{country}",
+                    ]
+                )[1],
+                sorted_countries,
+            )
         )
+    for c_hits in country_results:
         for h in c_hits:
             code = str(h.get("code") or "").strip()
             if code:
@@ -534,8 +541,8 @@ def fetch_hanos_wines(
     *,
     include_fortified: bool = True,
     batch_size: int = 50,
-    workers: int = 4,
-    delay: float = 0.03,
+    workers: int = 10,
+    delay: float = 0.0,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     categories = list(WINE_CATEGORIES)
     if include_fortified:
@@ -545,8 +552,10 @@ def fetch_hanos_wines(
     hint_by_code: dict[str, tuple[str | None, str]] = {}
     reported_by_cat: dict[str, int] = {}
 
-    for wtype_hint, label, facet_val, part_country in categories:
-        rep_total, hits = crawl_algolia_category(facet_val, part_country)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(categories))) as ex:
+        cat_results = list(ex.map(lambda c: crawl_algolia_category(c[2], c[3]), categories))
+
+    for (wtype_hint, label, _facet_val, _part_country), (rep_total, hits) in zip(categories, cat_results):
         reported_by_cat[label] = rep_total
         for h in hits:
             code = str(h.get("code") or "").strip()

@@ -274,9 +274,65 @@ def parse_hamersma_text_score(text: str | None) -> tuple[float | None, str | Non
 # ---------------------------------------------------------------------------
 
 
-def discover_hamersma_urls(salespoint: str, include_alcohol_free: bool = True) -> list[tuple[str, bool]]:
-    """Return list of (detail_url, is_alcohol_free_section) for a Hamersma salespoint."""
-    found: dict[str, bool] = {}
+def _parse_hamersma_listing_cards(html: str, link_pat: str, is_af: bool) -> dict[str, dict[str, Any]]:
+    """Extract (title, regular_price_eur) stubs from De Grote Hamersma listing cards."""
+    stubs: dict[str, dict[str, Any]] = {}
+    chunks = html.split("wine__simple wine__card")
+    for ch in chunks[1:]:
+        m_link = re.search(link_pat, ch)
+        if not m_link:
+            continue
+        url = m_link.group(1)
+        norm = url if url.endswith("/") else url + "/"
+        m_name = re.search(r'<h6 class="wine__simple--name"[^>]*>(.*?)</h6>', ch, re.S)
+        m_prod = re.search(r'<div class="wine__simple--producer"[^>]*>(.*?)</div>', ch, re.S)
+        m_price = re.search(r'<h6 class="wine__simple--price"[^>]*>.*?€\s*([0-9]+(?:[.,][0-9]+)?)', ch, re.S)
+        name = re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", m_name.group(1)))).strip() if m_name else ""
+        prod = re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", m_prod.group(1)))).strip() if m_prod else ""
+        # Strip trailing vintage year from producer line to match parse_hamersma_detail title composition
+        prod_clean = re.sub(r"\s+(?:19|20)\d{2}\s*$", "", prod).strip()
+        title = name
+        if prod_clean and prod_clean.lower() not in name.lower():
+            title = f"{prod_clean} {name}".strip()
+        price_eur: float | None = None
+        if m_price:
+            try:
+                price_eur = round(float(m_price.group(1).replace(",", ".")), 2)
+            except ValueError:
+                price_eur = None
+        color_seg = ""
+        m_col = re.search(r"/(?:alcoholvrij/)?wijn/([a-z-]+)/\d+/", norm)
+        if m_col:
+            color_seg = m_col.group(1).lower()
+        if "mousserend" in color_seg:
+            wtype = "sparkling"
+        elif "rose" in color_seg:
+            wtype = "rose"
+        elif "wit" in color_seg:
+            wtype = "white"
+        elif "rood" in color_seg:
+            wtype = "red"
+        else:
+            wtype = "other"
+        stubs[norm] = {
+            "url": norm,
+            "is_af": is_af,
+            "is_alcohol_free": bool(is_af or detect_alcohol_free(title, [])),
+            "wine_type": wtype,
+            "title": title,
+            "regular_price_eur": price_eur,
+        }
+    return stubs
+
+
+def discover_hamersma_cards(
+    salespoint: str,
+    include_alcohol_free: bool = True,
+    *,
+    workers: int = 12,
+) -> list[dict[str, Any]]:
+    """Return listing-card stubs `{url, is_af, title, regular_price_eur}` for a salespoint."""
+    found: dict[str, dict[str, Any]] = {}
     sections: list[tuple[str, str, bool]] = [
         ("wijn", r'href="(https://www\.degrotehamersma\.nl/wijn/[a-z-]+/\d+/[^"?#/]+/?)"', False),
     ]
@@ -290,33 +346,70 @@ def discover_hamersma_urls(salespoint: str, include_alcohol_free: bool = True) -
         )
 
     sp_q = urllib.parse.quote(salespoint)
-    for section, link_pat, is_af in sections:
-        page = 1
-        while True:
-            url = (
-                f"{HAMERSMA_BASE}/{section}/"
-                f"?_sfm_search_salespoints={sp_q}&_sf_sort_order=date+desc&sf_paged={page}"
-            )
-            try:
-                body = http_request(url, timeout=25).decode("utf-8", errors="replace")
-            except Exception as exc:
-                if page == 1 and is_af:
-                    print(f"  [hamersma] /{section} unavailable for {salespoint}: {exc}", file=sys.stderr)
-                    break
-                raise
-            links = set(re.findall(link_pat, body))
-            if not links:
-                break
-            before = len(found)
-            for lk in sorted(links):
-                norm = lk if lk.endswith("/") else lk + "/"
-                found.setdefault(norm, is_af)
-            page_nums = [int(x) for x in re.findall(r"sf_paged=(\d+)", body)]
-            max_page = max(page_nums) if page_nums else 1
-            if page >= max_page or len(found) == before:
-                break
-            page += 1
-    return sorted(found.items(), key=lambda kv: kv[0])
+
+    def _fetch_sec_page(section: str, page: int, is_af: bool) -> str | None:
+        url = (
+            f"{HAMERSMA_BASE}/{section}/"
+            f"?_sfm_search_salespoints={sp_q}&_sf_sort_order=date+desc&sf_paged={page}"
+        )
+        try:
+            return http_request(url, timeout=25).decode("utf-8", errors="replace")
+        except Exception as exc:
+            if page == 1 and is_af:
+                print(f"  [hamersma] /{section} unavailable for {salespoint}: {exc}", file=sys.stderr)
+                return None
+            raise
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(sections)) as ex:
+        first_bodies = list(ex.map(lambda s: _fetch_sec_page(s[0], 1, s[2]), sections))
+
+    extra_tasks: list[tuple[str, str, bool, int]] = []
+    for (section, link_pat, is_af), body1 in zip(sections, first_bodies):
+        if not body1:
+            continue
+        card_stubs = _parse_hamersma_listing_cards(body1, link_pat, is_af)
+        for u, st in card_stubs.items():
+            found.setdefault(u, st)
+        links1 = set(re.findall(link_pat, body1))
+        for lk in sorted(links1):
+            norm = lk if lk.endswith("/") else lk + "/"
+            found.setdefault(norm, {"url": norm, "is_af": is_af, "title": "", "regular_price_eur": None})
+        if not links1:
+            continue
+        page_nums = [int(x) for x in re.findall(r"sf_paged=(\d+)", body1)]
+        max_page = max(page_nums) if page_nums else 1
+        for p in range(2, max_page + 1):
+            extra_tasks.append((section, link_pat, is_af, p))
+
+    if extra_tasks:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(extra_tasks)))) as ex:
+            futs = {
+                ex.submit(_fetch_sec_page, sec, p, is_af): (link_pat, is_af)
+                for sec, link_pat, is_af, p in extra_tasks
+            }
+            for fut in concurrent.futures.as_completed(futs):
+                link_pat, is_af = futs[fut]
+                body = fut.result()
+                if not body:
+                    continue
+                for u, st in _parse_hamersma_listing_cards(body, link_pat, is_af).items():
+                    found.setdefault(u, st)
+                for lk in sorted(set(re.findall(link_pat, body))):
+                    norm = lk if lk.endswith("/") else lk + "/"
+                    found.setdefault(norm, {"url": norm, "is_af": is_af, "title": "", "regular_price_eur": None})
+
+    return [found[u] for u in sorted(found)]
+
+
+def discover_hamersma_urls(
+    salespoint: str,
+    include_alcohol_free: bool = True,
+    *,
+    workers: int = 12,
+) -> list[tuple[str, bool]]:
+    """Return list of (detail_url, is_alcohol_free_section) for a Hamersma salespoint."""
+    cards = discover_hamersma_cards(salespoint, include_alcohol_free=include_alcohol_free, workers=workers)
+    return [(c["url"], bool(c["is_af"])) for c in cards]
 
 
 def parse_hamersma_detail(
@@ -589,15 +682,59 @@ def fetch_hamersma_catalogue(
     salespoint_name: str,
     *,
     store_key: str,
-    workers: int = 8,
-    delay: float = 0.05,
+    workers: int = 16,
+    delay: float = 0.0,
     include_alcohol_free: bool = True,
+    cached_records: dict[str, dict[str, Any]] | None = None,
+    url_pairs: list[tuple[str, bool]] | None = None,
+    skip_urls: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Fetch and parse all De Grote Hamersma wines for a Dutch retailer (e.g. 'Lidl', 'Aldi')."""
-    url_pairs = discover_hamersma_urls(salespoint_name, include_alcohol_free=include_alcohol_free)
+    """Fetch and parse all De Grote Hamersma wines for a Dutch retailer (e.g. 'Lidl', 'Aldi').
+
+    When `cached_records` is supplied, immutable historical Hamersma review pages
+    (`dgh-<post_id>`) that are already in the delta store without an active/upcoming
+    leaflet promo overlay are reused directly, fetching detail HTML only for new
+    reviews or previously promo-overlaid items.
+    """
+    if url_pairs is None:
+        url_pairs = discover_hamersma_urls(salespoint_name, include_alcohol_free=include_alcohol_free)
     records: list[dict[str, Any]] = []
     skipped_no_price = 0
     errors = 0
+    reused = 0
+    to_fetch: list[tuple[str, bool]] = []
+
+    for u, is_af in url_pairs:
+        if skip_urls and u in skip_urls:
+            reused += 1
+            continue
+        if cached_records:
+            m_id = re.search(r"/(\d+)/[^/]+/?$", u)
+            sku = f"dgh-{m_id.group(1)}" if m_id else None
+            prev = cached_records.get(sku) if sku else None
+            if (
+                prev is not None
+                and prev.get("price_eur") is not None
+                and prev.get("regular_price_eur") is not None
+                and not prev.get("is_offer")
+                and not prev.get("upcoming_bonus")
+                and not prev.get("discount_desc")
+            ):
+                rec = dict(prev)
+                rec.setdefault("store", store_key)
+                rec.setdefault("in_stock", True)
+                rec.setdefault("is_offer", False)
+                rec.setdefault("is_multibuy", False)
+                rec.setdefault("min_qualifying_qty", 1)
+                rec.setdefault("is_alcohol_free", False)
+                rec.setdefault("is_multipack", False)
+                rec.setdefault("source", "hamersma")
+                rec.setdefault("availability", "HAMERSMA_CATALOGUE")
+                rec.setdefault("subcategories", [])
+                records.append(rec)
+                reused += 1
+                continue
+        to_fetch.append((u, is_af))
 
     def _worker(pair: tuple[str, bool]) -> dict[str, Any] | None:
         u, is_af = pair
@@ -612,24 +749,27 @@ def fetch_hamersma_catalogue(
             is_af_section=is_af,
         )
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futs = {pool.submit(_worker, pair): pair for pair in url_pairs}
-        for fut in concurrent.futures.as_completed(futs):
-            pair = futs[fut]
-            try:
-                rec = fut.result()
-                if rec is None:
-                    skipped_no_price += 1
-                else:
-                    records.append(rec)
-            except Exception as exc:
-                errors += 1
-                print(f"  [hamersma-err] {pair[0]}: {exc}", file=sys.stderr)
+    if to_fetch:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(to_fetch)))) as pool:
+            futs = {pool.submit(_worker, pair): pair for pair in to_fetch}
+            for fut in concurrent.futures.as_completed(futs):
+                pair = futs[fut]
+                try:
+                    rec = fut.result()
+                    if rec is None:
+                        skipped_no_price += 1
+                    else:
+                        records.append(rec)
+                except Exception as exc:
+                    errors += 1
+                    print(f"  [hamersma-err] {pair[0]}: {exc}", file=sys.stderr)
 
     records.sort(key=lambda r: (r.get("tasted_date") or "", r["sku"]), reverse=True)
     meta = {
         "salespoint": salespoint_name,
         "discovered_urls": len(url_pairs),
+        "reused_cached": reused,
+        "fetched_detail_pages": len(to_fetch),
         "parsed_records": len(records),
         "skipped_no_price": skipped_no_price,
         "errors": errors,
@@ -1190,82 +1330,90 @@ def parse_lidl_leaflet_page(
     return items
 
 
+def _process_one_lidl_flyer(slug: str) -> tuple[dict[str, Any] | None, list[dict[str, Any]], str | None]:
+    api_url = f"{SCHWARZ_FLYER_API}?flyer_identifier={urllib.parse.quote(slug)}"
+    try:
+        payload = json.loads(http_request(api_url, timeout=25).decode("utf-8"))
+    except Exception as exc:
+        print(f"  [lidl-flyer-err] {slug}: {exc}", file=sys.stderr)
+        return None, [], None
+
+    fl = payload.get("flyer") or {}
+    pdf_url = fl.get("pdfUrl")
+    start_d = parse_iso_date(fl.get("startDate"))
+    end_d = parse_iso_date(fl.get("endDate"))
+    title = fl.get("title") or slug
+    pages = fl.get("pages") or []
+
+    cand_pages: list[int] = []
+    page_img_by_no: dict[int, str] = {}
+    for pg in pages:
+        pno = int(pg.get("number") or 0)
+        if pno <= 0:
+            continue
+        if pg.get("image"):
+            page_img_by_no[pno] = pg["image"]
+        elif pg.get("thumbnail"):
+            page_img_by_no[pno] = pg["thumbnail"]
+        kws = pg.get("keyWords")
+        kw_str = " ".join(kws) if isinstance(kws, list) else str(kws or "")
+        if WINE_KEYWORD_RE.search(kw_str):
+            cand_pages.append(pno)
+
+    flyer_info = {
+        "slug": slug,
+        "title": title,
+        "start_date": start_d,
+        "end_date": end_d,
+        "total_pages": len(pages),
+        "candidate_wine_pages": cand_pages,
+        "wines_extracted": 0,
+    }
+    if not pdf_url or not cand_pages:
+        return flyer_info, [], None
+
+    try:
+        pdf_bytes = http_request(pdf_url, timeout=60)
+        extracted, used = extract_pdf_spans(pdf_bytes, cand_pages)
+    except Exception as exc:
+        print(f"  [lidl-pdf-err] {slug}: {exc}", file=sys.stderr)
+        return flyer_info, [], None
+
+    items: list[dict[str, Any]] = []
+    for pno in cand_pages:
+        pg_data = extracted.get(pno)
+        if not pg_data:
+            continue
+        pg_wines = parse_lidl_leaflet_page(
+            pg_data["spans"],
+            flyer_slug=slug,
+            flyer_title=title,
+            flyer_start=start_d,
+            flyer_end=end_d,
+            page_num=pno,
+            pdf_url=pdf_url,
+            page_image_url=page_img_by_no.get(pno),
+        )
+        items.extend(pg_wines)
+        flyer_info["wines_extracted"] += len(pg_wines)
+    return flyer_info, items, used
+
+
 def fetch_lidl_leaflet_wines() -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Discover all active Lidl NL flyers and extract every live/upcoming wine SKU."""
+    """Discover all active Lidl NL flyers and extract every live/upcoming wine SKU concurrently."""
     slugs = discover_lidl_flyer_slugs()
     raw_items: list[dict[str, Any]] = []
     flyer_summaries: list[dict[str, Any]] = []
     extractor_used: str | None = None
 
-    for slug in slugs:
-        api_url = f"{SCHWARZ_FLYER_API}?flyer_identifier={urllib.parse.quote(slug)}"
-        try:
-            payload = json.loads(http_request(api_url, timeout=25).decode("utf-8"))
-        except Exception as exc:
-            print(f"  [lidl-flyer-err] {slug}: {exc}", file=sys.stderr)
-            continue
-
-        fl = payload.get("flyer") or {}
-        pdf_url = fl.get("pdfUrl")
-        start_d = parse_iso_date(fl.get("startDate"))
-        end_d = parse_iso_date(fl.get("endDate"))
-        title = fl.get("title") or slug
-        pages = fl.get("pages") or []
-
-        # Identify candidate wine pages from Schwarz page keywords
-        cand_pages: list[int] = []
-        page_img_by_no: dict[int, str] = {}
-        for pg in pages:
-            pno = int(pg.get("number") or 0)
-            if pno <= 0:
-                continue
-            if pg.get("image"):
-                page_img_by_no[pno] = pg["image"]
-            elif pg.get("thumbnail"):
-                page_img_by_no[pno] = pg["thumbnail"]
-            kws = pg.get("keyWords")
-            kw_str = " ".join(kws) if isinstance(kws, list) else str(kws or "")
-            if WINE_KEYWORD_RE.search(kw_str):
-                cand_pages.append(pno)
-
-        flyer_info = {
-            "slug": slug,
-            "title": title,
-            "start_date": start_d,
-            "end_date": end_d,
-            "total_pages": len(pages),
-            "candidate_wine_pages": cand_pages,
-            "wines_extracted": 0,
-        }
-        flyer_summaries.append(flyer_info)
-
-        if not pdf_url or not cand_pages:
-            continue
-
-        try:
-            pdf_bytes = http_request(pdf_url, timeout=60)
-            extracted, used = extract_pdf_spans(pdf_bytes, cand_pages)
-            extractor_used = used
-        except Exception as exc:
-            print(f"  [lidl-pdf-err] {slug}: {exc}", file=sys.stderr)
-            continue
-
-        for pno in cand_pages:
-            pg_data = extracted.get(pno)
-            if not pg_data:
-                continue
-            pg_wines = parse_lidl_leaflet_page(
-                pg_data["spans"],
-                flyer_slug=slug,
-                flyer_title=title,
-                flyer_start=start_d,
-                flyer_end=end_d,
-                page_num=pno,
-                pdf_url=pdf_url,
-                page_image_url=page_img_by_no.get(pno),
-            )
-            raw_items.extend(pg_wines)
-            flyer_info["wines_extracted"] += len(pg_wines)
+    if slugs:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(slugs))) as pool:
+            for flyer_info, items, used in pool.map(_process_one_lidl_flyer, slugs):
+                if flyer_info is not None:
+                    flyer_summaries.append(flyer_info)
+                raw_items.extend(items)
+                if used:
+                    extractor_used = used
 
     # Deduplicate identical wine entries appearing across main weekly flyer + weekenddeals flyer + Kerst guide
     deduped: list[dict[str, Any]] = []
@@ -1551,10 +1699,11 @@ def _build_leaflet_only_record(lf: dict[str, Any], today_nl: str) -> dict[str, A
 
 def fetch_lidl_wines(
     *,
-    workers: int = 8,
-    delay: float = 0.05,
+    workers: int = 16,
+    delay: float = 0.0,
     skip_leaflets: bool = False,
     skip_hamersma: bool = False,
+    cached_records: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Fetch complete Lidl NL wine catalogue (De Grote Hamersma + Schwarz Digital Leaflets)."""
     today_nl = amsterdam_today()
@@ -1563,16 +1712,36 @@ def fetch_lidl_wines(
     leaflet_items: list[dict[str, Any]] = []
     leaflet_meta: dict[str, Any] = {"skipped": skip_leaflets}
 
-    if not skip_hamersma:
-        hamersma_records, hamersma_meta = fetch_hamersma_catalogue(
-            "Lidl", store_key="lidl", workers=workers, delay=delay, include_alcohol_free=True
-        )
-        for rec in hamersma_records:
-            rec["in_current_leaflet"] = False
-            rec["leaflet"] = None
+    if not skip_hamersma and not skip_leaflets:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            f_ham = pool.submit(
+                fetch_hamersma_catalogue,
+                "Lidl",
+                store_key="lidl",
+                workers=workers,
+                delay=delay,
+                include_alcohol_free=True,
+                cached_records=cached_records,
+            )
+            f_lf = pool.submit(fetch_lidl_leaflet_wines)
+            hamersma_records, hamersma_meta = f_ham.result()
+            leaflet_items, leaflet_meta = f_lf.result()
+    else:
+        if not skip_hamersma:
+            hamersma_records, hamersma_meta = fetch_hamersma_catalogue(
+                "Lidl",
+                store_key="lidl",
+                workers=workers,
+                delay=delay,
+                include_alcohol_free=True,
+                cached_records=cached_records,
+            )
+        if not skip_leaflets:
+            leaflet_items, leaflet_meta = fetch_lidl_leaflet_wines()
 
-    if not skip_leaflets:
-        leaflet_items, leaflet_meta = fetch_lidl_leaflet_wines()
+    for rec in hamersma_records:
+        rec["in_current_leaflet"] = False
+        rec["leaflet"] = None
 
     # Merge leaflet wines into Hamersma records (one-to-one greedy by best match score)
     matched_hamersma_skus: set[str] = set()

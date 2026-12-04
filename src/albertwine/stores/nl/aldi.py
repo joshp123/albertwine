@@ -17,6 +17,7 @@ Pulls two public, no-login data sources for Aldi NL:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import os
 import re
@@ -42,6 +43,7 @@ from albertwine.stores.common import (  # noqa: E402
     summarize_records,
 )
 from albertwine.stores.nl.lidl import (  # noqa: E402
+    discover_hamersma_cards,
     fetch_hamersma_catalogue,
     match_tokens,
     normalize_match_text,
@@ -562,61 +564,98 @@ def _score_aldi_hamersma_match(aldi_rec: dict[str, Any], h_rec: dict[str, Any]) 
 
 def fetch_aldi_wines(
     *,
-    workers: int = 8,
-    delay: float = 0.05,
+    workers: int = 12,
+    delay: float = 0.0,
     include_fortified: bool = True,
     skip_hamersma: bool = False,
     include_hamersma_only: bool = False,
+    cached_records: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Pull complete Aldi NL wine catalogue from aldi.nl + De Grote Hamersma."""
+    """Pull complete Aldi NL wine catalogue from aldi.nl + De Grote Hamersma concurrently."""
     today_nl = amsterdam_today()
 
-    # 1. Fetch all aldi.nl wine categories
-    hits_by_oid: dict[str, dict[str, Any]] = {}
-    subs_by_oid: dict[str, list[str]] = {}
-    hint_by_oid: dict[str, str | None] = {}
-    reported_by_page: dict[str, dict[str, int]] = {}
-
-    for path, label, wtype_hint in ALDI_WINE_PAGES:
-        hits, nb_hits = _fetch_aldi_category_hits(path)
-        reported_by_page[label] = {"nbHits": nb_hits, "fetched": len(hits)}
-        for h in hits:
-            oid = str(h.get("objectID") or "").strip()
-            if not oid:
-                continue
-            hits_by_oid.setdefault(oid, h)
-            lst = subs_by_oid.setdefault(oid, [])
-            if label not in lst:
-                lst.append(label)
-            if wtype_hint and not hint_by_oid.get(oid):
-                hint_by_oid[oid] = wtype_hint
-
+    # Fetch all aldi.nl pages (categories, fortified, current/next offers) and Hamersma in parallel
+    cat_paths = [p for p, _lbl, _hint in ALDI_WINE_PAGES]
     if include_fortified:
-        f_hits, f_nb = _fetch_aldi_category_hits(ALDI_FORTIFIED_PAGE)
-        kept_f = 0
-        for h in f_hits:
-            nm = str(h.get("name") or "")
-            if not FORTIFIED_INCLUDE_RE.search(nm):
-                continue
-            oid = str(h.get("objectID") or "").strip()
-            if not oid:
-                continue
-            kept_f += 1
-            hits_by_oid.setdefault(oid, h)
-            lst = subs_by_oid.setdefault(oid, [])
-            if "Port, Sherry & Vermouth" not in lst:
-                lst.append("Port, Sherry & Vermouth")
-            if not hint_by_oid.get(oid):
-                hint_by_oid[oid] = "fortified" if not re.search(r"vruchtenwijn|gl[uü]hwein", nm, re.I) else "other"
-        reported_by_page["Fortified (filtered)"] = {"nbHits": f_nb, "kept": kept_f}
+        cat_paths.append(ALDI_FORTIFIED_PAGE)
 
-    # 2. Fetch current & next-week Aldi offers
-    cur_offers, cur_offer_meta = _fetch_aldi_offer_wines(ALDI_OFFERS_CURRENT_PAGE)
-    try:
-        next_offers, next_offer_meta = _fetch_aldi_offer_wines(ALDI_OFFERS_NEXT_PAGE)
-    except Exception as exc:
-        next_offers = {}
-        next_offer_meta = {"path": ALDI_OFFERS_NEXT_PAGE, "error": str(exc)}
+    def _safe_next_offers() -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+        try:
+            return _fetch_aldi_offer_wines(ALDI_OFFERS_NEXT_PAGE)
+        except Exception as exc:
+            return {}, {"path": ALDI_OFFERS_NEXT_PAGE, "error": str(exc)}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(cat_paths) + 3))) as pool:
+        cat_futs = {path: pool.submit(_fetch_aldi_category_hits, path) for path in cat_paths}
+        cur_off_fut = pool.submit(_fetch_aldi_offer_wines, ALDI_OFFERS_CURRENT_PAGE)
+        next_off_fut = pool.submit(_safe_next_offers)
+        ham_cards_fut = (
+            pool.submit(discover_hamersma_cards, "Aldi", True)
+            if (not skip_hamersma and cached_records)
+            else None
+        )
+        ham_fut = (
+            pool.submit(
+                fetch_hamersma_catalogue,
+                "Aldi",
+                store_key="aldi",
+                workers=workers,
+                delay=delay,
+                include_alcohol_free=True,
+                cached_records=cached_records,
+            )
+            if (not skip_hamersma and not cached_records)
+            else None
+        )
+
+        # 1. Merge aldi.nl wine categories in deterministic order
+        hits_by_oid: dict[str, dict[str, Any]] = {}
+        subs_by_oid: dict[str, list[str]] = {}
+        hint_by_oid: dict[str, str | None] = {}
+        reported_by_page: dict[str, dict[str, int]] = {}
+
+        for path, label, wtype_hint in ALDI_WINE_PAGES:
+            hits, nb_hits = cat_futs[path].result()
+            reported_by_page[label] = {"nbHits": nb_hits, "fetched": len(hits)}
+            for h in hits:
+                oid = str(h.get("objectID") or "").strip()
+                if not oid:
+                    continue
+                hits_by_oid.setdefault(oid, h)
+                lst = subs_by_oid.setdefault(oid, [])
+                if label not in lst:
+                    lst.append(label)
+                if wtype_hint and not hint_by_oid.get(oid):
+                    hint_by_oid[oid] = wtype_hint
+
+        if include_fortified:
+            f_hits, f_nb = cat_futs[ALDI_FORTIFIED_PAGE].result()
+            kept_f = 0
+            for h in f_hits:
+                nm = str(h.get("name") or "")
+                if not FORTIFIED_INCLUDE_RE.search(nm):
+                    continue
+                oid = str(h.get("objectID") or "").strip()
+                if not oid:
+                    continue
+                kept_f += 1
+                hits_by_oid.setdefault(oid, h)
+                lst = subs_by_oid.setdefault(oid, [])
+                if "Port, Sherry & Vermouth" not in lst:
+                    lst.append("Port, Sherry & Vermouth")
+                if not hint_by_oid.get(oid):
+                    hint_by_oid[oid] = "fortified" if not re.search(r"vruchtenwijn|gl[uü]hwein", nm, re.I) else "other"
+            reported_by_page["Fortified (filtered)"] = {"nbHits": f_nb, "kept": kept_f}
+
+        # 2. Current & next-week offers
+        cur_offers, cur_offer_meta = cur_off_fut.result()
+        next_offers, next_offer_meta = next_off_fut.result()
+
+        ham_cards = ham_cards_fut.result() if ham_cards_fut is not None else None
+        hamersma_records: list[dict[str, Any]] = []
+        hamersma_meta: dict[str, Any] = {"skipped": skip_hamersma}
+        if ham_fut is not None:
+            hamersma_records, hamersma_meta = ham_fut.result()
 
     # Add offer-only wines (e.g. promotional/seasonal wines not in permanent /producten/wijn/).
     # For Aldi multi-variant promo cards whose objectID is '9' + an existing regular SKU,
@@ -650,17 +689,69 @@ def fetch_aldi_wines(
         if rec is not None:
             aldi_records.append(rec)
 
-    # 3. Fetch & merge De Grote Hamersma Aldi NL wines
-    hamersma_records: list[dict[str, Any]] = []
-    hamersma_meta: dict[str, Any] = {"skipped": skip_hamersma}
+    # When cached_records exist, reuse static Hamersma enrichment for unchanged aldi.nl wines
+    # and skip re-fetching Hamersma detail pages whose listing card already matches a cached aldi.nl wine.
+    used_aldi_skus: set[str] = set()
+    if ham_cards is not None and cached_records:
+        cached_aldi_recs: list[dict[str, Any]] = []
+        for a_rec in aldi_records:
+            prev = cached_records.get(a_rec["sku"])
+            if prev is not None and prev.get("title") == a_rec.get("title"):
+                if a_rec.get("abv") is None and prev.get("abv") is not None:
+                    a_rec["abv"] = prev["abv"]
+                if not a_rec.get("country") and prev.get("country"):
+                    a_rec["country"] = prev["country"]
+                if not a_rec.get("region") and prev.get("region"):
+                    a_rec["region"] = prev["region"]
+                if not a_rec.get("grapes") and prev.get("grape"):
+                    a_rec["grapes"] = [g.strip() for g in str(prev["grape"]).split(",") if g.strip()]
+                if not a_rec.get("brand") and prev.get("brand"):
+                    a_rec["brand"] = prev["brand"]
+                if a_rec.get("wine_type") == "other" and prev.get("wine_type") not in (None, "other"):
+                    a_rec["wine_type"] = prev["wine_type"]
+                cached_aldi_recs.append(a_rec)
+
+        skip_urls: set[str] = set()
+        def _card_post_id(c: dict[str, Any]) -> int:
+            m = re.search(r"/(\d+)/[^/]+/?$", c["url"])
+            return int(m.group(1)) if m else 0
+
+        for card in sorted(ham_cards, key=_card_post_id, reverse=True):
+            if not card.get("title") or card.get("regular_price_eur") is None:
+                continue
+            m_id = re.search(r"/(\d+)/[^/]+/?$", card["url"])
+            if m_id and f"dgh-{m_id.group(1)}" in cached_records:
+                continue
+            best_sku: str | None = None
+            best_sc = 0.0
+            for a_rec in cached_aldi_recs:
+                if a_rec["sku"] in used_aldi_skus:
+                    continue
+                sc = _score_aldi_hamersma_match(a_rec, card)
+                if sc > best_sc:
+                    best_sc = sc
+                    best_sku = a_rec["sku"]
+            if best_sku is not None and best_sc >= 0.72:
+                used_aldi_skus.add(best_sku)
+                skip_urls.add(card["url"])
+
+        hamersma_records, hamersma_meta = fetch_hamersma_catalogue(
+            "Aldi",
+            store_key="aldi",
+            workers=workers,
+            delay=delay,
+            include_alcohol_free=True,
+            cached_records=cached_records,
+            url_pairs=[(c["url"], bool(c["is_af"])) for c in ham_cards],
+            skip_urls=skip_urls,
+        )
+
+    # Merge De Grote Hamersma Aldi NL wines
     hamersma_matched = 0
     hamersma_only_records: list[dict[str, Any]] = []
 
     if not skip_hamersma:
-        hamersma_records, hamersma_meta = fetch_hamersma_catalogue(
-            "Aldi", store_key="aldi", workers=workers, delay=delay, include_alcohol_free=True
-        )
-        matched_aldi_skus: set[str] = set()
+        matched_aldi_skus: set[str] = set(used_aldi_skus)
         for h_rec in hamersma_records:
             best_aldi = None
             best_sc = 0.0

@@ -1,93 +1,148 @@
 #!/usr/bin/env python3
-"""Collect PLUS's public wine aisle with a normal Playwright browser.
+"""Collect PLUS's public wine aisle via its OutSystems product-list JSON API.
 
-Requires Python Playwright and Chromium. A browser challenge or incomplete load
-stops the run. --cards accepts previously captured JSONL product arrays.
+Auto-discovers the active OutSystems `moduleVersion`, `PLP_Content*` endpoint path,
+and `apiVersion` from `plus.nl/moduleservices/moduleversioninfo` and `moduleinfo`,
+then fetches all pages of `/producten/wijn-aperitieven` concurrently over HTTP
+(no browser required). --cards accepts previously captured JSONL product arrays.
 """
+from __future__ import annotations
+
 import argparse
+import concurrent.futures
 import json
-import os
 import re
 from pathlib import Path
+from typing import Any
 
-from albertwine.stores.common import (atomic_write_json, detect_alcohol_free, infer_wine_type,
-                    parse_multibuy_mechanic, parse_volume_ml, summarize_records)
+from albertwine.stores.common import (
+    atomic_write_json,
+    detect_alcohol_free,
+    http_request,
+    infer_wine_type,
+    parse_multibuy_mechanic,
+    parse_volume_ml,
+    summarize_records,
+)
 
 BASE = "https://www.plus.nl"
 URL = BASE + "/producten/wijn-aperitieven"
-DATA_ACTION = "/ProductLists/PLP_Content/DataActionGetProductListAndCategoryInfo"
+CATEGORY_SLUG = "wijn-aperitieven"
+ANON_CSRF_TOKEN = "T6C+9iB49TLra4jEsMeSckDMNhQ="
+DATA_ACTION_NAME = "DataActionGetProductListAndCategoryInfo"
 
 
-def collect():
-    from playwright.sync_api import sync_playwright
-    captured = []
-    launch_kwargs = {"headless": True}
-    chromium_bin = os.environ.get("CHROMIUM_BIN", "").strip()
-    if chromium_bin:
-        launch_kwargs["executable_path"] = chromium_bin
-    with sync_playwright() as p:
-        browser = p.chromium.launch(**launch_kwargs)
-        page = browser.new_page()
-        def capture(request):
-            if DATA_ACTION in request.url and request.post_data:
-                body = json.loads(request.post_data)
-                items = body["screenData"]["variables"]["ProductList_All"]["List"]
-                if len(items) > len(captured):
-                    captured[:] = items
-        page.on("request", capture)
-        try:
-            response = page.goto(URL, wait_until="domcontentloaded", timeout=30000)
-            if not response or response.status != 200:
-                raise RuntimeError("PLUS did not load; possible challenge")
-            page.locator('[data-block="ProductList.ProductItem"]').first.wait_for(timeout=30000)
-            reject = page.get_by_role("button", name="Weigeren", exact=True)
-            if reject.count() and reject.first.is_visible():
-                reject.first.click()
-            text = page.locator("body").inner_text()
-            match = re.search(r'(\d+)\s+producten', text)
-            if not match:
-                raise ValueError("Could not find the category count")
-            total = int(match.group(1))
-            previous, stalled = -1, 0
-            for _ in range(200):
-                page.evaluate("window.scrollTo(0, 300)")
-                page.wait_for_timeout(250)
-                page.locator('[id$="ObservedContainer_EndOfProductsList"]').scroll_into_view_if_needed()
-                page.wait_for_timeout(2500)
-                count = page.locator('[product-index]').count()
-                if count >= total:
-                    break
-                stalled = stalled + 1 if count == previous else 0
-                if stalled >= 8:
-                    raise RuntimeError(f"PLUS loading stalled at {count} of {total}")
-                previous = count
-            else:
-                raise RuntimeError("PLUS loading did not finish")
-            # The last request contains all earlier results; the last page itself
-            # is read from visible product cards if no later request was sent.
-            extras = page.evaluate("""(known) => {
-              const ids = new Set(known);
-              return [...document.querySelectorAll('[product-index] [data-block="ProductList.ProductItem"]')].map(c => {
-                const sku = c.querySelector('[class*=item__]')?.className.match(/item__(\\d+)/)?.[1];
-                return {SKU: sku, Name: c.querySelector('h3')?.innerText,
-                  Product_Subtitle: c.querySelector('.plp-item-complementary .OSFillParent')?.innerText,
-                  Slug: c.closest('a')?.getAttribute('href')?.replace('/product/',''),
-                  ImageURL: c.querySelector('img[data-image]')?.src,
-                  OriginalPrice: (c.querySelector('.product-header-price-integer')?.innerText||'')+
-                    (c.querySelector('.product-header-price-decimals')?.innerText||''),
-                  NewPrice: '0', IsAvailable: !!c.querySelector('button[aria-label^="Voeg toe"]'),
-                  Categories: {List: []}, _dom_only: true};
-              }).filter(x => x.SKU && !ids.has(x.SKU));
-            }""", [x["SKU"] for x in captured])
-            items = captured + extras
-            if len({x["SKU"] for x in items}) != total:
-                raise ValueError(f"Expected {total} unique aisle products, received {len(items)}")
-            return items
-        finally:
-            browser.close()
+def _discover_outsystems_api() -> tuple[str, str, str]:
+    """Return `(module_version, endpoint_path, api_version)` from PLUS's live bundle."""
+    mv_raw = http_request(f"{BASE}/moduleservices/moduleversioninfo", timeout=15)
+    mv = str(json.loads(mv_raw.decode("utf-8"))["versionToken"])
+
+    man_raw = http_request(f"{BASE}/moduleservices/moduleinfo?{mv}", timeout=15)
+    url_versions: dict[str, str] = (json.loads(man_raw.decode("utf-8")).get("manifest") or {}).get("urlVersions") or {}
+
+    # Prefer PLP_Content_Accessibility (current) or PLP_Content (legacy)
+    candidates = sorted(
+        (u for u in url_versions if "PLP_Content" in u and u.endswith(".mvc.js")),
+        key=lambda u: (0 if "Accessibility" in u else 1, u),
+    )
+    pattern = re.compile(
+        rf'callDataAction\(\s*"{DATA_ACTION_NAME}"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"'
+    )
+    for js_path in candidates:
+        ver_q = url_versions.get(js_path, "")
+        js_txt = http_request(f"{BASE}{js_path}{ver_q}", timeout=20).decode("utf-8", errors="replace")
+        m = pattern.search(js_txt)
+        if m:
+            return mv, m.group(1).lstrip("/"), m.group(2)
+
+    raise RuntimeError(f"Could not discover PLUS {DATA_ACTION_NAME} endpoint/apiVersion from moduleinfo")
 
 
-def is_wine(item):
+def _fetch_page(
+    mv: str,
+    endpoint: str,
+    av: str,
+    page_num: int,
+) -> dict[str, Any]:
+    payload = {
+        "versionInfo": {"moduleVersion": mv, "apiVersion": av},
+        "viewName": "MainFlow.ProductListPage",
+        "screenData": {
+            "variables": {
+                "LocalCategoryID": 0,
+                "LocalCategoryName": "",
+                "LocalCategoryParentId": 0,
+                "LocalCategoryTitle": "",
+                "ProductList_All": {"List": []},
+                "PageNumber": page_num,
+                "CategorySlug": CATEGORY_SLUG,
+                "_categorySlugInDataFetchStatus": 1,
+                "URLPageNumber": page_num,
+                "_uRLPageNumberInDataFetchStatus": 1,
+            }
+        },
+    }
+    raw = http_request(
+        f"{BASE}/{endpoint}",
+        data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json; charset=UTF-8",
+            "Accept": "application/json",
+            "X-CSRFToken": ANON_CSRF_TOKEN,
+            "Referer": URL,
+            "Origin": BASE,
+        },
+        timeout=25,
+    )
+    body = json.loads(raw.decode("utf-8"))
+    data = body.get("data")
+    if not isinstance(data, dict) or not data:
+        raise RuntimeError(f"PLUS OutSystems API returned empty data on page {page_num}")
+    return data
+
+
+def _unwrap_item(raw: dict[str, Any]) -> dict[str, Any]:
+    inner = raw.get("PLP_Str")
+    return inner if isinstance(inner, dict) else raw
+
+
+def collect(*, workers: int = 12) -> list[dict[str, Any]]:
+    mv, endpoint, av = _discover_outsystems_api()
+    first = _fetch_page(mv, endpoint, av, 1)
+    total_pages = int(first.get("TotalPages") or 1)
+    total_items = int(first.get("TotalNumberItems") or 0)
+    if total_items <= 0:
+        raise RuntimeError("PLUS returned zero items on page 1")
+
+    by_sku: dict[str, dict[str, Any]] = {}
+
+    def _ingest(page_data: dict[str, Any]) -> None:
+        pl = page_data.get("ProductList") or {}
+        for entry in pl.get("List") or []:
+            item = _unwrap_item(entry)
+            sku = str(item.get("SKU") or "").strip()
+            if sku and sku not in by_sku:
+                by_sku[sku] = item
+
+    _ingest(first)
+
+    if total_pages > 1:
+        pages = list(range(2, total_pages + 1))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(pages)))) as pool:
+            futs = {pool.submit(_fetch_page, mv, endpoint, av, p): p for p in pages}
+            page_results: dict[int, dict[str, Any]] = {}
+            for fut in concurrent.futures.as_completed(futs):
+                page_results[futs[fut]] = fut.result()
+        for p in sorted(page_results):
+            _ingest(page_results[p])
+
+    items = list(by_sku.values())
+    if len(items) < max(1, int(total_items * 0.95)):
+        raise ValueError(f"Expected ~{total_items} unique aisle products, received {len(items)}")
+    return items
+
+
+def is_wine(item: dict[str, Any]) -> bool:
     if re.search(r'\bcrodino\b', item["Name"], re.I):
         return False
     cats = [x["Name"].lower() for x in (item.get("Categories") or {}).get("List", [])]
@@ -100,7 +155,7 @@ def is_wine(item):
     return bool(re.search(r'\b(port|sherry|vermouth|amarone|garnacha|spumante|cava|offley|lillet)\b', item["Name"], re.I))
 
 
-def normalize(p):
+def normalize(p: dict[str, Any]) -> dict[str, Any]:
     title = p["Name"].strip()
     cats = [c["Name"] for c in (p.get("Categories") or {}).get("List", [])]
     size = (p.get("Product_Subtitle") or "").removeprefix("Per ")
@@ -134,7 +189,7 @@ def normalize(p):
             "data_source": "product_card" if p.get("_dom_only") else "product_list"}
 
 
-def collect_normalized():
+def collect_normalized() -> list[dict[str, Any]]:
     items = collect()
     wines = [normalize(item) for item in items if is_wine(item) and not item.get("CitrusAdId")]
     if not wines:
@@ -142,14 +197,14 @@ def collect_normalized():
     return wines
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json-out", required=True)
     parser.add_argument("--cards", help="JSONL arrays captured from the public aisle")
     args = parser.parse_args()
     if args.cards:
         with open(args.cards, encoding="utf-8") as f:
-            items = [item for line in f for item in json.loads(line)]
+            items = [_unwrap_item(item) for line in f for item in json.loads(line)]
     else:
         items = collect()
     wines = [normalize(item) for item in items if is_wine(item) and not item.get("CitrusAdId")]

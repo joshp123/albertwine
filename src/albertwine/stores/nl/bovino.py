@@ -261,55 +261,94 @@ def fetch_bovino_wines(
     *,
     include_fortified: bool = True,
     page_size: int = 1000,
-    workers: int = 4,
-    delay: float = 0.03,
+    workers: int = 12,
+    delay: float = 0.0,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    instance_key = discover_instance_key()
+    # Try the known Tweakwise instance key directly first; only scrape bovino.nl/wijn
+    # HTML (which can stall on IPv6-only routes) if the gateway rejects the cached key.
+    instance_key = FALLBACK_INSTANCE_KEY
+    queries: list[tuple[str, str, dict[str, Any]]] = [
+        ("wijntype", wt, {"tn_cid": CID_ROOT, "tn_fk_kenmerken_wijntype_value": wt})
+        for wt in WIJNTYPE_VALUES
+    ] + [
+        ("color", lbl, {"tn_cid": cid})
+        for cid, lbl in ((CID_RED, "red"), (CID_WHITE, "white"), (CID_ROSE, "rose"))
+    ]
 
-    # 1. Fetch all wine-type facets to build the exact wine item catalog + wijntype tags
+    def _run_first_pages(key: str) -> list[dict[str, Any]]:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(queries))) as ex:
+            return list(
+                ex.map(
+                    lambda q: tw_fetch_page(
+                        key,
+                        {**q[2], "tn_ps": page_size, "tn_p": 1, "format": "json"},
+                        delay=delay,
+                    ),
+                    queries,
+                )
+            )
+
+    try:
+        first_pages = _run_first_pages(instance_key)
+    except Exception:
+        discovered = discover_instance_key()
+        if discovered == instance_key:
+            raise
+        instance_key = discovered
+        first_pages = _run_first_pages(instance_key)
+
+    # Fetch all remaining pages (2..nrofpages) across all 9 queries concurrently
+    extra_tasks: list[tuple[int, int, dict[str, Any]]] = []
+    pages_by_query: dict[int, dict[int, list[dict[str, Any]]]] = {}
+    totals_by_query: dict[int, int] = {}
+
+    for idx, ((_kind, _label, base_params), first) in enumerate(zip(queries, first_pages)):
+        props = first.get("properties") or {}
+        totals_by_query[idx] = int(props.get("nrofitems") or 0)
+        nrofpages = int(props.get("nrofpages") or 1)
+        pages_by_query[idx] = {1: list(first.get("items") or [])}
+        for p in range(2, nrofpages + 1):
+            extra_tasks.append((idx, p, {**base_params, "tn_ps": page_size, "tn_p": p, "format": "json"}))
+
+    if extra_tasks:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(extra_tasks))) as ex:
+            futs = {
+                ex.submit(tw_fetch_page, instance_key, params, delay=delay): (idx, p)
+                for idx, p, params in extra_tasks
+            }
+            for fut in concurrent.futures.as_completed(futs):
+                idx, p = futs[fut]
+                pages_by_query[idx][p] = list((fut.result() or {}).get("items") or [])
+
     items_by_id: dict[str, dict[str, Any]] = {}
     wijntypes_by_id: dict[str, list[str]] = {}
     reported_by_wijntype: dict[str, int] = {}
-
-    for wt in WIJNTYPE_VALUES:
-        tot, batch = tw_fetch_all(
-            instance_key,
-            {"tn_cid": CID_ROOT, "tn_fk_kenmerken_wijntype_value": wt},
-            page_size=page_size,
-            workers=workers,
-            delay=delay,
-        )
-        reported_by_wijntype[wt] = tot
-        for it in batch:
-            itemno = str(it.get("itemno") or "").strip()
-            if not itemno:
-                continue
-            if itemno not in items_by_id:
-                items_by_id[itemno] = it
-            lst = wijntypes_by_id.setdefault(itemno, [])
-            if wt not in lst:
-                lst.append(wt)
-
-    # 2. Fetch exact color category membership (Rood=4, Wit=5, Rosé=6)
     color_by_id: dict[str, str] = {}
     reported_by_color: dict[str, int] = {}
-    for cid, color_label in ((CID_RED, "red"), (CID_WHITE, "white"), (CID_ROSE, "rose")):
-        tot, batch = tw_fetch_all(
-            instance_key,
-            {"tn_cid": cid},
-            page_size=page_size,
-            workers=workers,
-            delay=delay,
-        )
-        reported_by_color[color_label] = tot
-        for it in batch:
-            itemno = str(it.get("itemno") or "").strip()
-            if not itemno:
-                continue
-            if itemno not in items_by_id:
-                items_by_id[itemno] = it
-            if itemno not in color_by_id:
-                color_by_id[itemno] = color_label
+
+    for idx, (kind, label, _base_params) in enumerate(queries):
+        batch = [it for p in sorted(pages_by_query[idx]) for it in pages_by_query[idx][p]]
+        if kind == "wijntype":
+            reported_by_wijntype[label] = totals_by_query[idx]
+            for it in batch:
+                itemno = str(it.get("itemno") or "").strip()
+                if not itemno:
+                    continue
+                if itemno not in items_by_id:
+                    items_by_id[itemno] = it
+                lst = wijntypes_by_id.setdefault(itemno, [])
+                if label not in lst:
+                    lst.append(label)
+        else:
+            reported_by_color[label] = totals_by_query[idx]
+            for it in batch:
+                itemno = str(it.get("itemno") or "").strip()
+                if not itemno:
+                    continue
+                if itemno not in items_by_id:
+                    items_by_id[itemno] = it
+                if itemno not in color_by_id:
+                    color_by_id[itemno] = label
 
     records: list[dict[str, Any]] = []
     skipped_non_wine = 0

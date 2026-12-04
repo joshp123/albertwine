@@ -28,6 +28,7 @@ from albertwine.stores.common import (
     connect_store_db,
     detect_alcohol_free,
     finish_sync_run,
+    http_request,
     infer_wine_type,
     parse_volume_ml,
     save_store_snapshot,
@@ -56,19 +57,17 @@ TYPE_CLASS_MAP = {
 
 
 def _fetch_html(url: str, timeout: int = 25) -> str:
-    req = urllib.request.Request(
+    raw = http_request(
         url,
         headers={
             "User-Agent": USER_AGENT,
             "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
-            "Accept-Encoding": "gzip",
         },
+        timeout=timeout,
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = resp.read()
-        if resp.headers.get("Content-Encoding") == "gzip" or raw[:2] == b"\x1f\x8b":
-            raw = gzip.decompress(raw)
-        return raw.decode("utf-8", errors="replace")
+    if raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+    return raw.decode("utf-8", errors="replace")
 
 
 def parse_ga4_items(page_html: str) -> dict[str, dict[str, Any]]:

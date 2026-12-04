@@ -1,72 +1,175 @@
 #!/usr/bin/env python3
-"""Collect Gall & Gall's public wine pages in a normal Playwright browser.
+"""Collect Gall & Gall's public wine pages directly over HTTP with pooled concurrency.
 
-Requires the Python Playwright package and an installed Chromium browser. Stop if
-the site presents a challenge. The optional --cards input is useful for parsing
-cards captured from an existing browser session.
+Fetches `/wijn/`, `/mousserende-wijn/`, and `/port-sherry/` with larger SFCC page
+sizes (`sz=48`) in parallel (no browser required) and extracts the exact `.ptile`
+product card payloads. The optional --cards input parses previously captured JSONL.
 """
-import argparse
-import json
-import os
-import re
-from pathlib import Path
+from __future__ import annotations
 
-from albertwine.stores.common import (atomic_write_json, detect_alcohol_free, infer_wine_type,
-                    parse_multibuy_mechanic, parse_volume_ml, summarize_records)
+import argparse
+import concurrent.futures
+import json
+import re
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+
+from albertwine.stores.common import (
+    atomic_write_json,
+    detect_alcohol_free,
+    http_request,
+    infer_wine_type,
+    parse_multibuy_mechanic,
+    parse_volume_ml,
+    summarize_records,
+)
 
 BASE = "https://www.gall.nl"
 PATHS = ("/wijn/", "/mousserende-wijn/", "/port-sherry/")
-EXTRACT = """async (path) => {
-  const r = await fetch(path);
-  if (!r.ok) throw new Error(`HTTP ${r.status} for ${path}`);
-  const d = new DOMParser().parseFromString(await r.text(), 'text/html');
-  const cards = [...d.querySelectorAll('.ptile[data-product]')].map(p => ({
-    product: JSON.parse(p.dataset.product),
-    href: p.querySelector('a.ptile_link')?.getAttribute('href'),
-    image: p.querySelector('img[itemprop=image]')?.getAttribute('src'),
-    aria: p.querySelector('.ptile_price')?.getAttribute('aria-label'),
-    premium: p.querySelector('.ptile_loyalty-card')?.getAttribute('aria-label'),
-    country: p.querySelector('.ptile_country')?.textContent,
-    availability: p.querySelector('.ptile-availability')?.textContent?.trim(),
-    labels: [...p.querySelectorAll('[class*=promo], [class*=sticker]')]
-      .map(x => x.textContent.trim()).filter(Boolean)
-  }));
-  const pages = [...d.querySelectorAll('.pagination_item')]
-    .map(e => parseInt(e.textContent.trim(), 10)).filter(Number.isFinite);
-  const total = d.body.textContent.match(/([\\d.]+)\\s+producten/i);
-  if (!cards.length || !total) throw new Error(`No catalogue on ${path}; possible challenge`);
-  return {cards, pages: Math.max(1, ...pages), total: Number(total[1].replaceAll('.', ''))};
-}"""
+VOID_TAGS = frozenset(
+    {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+)
 
 
-def collect():
-    from playwright.sync_api import sync_playwright
-    result = []
-    launch_kwargs = {"headless": True}
-    chromium_bin = os.environ.get("CHROMIUM_BIN", "").strip()
-    if chromium_bin:
-        launch_kwargs["executable_path"] = chromium_bin
-    with sync_playwright() as p:
-        browser = p.chromium.launch(**launch_kwargs)
-        page = browser.new_page()
-        try:
-            response = page.goto(BASE + "/wijn/", wait_until="domcontentloaded", timeout=30000)
-            if not response or response.status != 200 or not page.locator('.ptile[data-product]').count():
-                raise RuntimeError("Catalogue did not load; possible anti-bot challenge")
-            for path in PATHS:
-                first = page.evaluate(EXTRACT, path)
-                cards = first["cards"]
-                for number in range(1, first["pages"]):
-                    cards += page.evaluate(EXTRACT, f"{path}?start={number * 24}")["cards"]
-                if len(cards) != first["total"]:
-                    raise ValueError(f"{path}: expected {first['total']} products, received {len(cards)}")
-                result.extend(cards)
-        finally:
-            browser.close()
+class _GallPageParser(HTMLParser):
+    """Exact HTML equivalent of Gall & Gall's `.ptile[data-product]` DOM extractor."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.cards: list[dict[str, Any]] = []
+        self._in_card = False
+        self._card_depth = 0
+        self._card: dict[str, Any] | None = None
+        self._capture_stack: list[tuple[str, int, list[str]]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        ad = dict(attrs)
+        cls_raw = ad.get("class") or ""
+        cls_tokens = cls_raw.split()
+        is_void = tag in VOID_TAGS
+
+        if not self._in_card:
+            if "ptile" in cls_tokens and "data-product" in ad and ad["data-product"]:
+                self._in_card = True
+                self._card_depth = 1
+                self._card = {
+                    "product": json.loads(ad["data-product"]),
+                    "href": None,
+                    "image": None,
+                    "aria": None,
+                    "premium": None,
+                    "country": None,
+                    "availability": None,
+                    "labels": [],
+                }
+            return
+
+        if not is_void:
+            self._card_depth += 1
+
+        card = self._card
+        assert card is not None
+
+        if tag == "a" and "ptile_link" in cls_tokens and card["href"] is None:
+            card["href"] = ad.get("href")
+        if tag == "img" and ad.get("itemprop") == "image" and card["image"] is None:
+            card["image"] = ad.get("src")
+        if "ptile_price" in cls_tokens and card["aria"] is None:
+            card["aria"] = ad.get("aria-label")
+        if "ptile_loyalty-card" in cls_tokens and card["premium"] is None:
+            card["premium"] = ad.get("aria-label")
+
+        if not is_void:
+            if "ptile_country" in cls_tokens and card["country"] is None:
+                self._capture_stack.append(("country", self._card_depth, []))
+            if "ptile-availability" in cls_tokens and card["availability"] is None:
+                self._capture_stack.append(("availability", self._card_depth, []))
+            if "promo" in cls_raw or "sticker" in cls_raw:
+                self._capture_stack.append(("label", self._card_depth, []))
+
+    def handle_data(self, data: str) -> None:
+        if self._in_card and self._capture_stack:
+            for _kind, _depth, buf in self._capture_stack:
+                buf.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if not self._in_card or tag in VOID_TAGS:
+            return
+        card = self._card
+        assert card is not None
+
+        while self._capture_stack and self._capture_stack[-1][1] == self._card_depth:
+            kind, _depth, buf = self._capture_stack.pop()
+            text = "".join(buf)
+            if kind == "country":
+                card["country"] = text
+            elif kind == "availability":
+                card["availability"] = text.strip()
+            elif kind == "label":
+                cleaned = text.strip()
+                if cleaned:
+                    card["labels"].append(cleaned)
+
+        self._card_depth -= 1
+        if self._card_depth <= 0:
+            self.cards.append(card)
+            self._in_card = False
+            self._card = None
+            self._capture_stack.clear()
+
+
+def _fetch_chunk(path: str, start: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
+    url = f"{BASE}{path}?start={start}&sz={page_size}"
+    html = http_request(url, timeout=25).decode("utf-8", errors="replace")
+    parser = _GallPageParser()
+    parser.feed(html)
+    m_tot = re.search(r"([\d.]+)\s+producten", html, re.I)
+    total = int(m_tot.group(1).replace(".", "")) if m_tot else 0
+    if not parser.cards or not total:
+        raise RuntimeError(f"No catalogue on {url}; possible challenge")
+    return parser.cards, total
+
+
+def collect(*, page_size: int = 48, workers: int = 16) -> list[dict[str, Any]]:
+    # Fetch page 0 of all three categories concurrently to learn each category's exact total
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(PATHS)) as pool:
+        first_by_path = dict(
+            zip(PATHS, pool.map(lambda p: _fetch_chunk(p, 0, page_size), PATHS))
+        )
+
+    tasks: list[tuple[str, int]] = []
+    cards_by_path: dict[str, dict[int, list[dict[str, Any]]]] = {}
+    totals: dict[str, int] = {}
+
+    for path in PATHS:
+        cards, total = first_by_path[path]
+        totals[path] = total
+        cards_by_path[path] = {0: cards}
+        for start in range(page_size, total, page_size):
+            tasks.append((path, start))
+
+    if tasks:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(tasks)))) as pool:
+            futs = {
+                pool.submit(_fetch_chunk, path, start, page_size): (path, start)
+                for path, start in tasks
+            }
+            for fut in concurrent.futures.as_completed(futs):
+                path, start = futs[fut]
+                cards, _ = fut.result()
+                cards_by_path[path][start] = cards
+
+    result: list[dict[str, Any]] = []
+    for path in PATHS:
+        ordered = [c for st in sorted(cards_by_path[path]) for c in cards_by_path[path][st]]
+        if len(ordered) != totals[path]:
+            raise ValueError(f"{path}: expected {totals[path]} products, received {len(ordered)}")
+        result.extend(ordered)
     return result
 
 
-def normalize(card):
+def normalize(card: dict[str, Any]) -> dict[str, Any]:
     p = card["product"]
     title, sku = p["name"], str(p["id"])
     cats = p["category"].split("/")
@@ -103,7 +206,7 @@ def normalize(card):
             "product_url": BASE + card["href"]}
 
 
-def collect_normalized():
+def collect_normalized() -> list[dict[str, Any]]:
     cards = collect()
     records = {}
     for card in cards:
@@ -114,7 +217,7 @@ def collect_normalized():
     return list(records.values())
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json-out", required=True)
     parser.add_argument("--cards", help="JSONL arrays captured from the public catalogue")

@@ -2,13 +2,13 @@
 """Collect Hoogvliet's public wine category from its server-rendered pages."""
 
 import argparse
+import concurrent.futures
 import json
 import re
-import urllib.request
 from pathlib import Path
 
 from albertwine.stores.common import (USER_AGENT, atomic_write_json, detect_alcohol_free,
-                    infer_wine_type, parse_multibuy_mechanic, parse_volume_ml,
+                    http_request, infer_wine_type, parse_multibuy_mechanic, parse_volume_ml,
                     summarize_records)
 
 BASE = "https://hoogvliet.nl"
@@ -17,9 +17,7 @@ CATEGORY = "/bier-wijn-sterke-drank/wijn"
 
 def fetch_page(page):
     url = BASE + CATEGORY + (f"/q/page/{page}" if page > 1 else "")
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=30) as response:
-        html = response.read().decode("utf-8")
+    html = http_request(url, headers={"User-Agent": USER_AGENT}, timeout=30).decode("utf-8")
     match = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html)
     if not match:
         raise ValueError(f"Missing product data on page {page}")
@@ -67,11 +65,14 @@ def normalize(item):
 def fetch_hoogvliet_wines() -> list[dict]:
     first = fetch_page(1)
     items = list(first["items"])
-    for page in range(2, first["totalPages"] + 1):
-        data = fetch_page(page)
-        if data["total_count"] != first["total_count"]:
-            raise ValueError("Catalogue count changed during fetch")
-        items.extend(data["items"])
+    total_pages = int(first["totalPages"])
+    if total_pages > 1:
+        pages = list(range(2, total_pages + 1))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(pages))) as pool:
+            for data in pool.map(fetch_page, pages):
+                if data["total_count"] != first["total_count"]:
+                    raise ValueError("Catalogue count changed during fetch")
+                items.extend(data["items"])
     records = [normalize(item) for item in items]
     if len(records) != first["total_count"] or len({r["sku"] for r in records}) != len(records):
         raise ValueError("Incomplete or duplicate catalogue; refusing to write")

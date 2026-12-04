@@ -6,13 +6,17 @@ instead of sweeping the full 22k-item supermarket catalogue.
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import math
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
 from typing import Any
+
+from albertwine.stores.common import http_request
 
 AUTH_URL = "https://api.ah.nl/mobile-auth/v1/auth/token/anonymous"
 SEARCH_URL = "https://api.ah.nl/mobile-services/product/search/v2"
@@ -57,7 +61,7 @@ NON_WINE_SUBCATS = (
 
 
 def _fetch_anonymous_token() -> str:
-    req = urllib.request.Request(
+    raw = http_request(
         AUTH_URL,
         data=b'{"clientId":"appie"}',
         headers={
@@ -65,14 +69,13 @@ def _fetch_anonymous_token() -> str:
             "Accept": "application/json",
             "User-Agent": USER_AGENT,
         },
-        method="POST",
+        timeout=20,
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return str(json.loads(resp.read().decode("utf-8"))["access_token"])
+    return str(json.loads(raw.decode("utf-8"))["access_token"])
 
 
 def _get_json(url: str, token: str) -> dict[str, Any]:
-    req = urllib.request.Request(
+    raw = http_request(
         url,
         headers={
             "Authorization": f"Bearer {token}",
@@ -80,9 +83,9 @@ def _get_json(url: str, token: str) -> dict[str, Any]:
             "User-Agent": USER_AGENT,
             "Accept": "application/json",
         },
+        timeout=25,
     )
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    return json.loads(raw.decode("utf-8"))
 
 
 def _to_ml(val: float, unit: str) -> int:
@@ -218,41 +221,60 @@ def _pick_image(images: list[dict[str, Any]] | None) -> str | None:
 def _sweep_taxonomies(
     taxonomies: list[tuple[int, str]],
     *,
-    delay_s: float = 0.08,
+    delay_s: float = 0.0,
+    workers: int = 8,
 ) -> list[tuple[dict[str, Any], str]]:
-    token = _fetch_anonymous_token()
-    seen: dict[int, tuple[dict[str, Any], str]] = {}
-    reqs = 0
+    token_lock = threading.Lock()
+    token_box = [_fetch_anonymous_token()]
 
-    for tax_id, kind_hint in taxonomies:
-        for page in range(30):
-            if reqs > 0 and delay_s > 0:
-                time.sleep(delay_s)
-            url = f"{SEARCH_URL}?taxonomyId={tax_id}&size=100&page={page}"
-            try:
-                data = _get_json(url, token)
-            except urllib.error.HTTPError as exc:
-                if exc.code == 400:
-                    break
-                if exc.code == 401:
-                    token = _fetch_anonymous_token()
-                    data = _get_json(url, token)
-                else:
-                    raise
-            reqs += 1
-            prods = data.get("products") or []
-            if not prods:
-                break
-            for p in prods:
-                wid = p.get("webshopId")
+    def _fetch_page(tax_id: int, page: int) -> dict[str, Any]:
+        if delay_s > 0:
+            time.sleep(delay_s)
+        url = f"{SEARCH_URL}?taxonomyId={tax_id}&size=100&page={page}"
+        tok = token_box[0]
+        try:
+            return _get_json(url, tok)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 400:
+                return {"products": [], "page": {"totalPages": 0}}
+            if exc.code == 401:
+                with token_lock:
+                    if token_box[0] == tok:
+                        token_box[0] = _fetch_anonymous_token()
+                    tok = token_box[0]
+                return _get_json(url, tok)
+            raise
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(taxonomies)))) as pool:
+        first_pages = list(pool.map(lambda t: _fetch_page(t[0], 0), taxonomies))
+
+    extra_tasks: list[tuple[int, int, str]] = []
+    pages_by_tax: dict[int, dict[int, list[dict[str, Any]]]] = {}
+    for idx, ((tax_id, kind_hint), data0) in enumerate(zip(taxonomies, first_pages)):
+        pages_by_tax[idx] = {0: list(data0.get("products") or [])}
+        total_pages = min(30, int((data0.get("page") or {}).get("totalPages") or 1))
+        for p in range(1, total_pages):
+            extra_tasks.append((idx, tax_id, str(p)))
+
+    if extra_tasks:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(extra_tasks)))) as pool:
+            futs = {
+                pool.submit(_fetch_page, tax_id, int(p_str)): (idx, int(p_str))
+                for idx, tax_id, p_str in extra_tasks
+            }
+            for fut in concurrent.futures.as_completed(futs):
+                idx, p = futs[fut]
+                pages_by_tax[idx][p] = list((fut.result() or {}).get("products") or [])
+
+    seen: dict[int, tuple[dict[str, Any], str]] = {}
+    for idx, (_tax_id, kind_hint) in enumerate(taxonomies):
+        for p in sorted(pages_by_tax[idx]):
+            for prod in pages_by_tax[idx][p]:
+                wid = prod.get("webshopId")
                 if not wid:
                     continue
                 if int(wid) not in seen:
-                    seen[int(wid)] = (p, kind_hint)
-            page_info = data.get("page") or {}
-            total_pages = int(page_info.get("totalPages") or 1)
-            if page + 1 >= total_pages:
-                break
+                    seen[int(wid)] = (prod, kind_hint)
 
     return list(seen.values())
 
@@ -269,7 +291,7 @@ def _is_sellable_wine(p: dict[str, Any], kind_hint: str) -> bool:
     return True
 
 
-def collect(drink: str = "wine", *, delay_s: float = 0.08) -> list[dict[str, Any]]:
+def collect(drink: str = "wine", *, delay_s: float = 0.0) -> list[dict[str, Any]]:
     """Collect live AH + AH-sold Gall & Gall listings for `wine` or `beer`."""
     if drink not in ("wine", "beer"):
         raise ValueError(f"Unsupported drink: {drink!r}")

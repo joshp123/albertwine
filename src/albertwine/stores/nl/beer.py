@@ -808,19 +808,33 @@ def _fetch_br_meta(handle: str) -> tuple[float | None, int | None]:
 
 def fetch_beerrepublic_beers(
     cached_meta: dict[str, tuple[float | None, int | None]] | None = None,
-    max_workers: int = 2,
-    enrich_delay: float = 0.65,
+    max_workers: int = 8,
+    enrich_delay: float = 0.0,
     enrich_limit: int = 0,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     cached = cached_meta or {}
     prods: list[dict[str, Any]] = []
-    for page in range(1, 20):
-        raw = http_request(f"https://beerrepublic.eu/products.json?limit=250&page={page}")
-        batch = json.loads(raw.decode("utf-8")).get("products") or []
-        if not batch:
-            break
-        prods.extend(batch)
-        if len(batch) < 250:
+
+    def _fetch_shopify_page(pg: int) -> list[dict[str, Any]]:
+        raw = http_request(f"https://beerrepublic.eu/products.json?limit=250&page={pg}")
+        return list(json.loads(raw.decode("utf-8")).get("products") or [])
+
+    # Fetch Shopify pages in parallel batches of 6 until a short/empty page is seen
+    batch_size = 6
+    for start in range(1, 20, batch_size):
+        pages = list(range(start, min(20, start + batch_size)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(pages)) as ex:
+            results = list(ex.map(_fetch_shopify_page, pages))
+        done = False
+        for batch in results:
+            if not batch:
+                done = True
+                break
+            prods.extend(batch)
+            if len(batch) < 250:
+                done = True
+                break
+        if done:
             break
 
     candidates: list[dict[str, Any]] = []
@@ -872,7 +886,7 @@ def fetch_beerrepublic_beers(
                 "_raw": p,
             }
         )
-        if sku not in cached or cached[sku][1] is None:
+        if sku not in cached:
             if handle:
                 to_enrich.append((sku, handle))
 
@@ -881,11 +895,17 @@ def fetch_beerrepublic_beers(
         to_enrich = to_enrich[:enrich_limit]
     if to_enrich and enrich_delay >= 0:
         print(f"  [beerrepublic] politely fetching volume/ABV for {len(to_enrich)} uncached singles...", file=sys.stderr, flush=True)
-        for idx, (sku, handle) in enumerate(to_enrich):
-            abv, uml = _fetch_br_meta(handle)
-            enriched[sku] = (abv, uml)
+
+        def _enrich_one(pair: tuple[str, str]) -> tuple[str, float | None, int | None]:
+            sku, handle = pair
             if enrich_delay > 0:
                 time.sleep(enrich_delay)
+            abv, uml = _fetch_br_meta(handle)
+            return sku, abv, uml
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(to_enrich)))) as ex:
+            for sku, abv, uml in ex.map(_enrich_one, to_enrich):
+                enriched[sku] = (abv, uml)
 
     records: list[dict[str, Any]] = []
     for c in candidates:
@@ -995,8 +1015,11 @@ def parse_hanos_beer_pack(hit: dict[str, Any]) -> tuple[int, int | None, float |
 def fetch_hanos_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
     hits_by_code: dict[str, dict[str, Any]] = {}
     hint_by_code: dict[str, str] = {}
-    for label, facet_val in HANOS_BEER_FACETS:
-        _, hits = hanos_fetch_algolia_filter([f"allCategoryNamesAndCodes:{facet_val}"])
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(HANOS_BEER_FACETS))) as ex:
+        facet_results = list(
+            ex.map(lambda lf: (lf[0], hanos_fetch_algolia_filter([f"allCategoryNamesAndCodes:{lf[1]}"])[1]), HANOS_BEER_FACETS)
+        )
+    for label, hits in facet_results:
         for h in hits:
             code = str(h.get("code") or "").strip()
             if code and code not in hits_by_code:
@@ -1004,7 +1027,7 @@ def fetch_hanos_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 hint_by_code[code] = label
 
     all_codes = sorted(hits_by_code)
-    prices_by_code = hanos_fetch_all_prices(all_codes, batch_size=50, workers=4, delay=0.03)
+    prices_by_code = hanos_fetch_all_prices(all_codes, batch_size=50, workers=10, delay=0.0)
     today_nl = amsterdam_today()
     records: list[dict[str, Any]] = []
     skipped_keg = 0
@@ -1108,88 +1131,105 @@ def _nuxt_resolve(arr: list[Any], idx: int, depth: int = 0) -> Any:
 def fetch_drankdozijn_beers(max_pages: int = 20) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     by_sku: dict[str, dict[str, Any]] = {}
     pages_fetched = 0
-    for page in range(1, max_pages + 1):
-        url = "https://drankdozijn.nl/groep/bier" if page == 1 else f"https://drankdozijn.nl/groep/bier?pagina={page}"
+
+    def _fetch_dd_page(pg: int) -> list[dict[str, Any]] | None:
+        url = "https://drankdozijn.nl/groep/bier" if pg == 1 else f"https://drankdozijn.nl/groep/bier?pagina={pg}"
         html = http_request(url).decode("utf-8", "replace")
         m = re.search(r'<script[^>]*id="__NUXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
         if not m:
-            break
+            return None
         darr = json.loads(m.group(1))
-        page_new = 0
+        out: list[dict[str, Any]] = []
         for i, v in enumerate(darr):
             if not (isinstance(v, dict) and "alias" in v and "price" in v and "bottleVolume" in v):
                 continue
             p = _nuxt_resolve(darr, i)
-            if not isinstance(p, dict):
-                continue
-            sku = str(p.get("id") or "").strip()
-            desc = (p.get("description") or "").strip()
-            if not sku or not desc or sku in by_sku or is_non_beer_noise(desc):
-                continue
-            page_new += 1
-            reg = float(p.get("price") or 0)
-            sale = float(p.get("salePrice") or 0)
-            if reg <= 0 and sale <= 0:
-                continue
-            regular_eur = round(reg if reg > 0 else sale, 2)
-            has_sale = 0 < sale < regular_eur
-            price_eur = round(sale, 2) if has_sale else regular_eur
-            was_eur = regular_eur if has_sale else None
+            if isinstance(p, dict):
+                out.append(p)
+        return out
 
-            vol_str = str(p.get("bottleVolume") or "").strip()
-            pc, uml, vol_l = parse_beer_pack(vol_str, desc)
-            # Handle Drankdozijn crates/boxes like "24x33cl" or "Doos 12x33cl" in alias/description
-            if pc == 1:
-                m_box = re.search(r"\b(\d+)\s*x\s*(\d+(?:[.,]\d+)?)\s*(cl|ml|l)\b", f"{desc} {p.get('alias') or ''}".lower())
-                if m_box:
-                    pc, uml, vol_l = parse_beer_pack(m_box.group(0))
-            eur_per_l = round(price_eur / vol_l, 2) if (vol_l and vol_l > 0) else None
-            brand = (p.get("brandDescription") or "").strip() or None
-            imgs = p.get("images") or []
-            img = f"https://img.drankdozijn.nl/f_auto,q_auto,w_360/{imgs[0]}" if imgs and isinstance(imgs[0], str) else None
-            alias = p.get("alias") or ""
-            in_stock = (p.get("availability") or "").lower() == "available"
+    batch_size = 6
+    for start in range(1, max_pages + 1, batch_size):
+        pages = list(range(start, min(max_pages + 1, start + batch_size)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(pages)) as ex:
+            batch_results = list(ex.map(_fetch_dd_page, pages))
+        done = False
+        for parsed_items in batch_results:
+            if parsed_items is None:
+                done = True
+                break
+            page_new = 0
+            for p in parsed_items:
+                sku = str(p.get("id") or "").strip()
+                desc = (p.get("description") or "").strip()
+                if not sku or not desc or sku in by_sku or is_non_beer_noise(desc):
+                    continue
+                page_new += 1
+                reg = float(p.get("price") or 0)
+                sale = float(p.get("salePrice") or 0)
+                if reg <= 0 and sale <= 0:
+                    continue
+                regular_eur = round(reg if reg > 0 else sale, 2)
+                has_sale = 0 < sale < regular_eur
+                price_eur = round(sale, 2) if has_sale else regular_eur
+                was_eur = regular_eur if has_sale else None
 
-            by_sku[sku] = {
-                "store": "drankdozijn",
-                "sku": sku,
-                "title": desc,
-                "brand": brand,
-                "category": "Drankdozijn / Bier",
-                "subcategories": [],
-                "style_hint": None,
-                "is_alcohol_free": detect_alcohol_free(desc, None),
-                "pack_count": pc,
-                "unit_ml": uml,
-                "volume_l": vol_l,
-                "size": make_pack_label(pc, uml, vol_str),
-                "abv": extract_abv_from_text(desc),
-                "in_stock": in_stock,
-                "availability": str(p.get("availability") or "unknown"),
-                "price_eur": price_eur,
-                "regular_price_eur": regular_eur,
-                "promo_price_eur": price_eur if has_sale else None,
-                "price_was_eur": was_eur,
-                "eur_per_litre": eur_per_l,
-                "is_offer": has_sale,
-                "is_online_only": True,
-                "is_multibuy": False,
-                "min_qualifying_qty": 1,
-                "multibuy_desc": None,
-                "multibuy_effective_unit_eur": None,
-                "discount_desc": (p.get("saleTextOne") or "").strip() or (f"−{round((1 - price_eur/was_eur)*100)}%" if was_eur else None),
-                "bonus_start_date": None,
-                "bonus_end_date": None,
-                "upcoming_bonus": None,
-                "ean": None,
-                "image_url": img,
-                "product_url": f"https://drankdozijn.nl/artikel/{alias}" if alias else "https://drankdozijn.nl/groep/bier",
-                "_raw": p,
-            }
-        pages_fetched += 1
-        if page_new == 0:
+                vol_str = str(p.get("bottleVolume") or "").strip()
+                pc, uml, vol_l = parse_beer_pack(vol_str, desc)
+                # Handle Drankdozijn crates/boxes like "24x33cl" or "Doos 12x33cl" in alias/description
+                if pc == 1:
+                    m_box = re.search(r"\b(\d+)\s*x\s*(\d+(?:[.,]\d+)?)\s*(cl|ml|l)\b", f"{desc} {p.get('alias') or ''}".lower())
+                    if m_box:
+                        pc, uml, vol_l = parse_beer_pack(m_box.group(0))
+                eur_per_l = round(price_eur / vol_l, 2) if (vol_l and vol_l > 0) else None
+                brand = (p.get("brandDescription") or "").strip() or None
+                imgs = p.get("images") or []
+                img = f"https://img.drankdozijn.nl/f_auto,q_auto,w_360/{imgs[0]}" if imgs and isinstance(imgs[0], str) else None
+                alias = p.get("alias") or ""
+                in_stock = (p.get("availability") or "").lower() == "available"
+
+                by_sku[sku] = {
+                    "store": "drankdozijn",
+                    "sku": sku,
+                    "title": desc,
+                    "brand": brand,
+                    "category": "Drankdozijn / Bier",
+                    "subcategories": [],
+                    "style_hint": None,
+                    "is_alcohol_free": detect_alcohol_free(desc, None),
+                    "pack_count": pc,
+                    "unit_ml": uml,
+                    "volume_l": vol_l,
+                    "size": make_pack_label(pc, uml, vol_str),
+                    "abv": extract_abv_from_text(desc),
+                    "in_stock": in_stock,
+                    "availability": str(p.get("availability") or "unknown"),
+                    "price_eur": price_eur,
+                    "regular_price_eur": regular_eur,
+                    "promo_price_eur": price_eur if has_sale else None,
+                    "price_was_eur": was_eur,
+                    "eur_per_litre": eur_per_l,
+                    "is_offer": has_sale,
+                    "is_online_only": True,
+                    "is_multibuy": False,
+                    "min_qualifying_qty": 1,
+                    "multibuy_desc": None,
+                    "multibuy_effective_unit_eur": None,
+                    "discount_desc": (p.get("saleTextOne") or "").strip() or (f"−{round((1 - price_eur/was_eur)*100)}%" if was_eur else None),
+                    "bonus_start_date": None,
+                    "bonus_end_date": None,
+                    "upcoming_bonus": None,
+                    "ean": None,
+                    "image_url": img,
+                    "product_url": f"https://drankdozijn.nl/artikel/{alias}" if alias else "https://drankdozijn.nl/groep/bier",
+                    "_raw": p,
+                }
+            pages_fetched += 1
+            if page_new == 0:
+                done = True
+                break
+        if done:
             break
-        time.sleep(0.15)
 
     records = sorted(by_sku.values(), key=lambda r: (r["title"].lower(), r["sku"]))
     return records, {"pages_fetched": pages_fetched, "count": len(records), "in_stock": sum(1 for r in records if r["in_stock"])}
@@ -1351,7 +1391,7 @@ def run_store(
     *,
     picnic_token: str | None,
     cached_br: dict[str, tuple[float | None, int | None]],
-    br_enrich_delay: float = 0.65,
+    br_enrich_delay: float = 0.0,
     br_enrich_limit: int = 0,
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
     if store == "dirk":

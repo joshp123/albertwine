@@ -370,7 +370,7 @@ def fetch_valkwijn_wines(
     *,
     include_fortified: bool = True,
     page_size: int = 50,
-    delay: float = 0.05,
+    delay: float = 0.0,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     token = discover_storefront_token()
     all_nodes: list[dict[str, Any]] = []

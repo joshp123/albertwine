@@ -12,6 +12,7 @@ prices, OP=OP badges, Hamersma scores, taste profiles, and stock status.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import gzip
 import html as html_mod
 import http.cookiejar
@@ -30,6 +31,7 @@ from albertwine.stores.common import (
     connect_store_db,
     detect_alcohol_free,
     finish_sync_run,
+    get_http_session,
     infer_wine_type,
     parse_multibuy_mechanic,
     parse_volume_ml,
@@ -80,16 +82,64 @@ def _open_url(
         return raw.decode("utf-8", errors="replace")
 
 
-def init_mitra_session(url: str) -> tuple[urllib.request.OpenerDirector, str, str]:
-    """Open category page to establish anti-forgery cookie + token + categoryId."""
-    cj = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-    page_html = _open_url(opener, url)
+def init_mitra_session(url: str) -> tuple[dict[str, str], str, str]:
+    """Open category page to establish anti-forgery cookies + token + categoryId."""
+    sess = get_http_session(fresh=True)
+    if sess is not None:
+        resp = sess.get(
+            url,
+            headers={"User-Agent": USER_AGENT, "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8"},
+            timeout=25,
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Mitra HTTP {resp.status_code} on {url}")
+        page_html = resp.text
+        cookies = {k: str(v) for k, v in sess.cookies.items()}
+    else:
+        cj = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+        page_html = _open_url(opener, url)
+        cookies = {c.name: c.value for c in cj}
     m_tok = re.search(r'name="__RequestVerificationToken"[^>]*value="([^"]+)"', page_html)
     m_cat = re.search(r'value="(\d+)"[^>]*id="__CategoryId"', page_html)
     if not (m_tok and m_cat):
         raise RuntimeError(f"Could not extract CSRF token or __CategoryId from {url}")
-    return opener, m_tok.group(1), m_cat.group(1)
+    return cookies, m_tok.group(1), m_cat.group(1)
+
+
+def _mitra_post_page(
+    cookies: dict[str, str],
+    token: str,
+    referer: str,
+    params: dict[str, str],
+    page_idx: int,
+    page_size: int = 100,
+) -> dict[str, Any]:
+    q = dict(params)
+    q["PageIndex"] = str(page_idx)
+    q["PageSize"] = str(page_size)
+    q["orderby"] = "name"
+    q["orderdesc"] = "0"
+    url = f"{MITRA_ASYNC_URL}?{urllib.parse.urlencode(q)}"
+    cookie_header = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    hdrs = {
+        "User-Agent": USER_AGENT,
+        "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Requested-With": "XMLHttpRequest",
+        "RequestVerificationToken": token,
+        "Referer": referer,
+    }
+    if cookie_header:
+        hdrs["Cookie"] = cookie_header
+    sess = get_http_session()
+    if sess is not None:
+        resp = sess.post(url, data=SECTIONS_PAYLOAD, headers=hdrs, timeout=25)
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Mitra HTTP {resp.status_code} on {url}")
+        return resp.json()
+    opener = urllib.request.build_opener()
+    return json.loads(_open_url(opener, url, data=SECTIONS_PAYLOAD, headers=hdrs))
 
 
 def parse_euro(val: str | None) -> float | None:
@@ -317,7 +367,7 @@ def parse_mitra_cards(
 
 
 def fetch_mitra_listing(
-    opener: urllib.request.OpenerDirector,
+    cookies: dict[str, str],
     token: str,
     referer: str,
     params: dict[str, str],
@@ -325,82 +375,149 @@ def fetch_mitra_listing(
     base_category: str,
     extra_subcat: str | None = None,
     page_size: int = 100,
+    workers: int = 5,
 ) -> tuple[list[dict[str, Any]], int]:
-    hdrs = {
-        "Content-Type": "application/json; charset=utf-8",
-        "X-Requested-With": "XMLHttpRequest",
-        "RequestVerificationToken": token,
-        "Referer": referer,
-    }
-    all_items: list[dict[str, Any]] = []
-    expected_total = 0
-    page_idx = 0
+    first_payload = _mitra_post_page(cookies, token, referer, params, 0, page_size)
+    sections0 = first_payload.get("sections") or {}
+    m_cnt = re.search(r"(\d+)", sections0.get("articlelist_productcount") or "")
+    expected_total = int(m_cnt.group(1)) if m_cnt else 0
+    batch0 = parse_mitra_cards(
+        sections0.get("articlelist_container") or "",
+        base_category=base_category,
+        extra_subcat=extra_subcat,
+    )
+    if not batch0:
+        return [], expected_total
 
-    while True:
-        q = dict(params)
-        q["PageIndex"] = str(page_idx)
-        q["PageSize"] = str(page_size)
-        q["orderby"] = "name"
-        q["orderdesc"] = "0"
-        url = f"{MITRA_ASYNC_URL}?{urllib.parse.urlencode(q)}"
-        resp_text = _open_url(opener, url, data=SECTIONS_PAYLOAD, headers=hdrs)
-        payload = json.loads(resp_text)
-        sections = payload.get("sections") or {}
+    pager_html = sections0.get("articlelist_pager") or ""
+    page_nums = [int(x) for x in re.findall(r'data-page="(\d+)"', pager_html)]
+    max_page = max(page_nums) if page_nums else 0
+    if max_page <= 0:
+        return batch0, expected_total
 
-        if page_idx == 0:
-            m_cnt = re.search(r"(\d+)", sections.get("articlelist_productcount") or "")
-            expected_total = int(m_cnt.group(1)) if m_cnt else 0
+    pages = list(range(1, max_page + 1))
+    by_page: dict[int, list[dict[str, Any]]] = {0: batch0}
+    if workers <= 1 or len(pages) == 1:
+        for p in pages:
+            pl = _mitra_post_page(cookies, token, referer, params, p, page_size)
+            by_page[p] = parse_mitra_cards(
+                (pl.get("sections") or {}).get("articlelist_container") or "",
+                base_category=base_category,
+                extra_subcat=extra_subcat,
+            )
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(pages))) as ex:
+            futs = {
+                ex.submit(_mitra_post_page, cookies, token, referer, params, p, page_size): p
+                for p in pages
+            }
+            for fut in concurrent.futures.as_completed(futs):
+                p = futs[fut]
+                pl = fut.result()
+                by_page[p] = parse_mitra_cards(
+                    (pl.get("sections") or {}).get("articlelist_container") or "",
+                    base_category=base_category,
+                    extra_subcat=extra_subcat,
+                )
 
-        batch = parse_mitra_cards(
-            sections.get("articlelist_container") or "",
-            base_category=base_category,
-            extra_subcat=extra_subcat,
-        )
-        if not batch:
-            break
-        all_items.extend(batch)
-
-        pager_html = sections.get("articlelist_pager") or ""
-        page_nums = [int(x) for x in re.findall(r'data-page="(\d+)"', pager_html)]
-        max_page = max(page_nums) if page_nums else 0
-        if page_idx >= max_page:
-            break
-        page_idx += 1
-
+    all_items = [it for p in sorted(by_page) for it in by_page[p]]
     return all_items, expected_total
 
 
-def fetch_mitra_wines(include_fortified: bool = True) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    opener, token, wijn_cat_id = init_mitra_session(MITRA_WIJN_URL)
+def fetch_mitra_wines(include_fortified: bool = True, workers: int = 10) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    init_urls = [MITRA_WIJN_URL] + ([MITRA_APERITIEVEN_URL] if include_fortified else [])
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(init_urls)) as ex:
+        inits = list(ex.map(init_mitra_session, init_urls))
 
-    # First fetch colour/type buckets under Wijn for exact wine_type tagging
-    type_buckets: dict[str, str] = {}
-    for wijn_filter, label in (
-        ("Rood", "Rode wijn"),
-        ("Wit", "Witte wijn"),
-        ("Rosé", "Rosé"),
-        ("Mousserend", "Mousserende wijn"),
-        ("Alcoholvrij", "Alcoholvrije wijn"),
-    ):
-        items, _ = fetch_mitra_listing(
-            opener,
-            token,
-            MITRA_WIJN_URL,
-            {"categoryId": wijn_cat_id, "Wijntype": wijn_filter},
-            base_category="Wijn",
-            extra_subcat=label,
+    w_cookies, w_token, wijn_cat_id = inits[0]
+    ap_session = inits[1] if include_fortified else None
+
+    # Fetch page 0 of every colour bucket, full Wijn, and fortified bucket concurrently
+    bucket_specs: list[tuple[str, dict[str, str], str, str, dict[str, str], str, str | None]] = [
+        ("bucket", w_cookies, w_token, MITRA_WIJN_URL, {"categoryId": wijn_cat_id, "Wijntype": wf}, "Wijn", lbl)
+        for wf, lbl in (
+            ("Rood", "Rode wijn"),
+            ("Wit", "Witte wijn"),
+            ("Rosé", "Rosé"),
+            ("Mousserend", "Mousserende wijn"),
+            ("Alcoholvrij", "Alcoholvrije wijn"),
         )
-        for it in items:
-            type_buckets[it["sku"]] = label
+    ]
+    bucket_specs.append(("full", w_cookies, w_token, MITRA_WIJN_URL, {"categoryId": wijn_cat_id}, "Wijn", None))
+    if ap_session is not None:
+        ap_cookies, ap_token, ap_cat_id = ap_session
+        for soort in ("Port", "Sherry", "Vermouth"):
+            bucket_specs.append(
+                ("fort", ap_cookies, ap_token, MITRA_APERITIEVEN_URL, {"categoryId": ap_cat_id, "Soort": soort}, "Aperitieven", soort)
+            )
 
-    # Full Wijn category sweep (catches any wines without Wijntype filter tag)
-    wijn_items, wijn_total = fetch_mitra_listing(
-        opener,
-        token,
-        MITRA_WIJN_URL,
-        {"categoryId": wijn_cat_id},
-        base_category="Wijn",
-    )
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(bucket_specs))) as ex:
+        page0_payloads = list(
+            ex.map(lambda s: _mitra_post_page(s[1], s[2], s[3], s[4], 0, 100), bucket_specs)
+        )
+
+    # Collect all remaining pages across all buckets into one parallel pool
+    extra_tasks: list[tuple[int, int]] = []
+    pages_by_spec: dict[int, dict[int, list[dict[str, Any]]]] = {}
+    totals_by_spec: dict[int, int] = {}
+
+    for idx, (spec, pl0) in enumerate(zip(bucket_specs, page0_payloads)):
+        sections0 = pl0.get("sections") or {}
+        m_cnt = re.search(r"(\d+)", sections0.get("articlelist_productcount") or "")
+        totals_by_spec[idx] = int(m_cnt.group(1)) if m_cnt else 0
+        cards0 = parse_mitra_cards(
+            sections0.get("articlelist_container") or "",
+            base_category=spec[5],
+            extra_subcat=spec[6],
+        )
+        pages_by_spec[idx] = {0: cards0}
+        if cards0:
+            pager_html = sections0.get("articlelist_pager") or ""
+            page_nums = [int(x) for x in re.findall(r'data-page="(\d+)"', pager_html)]
+            max_page = max(page_nums) if page_nums else 0
+            for p in range(1, max_page + 1):
+                extra_tasks.append((idx, p))
+
+    if extra_tasks:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(extra_tasks))) as ex:
+            futs = {
+                ex.submit(
+                    _mitra_post_page,
+                    bucket_specs[idx][1],
+                    bucket_specs[idx][2],
+                    bucket_specs[idx][3],
+                    bucket_specs[idx][4],
+                    p,
+                    100,
+                ): (idx, p)
+                for idx, p in extra_tasks
+            }
+            for fut in concurrent.futures.as_completed(futs):
+                idx, p = futs[fut]
+                pl = fut.result()
+                pages_by_spec[idx][p] = parse_mitra_cards(
+                    (pl.get("sections") or {}).get("articlelist_container") or "",
+                    base_category=bucket_specs[idx][5],
+                    extra_subcat=bucket_specs[idx][6],
+                )
+
+    type_buckets: dict[str, str] = {}
+    wijn_items: list[dict[str, Any]] = []
+    wijn_total = 0
+    fort_items: list[tuple[str, list[dict[str, Any]], int]] = []
+
+    for idx, spec in enumerate(bucket_specs):
+        kind = spec[0]
+        items = [it for p in sorted(pages_by_spec[idx]) for it in pages_by_spec[idx][p]]
+        if kind == "bucket":
+            label = spec[6] or ""
+            for it in items:
+                type_buckets[it["sku"]] = label
+        elif kind == "full":
+            wijn_items = items
+            wijn_total = totals_by_spec[idx]
+        else:
+            fort_items.append((spec[6] or "", items, totals_by_spec[idx]))
 
     records_by_sku: dict[str, dict[str, Any]] = {}
     for it in wijn_items:
@@ -415,21 +532,11 @@ def fetch_mitra_wines(include_fortified: bool = True) -> tuple[list[dict[str, An
         records_by_sku[sku] = it
 
     fort_counts: dict[str, int] = {}
-    if include_fortified:
-        op_ap, tok_ap, ap_cat_id = init_mitra_session(MITRA_APERITIEVEN_URL)
-        for soort in ("Port", "Sherry", "Vermouth"):
-            items, cnt = fetch_mitra_listing(
-                op_ap,
-                tok_ap,
-                MITRA_APERITIEVEN_URL,
-                {"categoryId": ap_cat_id, "Soort": soort},
-                base_category="Aperitieven",
-                extra_subcat=soort,
-            )
-            fort_counts[soort] = cnt
-            for it in items:
-                if it["sku"] not in records_by_sku:
-                    records_by_sku[it["sku"]] = it
+    for soort, items, cnt in fort_items:
+        fort_counts[soort] = cnt
+        for it in items:
+            if it["sku"] not in records_by_sku:
+                records_by_sku[it["sku"]] = it
 
     records = [records_by_sku[k] for k in sorted(records_by_sku)]
     meta = {
