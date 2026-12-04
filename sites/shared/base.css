@@ -1164,14 +1164,6 @@ input {
   background: var(--bonus);
 }
 
-.lg-dot-hollow {
-  width: var(--space-2);
-  height: var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--bg-surface);
-  border: 2px solid var(--accent, var(--wine));
-}
-
 .lg-dot-below {
   width: 7px;
   height: 7px;
@@ -1195,12 +1187,6 @@ input {
 
 .lg-heart-bonus {
   color: var(--bonus);
-  margin-right: 2px;
-}
-
-.lg-num-bonus {
-  color: var(--bonus);
-  font-weight: 700;
 }
 
 .chart-summary {

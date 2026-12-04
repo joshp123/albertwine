@@ -597,34 +597,24 @@ export function createBandChart({
       return;
     }
 
-    let r;
-    let fill;
-    let stroke;
-    let strokeW;
-
-    if (item.isListed) {
-      r = item.isBonus ? (isMobile ? 4.0 : 4.8) : isMobile ? 3.6 : 4.4;
-      fill = item.isBonus ? tokens.bonus : tokens.accent;
-      stroke = tokens.cardBg;
-      strokeW = 1.4;
-    } else {
-      r = isMobile ? 3.1 : 3.7;
-      fill = tokens.cardBg;
-      stroke = tokens.accent;
-      strokeW = 1.5;
-    }
+    let r = item.isBonus ? (isMobile ? 4.0 : 4.8) : isMobile ? 3.6 : 4.4;
+    const fill = item.isBonus ? tokens.bonus : tokens.accent;
+    let stroke = tokens.cardBg;
+    let strokeW = 1.4;
+    let opacity = item.isListed ? 1 : 0.42;
 
     if (isHovered || isSelected) {
       r += 1.8;
       stroke = tokens.handle;
       strokeW = 2;
+      opacity = 1;
     }
 
     shape.setAttribute("r", String(r));
     shape.setAttribute("fill", fill);
     shape.setAttribute("stroke", stroke);
     shape.setAttribute("stroke-width", String(strokeW));
-    shape.setAttribute("opacity", "1");
+    shape.setAttribute("opacity", String(opacity));
   }
 
   function rebuildMarks(state, vm) {

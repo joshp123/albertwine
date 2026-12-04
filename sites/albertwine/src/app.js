@@ -53,7 +53,7 @@ import {
   renderTreeFacetPanel,
 } from "../shared/picker.js";
 import {
-  HEART_ICON_SVG,
+  buildChartLegendHtml,
   buildClusterItemInnerHtml,
   buildDesktopRowInnerHtml,
   buildDrawerKvHtml,
@@ -780,10 +780,6 @@ function renderStorePicker(vm) {
    ============================================================ */
 function renderLegendAndSummary(vm) {
   const legend = $("chart-legend");
-  const topCnt = vm.tableRows.length.toLocaleString("en-US");
-  const bonusCnt = vm.listedBonusCount.toLocaleString("en-US");
-  const outCnt = vm.outsideBudgetBandCount.toLocaleString("en-US");
-  const lowCnt = vm.lowerRatedCount.toLocaleString("en-US");
 
   let savedInViewCount = 0;
   let savedCheaperInViewCount = 0;
@@ -798,40 +794,13 @@ function renderLegendAndSummary(vm) {
     }
   }
 
-  const legendItems = [
-    `<span class="lg-item lg-desktop-only"><span class="lg-band"></span><span>Best value</span></span>`,
-    `<span class="lg-item"><span class="lg-dot-solid"></span><span>Top pick <strong class="lg-num lg-desktop-only">${topCnt}</strong></span></span>`,
-    `<span class="lg-item"><span class="lg-dot-bonus"></span><span>Bonus<span class="lg-desktop-only"> top pick</span> <strong class="lg-num lg-desktop-only">${bonusCnt}</strong></span></span>`,
-    `<span class="lg-item"><span class="lg-dot-hollow"></span><span>Outside<span class="lg-desktop-only"> budget</span> <strong class="lg-num lg-desktop-only">${outCnt}</strong></span></span>`,
-    `<span class="lg-item"><span class="lg-dot-below"></span><span>Lower<span class="lg-desktop-only"> rated</span> <strong class="lg-num lg-desktop-only">${lowCnt}</strong></span></span>`,
-  ];
-
-  if (savedInViewCount > 0) {
-    const hasContentFilter =
-      appState.styleId !== "all" ||
-      appState.selectedCountries.size > 0 ||
-      appState.selectedRegions.size > 0 ||
-      appState.selectedGrapes.size > 0;
-    const typePlurals = {
-      red: "Saved reds",
-      white: "Saved whites",
-      rose: "Saved rosés",
-      sparkling: "Saved sparkling",
-    };
-    const savedScope = hasContentFilter
-      ? "Saved in view"
-      : typePlurals[appState.wineType] || "Saved in view";
-    legendItems.push(
-      `<span class="lg-item"><span class="lg-heart" aria-hidden="true">${HEART_ICON_SVG}</span><span class="lg-desktop-only">${escapeHtml(savedScope)} <strong class="lg-num">${savedInViewCount.toLocaleString("en-US")}</strong></span><span class="lg-mobile-only">Saved</span></span>`
-    );
-    if (savedCheaperInViewCount > 0) {
-      legendItems.push(
-        `<span class="lg-item lg-desktop-only"><span class="lg-heart lg-heart-bonus" aria-hidden="true">${HEART_ICON_SVG}</span><span>Saved cheaper <strong class="lg-num">${savedCheaperInViewCount.toLocaleString("en-US")}</strong></span></span>`
-      );
-    }
-  }
-
-  legend.innerHTML = legendItems.join("");
+  legend.innerHTML = buildChartLegendHtml({
+    topCount: vm.tableRows.length,
+    offerCount: vm.listedBonusCount,
+    notBestValueCount: vm.lowerRatedCount,
+    savedCount: savedInViewCount,
+    savedCheaperCount: savedCheaperInViewCount,
+  });
 
   const availableIds = appState.catalog.availableStores;
   const allShopsSelected =

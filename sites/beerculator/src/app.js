@@ -41,7 +41,7 @@ import {
 import { createBandChart } from "../shared/chart.js";
 import { formatFacetTriggerValue, renderFacetPanel } from "../shared/picker.js";
 import {
-  HEART_ICON_SVG,
+  buildChartLegendHtml,
   buildClusterItemInnerHtml,
   buildDesktopRowInnerHtml,
   buildDrawerKvHtml,
@@ -758,33 +758,10 @@ function renderStoreDropdown(vm) {
    ============================================================ */
 function renderLegendAndSummary(vm) {
   const legend = $("chart-legend");
-  legend.textContent = "";
-  const offerWord = state.country === "gb" ? "Offers" : "Bonus";
 
   const topCnt = vm.tableRows.length;
   const offerCnt = vm.tableRows.filter((p) => p.bp.is_bonus || p.bp.is_next_week_preview).length;
-  const outCnt = Math.max(0, vm.bandPoints.length - topCnt);
   const lowCnt = Math.max(0, vm.points.length - vm.bandPoints.length);
-
-  const addItem = (swatchClass, labelTxt, { countNum = null, desktopSuffix = "", desktopOnly = false } = {}) => {
-    const item = el("span", desktopOnly ? "lg-item lg-desktop-only" : "lg-item");
-    item.appendChild(el("span", swatchClass));
-    const lbl = el("span", "", labelTxt);
-    if (desktopSuffix) {
-      lbl.appendChild(el("span", "lg-desktop-only", desktopSuffix));
-    }
-    if (countNum !== null) {
-      lbl.append(document.createTextNode(" "), el("strong", "lg-num lg-desktop-only", countNum.toLocaleString("en-US")));
-    }
-    item.appendChild(lbl);
-    legend.appendChild(item);
-  };
-
-  addItem("lg-band", "Best value", { desktopOnly: true });
-  addItem("lg-dot-solid", "Top pick", { countNum: topCnt });
-  addItem("lg-dot-bonus", offerWord, { countNum: offerCnt });
-  addItem("lg-dot-hollow", "Outside", { desktopSuffix: " budget", countNum: outCnt });
-  addItem("lg-dot-below", "Lower", { desktopSuffix: " rated", countNum: lowCnt });
 
   let savedInViewCount = 0;
   let savedCheaperInViewCount = 0;
@@ -798,35 +775,14 @@ function renderLegendAndSummary(vm) {
       }
     }
   }
-  if (savedInViewCount > 0) {
-    const savedScope = state.selectedCountries.size > 0 ? "Saved in view" : "Saved beers";
-    const sItem = el("span", "lg-item");
-    const hSwatch = el("span", "lg-heart");
-    hSwatch.setAttribute("aria-hidden", "true");
-    hSwatch.innerHTML = HEART_ICON_SVG;
-    const deskLbl = el("span", "lg-desktop-only");
-    deskLbl.append(
-      document.createTextNode(`${savedScope} `),
-      el("strong", "lg-num", savedInViewCount.toLocaleString("en-US"))
-    );
-    const mobLbl = el("span", "lg-mobile-only", "Saved");
-    sItem.append(hSwatch, deskLbl, mobLbl);
-    legend.appendChild(sItem);
 
-    if (savedCheaperInViewCount > 0) {
-      const cItem = el("span", "lg-item lg-desktop-only");
-      const cSwatch = el("span", "lg-heart lg-heart-bonus");
-      cSwatch.setAttribute("aria-hidden", "true");
-      cSwatch.innerHTML = HEART_ICON_SVG;
-      const cLbl = el("span");
-      cLbl.append(
-        document.createTextNode("Saved cheaper "),
-        el("strong", "lg-num", savedCheaperInViewCount.toLocaleString("en-US"))
-      );
-      cItem.append(cSwatch, cLbl);
-      legend.appendChild(cItem);
-    }
-  }
+  legend.innerHTML = buildChartLegendHtml({
+    topCount: topCnt,
+    offerCount: offerCnt,
+    notBestValueCount: lowCnt,
+    savedCount: savedInViewCount,
+    savedCheaperCount: savedCheaperInViewCount,
+  });
 
   const summaryEl = $("chart-summary");
   summaryEl.textContent = "";

@@ -27,6 +27,33 @@ export function buildHeartBtnHtml({
   return `<button type="button" class="heart-btn${saved ? " is-saved" : ""}${withLabel ? " heart-btn-labeled" : ""}" data-saved-key="${escapeHtml(savedKey)}" aria-pressed="${saved ? "true" : "false"}" aria-label="${escapeHtml(actLabel)}" title="${escapeHtml(saved ? "Saved (click to remove)" : `Save ${itemNoun}`)}">${HEART_ICON_SVG}${textSpan}</button>`;
 }
 
+export function buildChartLegendHtml({
+  topCount = 0,
+  offerCount = 0,
+  notBestValueCount = 0,
+  savedCount = 0,
+  savedCheaperCount = 0,
+}) {
+  const fmt = (n) => (n || 0).toLocaleString("en-US");
+  const items = [
+    `<span class="lg-item lg-desktop-only"><span class="lg-band"></span><span>Best value</span></span>`,
+    `<span class="lg-item"><span class="lg-dot-solid"></span><span>Top pick <strong class="lg-num lg-desktop-only">${fmt(topCount)}</strong></span></span>`,
+    `<span class="lg-item"><span class="lg-dot-bonus"></span><span>On offer <strong class="lg-num lg-desktop-only">${fmt(offerCount)}</strong></span></span>`,
+    `<span class="lg-item"><span class="lg-dot-below"></span><span>Not best value <strong class="lg-num lg-desktop-only">${fmt(notBestValueCount)}</strong></span></span>`,
+  ];
+  if (savedCount > 0) {
+    items.push(
+      `<span class="lg-item"><span class="lg-heart" aria-hidden="true">${HEART_ICON_SVG}</span><span>Saved <strong class="lg-num lg-desktop-only">${fmt(savedCount)}</strong></span></span>`
+    );
+    if (savedCheaperCount > 0) {
+      items.push(
+        `<span class="lg-item lg-desktop-only"><span class="lg-heart lg-heart-bonus" aria-hidden="true">${HEART_ICON_SVG}</span><span>Cheaper now <strong class="lg-num">${fmt(savedCheaperCount)}</strong></span></span>`
+      );
+    }
+  }
+  return items.join("");
+}
+
 let cachedPlaceholderUri = null;
 
 export function escapeHtml(str) {
