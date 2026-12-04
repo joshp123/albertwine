@@ -30,6 +30,7 @@ export function buildHeartBtnHtml({
 export function buildChartLegendHtml({
   topCount = 0,
   offerCount = 0,
+  offerLabel = "Bonus",
   notBestValueCount = 0,
   savedCount = 0,
   savedCheaperCount = 0,
@@ -39,7 +40,7 @@ export function buildChartLegendHtml({
   const items = [
     `<span class="lg-item lg-desktop-only"><span class="lg-band"></span><span>Best value</span></span>`,
     `<span class="lg-item"><span class="lg-dot-solid"></span><span>Top pick <strong class="lg-num lg-desktop-only">${fmt(topCount)}</strong></span></span>`,
-    `<span class="lg-item"><span class="lg-dot-bonus"></span><span>On offer <strong class="lg-num lg-desktop-only">${fmt(offerCount)}</strong></span></span>`,
+    `<span class="lg-item"><span class="lg-dot-bonus"></span><span>${escapeHtml(offerLabel)} <strong class="lg-num lg-desktop-only">${fmt(offerCount)}</strong></span></span>`,
     `<span class="lg-item"><span class="lg-dot-below"></span><span>Not best value <strong class="lg-num lg-desktop-only">${fmt(notBestValueCount)}</strong></span></span>`,
   ];
   if (savedCount > 0) {

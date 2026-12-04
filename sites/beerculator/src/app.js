@@ -780,6 +780,7 @@ function renderLegendAndSummary(vm) {
   legend.innerHTML = buildChartLegendHtml({
     topCount: topCnt,
     offerCount: offerCnt,
+    offerLabel: state.country === "gb" ? "Offer" : "Bonus",
     notBestValueCount: lowCnt,
     savedCount: savedInViewCount,
     savedCheaperCount: savedCheaperInViewCount,

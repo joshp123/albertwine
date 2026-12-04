@@ -1307,15 +1307,17 @@ test("First-party chunked cookie storage splits large saved lists without droppi
   assert.equal(loadPersistedSaved(jar).size, 0);
 });
 
-test("Chart legend labels saved cheaper count for next week during preview", () => {
+test("Chart legend keeps Bonus copy and labels saved cheaper count for next week during preview", () => {
   const html = buildChartLegendHtml({
     topCount: 12,
     offerCount: 3,
+    offerLabel: "Bonus",
     notBestValueCount: 40,
     savedCount: 2,
     savedCheaperCount: 1,
     savedCheaperLabel: "Cheaper next week",
   });
+  assert.match(html, /Bonus <strong class="lg-num lg-desktop-only">3<\/strong>/);
   assert.match(html, /Cheaper next week <strong class="lg-num">1<\/strong>/);
   assert.doesNotMatch(html, /Cheaper now/);
 });

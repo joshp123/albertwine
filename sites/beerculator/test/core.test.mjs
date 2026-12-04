@@ -345,7 +345,7 @@ test("Beerculator bc_saved_* cookie chunks split 65 saved packs without dropping
   assert.equal(loadPersistedSavedBeers(jar).size, 0);
 });
 
-test("buildChartLegendHtml labels saved cheaper count for next week during preview", () => {
+test("buildChartLegendHtml uses Bonus for NL, Offer for UK, and next-week label during preview", () => {
   const todayHtml = buildChartLegendHtml({
     topCount: 10,
     offerCount: 2,
@@ -353,7 +353,17 @@ test("buildChartLegendHtml labels saved cheaper count for next week during previ
     savedCount: 1,
     savedCheaperCount: 1,
   });
+  assert.match(todayHtml, /Bonus <strong class="lg-num lg-desktop-only">2<\/strong>/);
   assert.match(todayHtml, /Cheaper now <strong class="lg-num">1<\/strong>/);
+
+  const ukHtml = buildChartLegendHtml({
+    topCount: 10,
+    offerCount: 4,
+    offerLabel: "Offer",
+    notBestValueCount: 30,
+  });
+  assert.match(ukHtml, /Offer <strong class="lg-num lg-desktop-only">4<\/strong>/);
+  assert.doesNotMatch(ukHtml, /Bonus/);
 
   const nextWeekHtml = buildChartLegendHtml({
     topCount: 10,
