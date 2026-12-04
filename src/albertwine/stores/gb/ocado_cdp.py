@@ -29,7 +29,7 @@ from typing import Any
 import websockets
 
 from albertwine.stores.common import select_refresh_skus
-from albertwine.stores.gb import asda_ocado_common, ocado
+from albertwine.stores.gb import asda_ocado_common, common, ocado
 
 CATEGORY_IDS = {
     "beer": "964da0b4-6d94-4958-8442-1aa908da8167",
@@ -294,10 +294,20 @@ async def collect(
     *,
     cached_records: dict[str, dict[str, Any]] | None = None,
     daily_refresh: bool = True,
+    process: subprocess.Popen | None = None,
+    stderr_path: Path | None = None,
 ) -> dict:
     socket_url = None
     deadline = time.time() + 30
     while time.time() < deadline and not socket_url:
+        if process is not None and process.poll() is not None:
+            tail = ""
+            if stderr_path is not None:
+                try:
+                    tail = stderr_path.read_text(encoding="utf-8", errors="replace").strip()[-500:]
+                except OSError:
+                    pass
+            raise RuntimeError(f"Ocado Chrome/Xvfb exited early (rc={process.returncode}): {tail}")
         try:
             targets = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2).read())
             page = next((t for t in targets if t.get("type") == "page" and "ocado.com" in (t.get("url") or "")), None)
@@ -431,7 +441,9 @@ def collect_capture(
     use_xvfb = bool(xvfb_bin) or (sys.platform.startswith("linux") and shutil.which("xvfb-run") is not None)
     port = free_port()
     profile = tempfile.mkdtemp(prefix="ocado-chrome-")
+    stderr_path = Path(profile) / "chrome-stderr.log"
     process = None
+    stderr_fh = None
     try:
         chrome_args = [
             chrome_bin,
@@ -444,20 +456,46 @@ def collect_capture(
             f"--remote-debugging-port={port}",
             next(iter(ocado.CATEGORIES.values())),
         ]
+        stderr_fh = stderr_path.open("w", encoding="utf-8")
         if use_xvfb:
-            cmd = [xvfb_bin or "xvfb-run", "-a", "-s", "-screen 0 1366x900x24", *chrome_args]
-        else:
-            cmd = [chrome_args[0], "--headless=new", *chrome_args[1:]]
+            with common.xvfb_display() as display:
+                cmd = [xvfb_bin or "xvfb-run", "-n", str(display), "-s", "-screen 0 1366x900x24", *chrome_args]
+                process = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=stderr_fh,
+                    start_new_session=True,
+                )
+                return asyncio.run(
+                    collect(
+                        port,
+                        cached_records=cached_records,
+                        daily_refresh=daily_refresh,
+                        process=process,
+                        stderr_path=stderr_path,
+                    )
+                )
+        cmd = [chrome_args[0], "--headless=new", *chrome_args[1:]]
         process = subprocess.Popen(
             cmd,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=stderr_fh,
             start_new_session=True,
         )
-        return asyncio.run(collect(port, cached_records=cached_records, daily_refresh=daily_refresh))
+        return asyncio.run(
+            collect(
+                port,
+                cached_records=cached_records,
+                daily_refresh=daily_refresh,
+                process=process,
+                stderr_path=stderr_path,
+            )
+        )
     finally:
         if process is not None:
             stop(process)
+        if stderr_fh is not None:
+            stderr_fh.close()
         shutil.rmtree(profile, ignore_errors=True)
 
 

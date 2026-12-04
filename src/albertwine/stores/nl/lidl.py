@@ -852,6 +852,47 @@ def _extract_pdf_spans_inprocess_pypdf(
     return out
 
 
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f]")
+
+
+def _extract_pdf_spans_subprocess_pypdf(
+    pdf_bytes: bytes, page_nums: list[int] | None
+) -> dict[int, dict[str, Any]] | None:
+    """Run pypdf in a child process so parallel PDF parsing never holds the collector's GIL."""
+    try:
+        import pypdf  # noqa: F401
+    except ImportError:
+        return None
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
+        tf.write(pdf_bytes)
+        tmp_path = tf.name
+    try:
+        pages_arg = "all" if page_nums is None else ",".join(str(p) for p in page_nums)
+        proc = subprocess.run(
+            [sys.executable, "-c", _UV_PYPDF_EXTRACTOR, tmp_path, pages_arg],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        )
+        data = json.loads(proc.stdout)
+        out: dict[int, dict[str, Any]] = {}
+        for k, v in data.get("pages", {}).items():
+            out[int(k)] = {
+                "width": v["width"],
+                "height": v["height"],
+                "spans": [(s[0], s[1], s[2], s[3]) for s in v["spans"]],
+            }
+        return out
+    except Exception:
+        return None
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
 def _extract_pdf_spans_pdftotext_bbox(
     pdf_bytes: bytes, page_nums: list[int] | None
 ) -> dict[int, dict[str, Any]] | None:
@@ -870,7 +911,8 @@ def _extract_pdf_spans_pdftotext_bbox(
             check=True,
             timeout=60,
         )
-        root = ET.fromstring(proc.stdout)
+        # Strip XML 1.0 illegal control chars (Lidl PDF footnotes emit literal BEL \x07)
+        root = ET.fromstring(_XML_ILLEGAL_CTRL_RE.sub(" ", proc.stdout))
         # Strip XML namespace
         def tag_name(el: ET.Element) -> str:
             return el.tag.split("}", 1)[-1]
@@ -904,8 +946,8 @@ def _extract_pdf_spans_pdftotext_bbox(
                     y_max = max(float(w.attrib["yMax"]) for w in grp)
                     # Convert top-down y to PDF bottom-up y for uniform geometry with pypdf
                     y_pdf = round(ph - y_max, 1)
-                    # Estimate font size from bounding height (poppler bbox height ~ 1.15x cap height)
-                    fs = round(max(6.0, (y_max - y_min) * 1.15), 1)
+                    # Calibrate poppler glyph bbox height (ascender+descender ~1.19x PDF em size) to pypdf font size
+                    fs = round(max(6.0, (y_max - y_min) * 0.84), 1)
                     txt = " ".join((w.text or "").strip() for w in grp).strip()
                     if txt:
                         spans.append((round(x0, 1), y_pdf, fs, txt))
@@ -961,15 +1003,19 @@ def _extract_pdf_spans_uv_pypdf(
 def extract_pdf_spans(pdf_bytes: bytes, page_nums: list[int] | None = None) -> tuple[dict[int, dict[str, Any]], str]:
     """Extract (x, y, font_size, text) spans for selected PDF pages across Linux & macOS.
 
-    Prefers native `pdftotext -bbox-layout` when installed (releases Python's GIL on multi-core
-    machines during parallel collection), falling back to in-process `pypdf`.
+    Runs `pypdf` in a child process first so parallel flyer parsing releases Python's GIL
+    while keeping exact PDF font-size geometry, falling back to in-process `pypdf`,
+    sanitized `pdftotext -bbox-layout`, and `uv pypdf`.
     """
-    res = _extract_pdf_spans_pdftotext_bbox(pdf_bytes, page_nums)
+    res = _extract_pdf_spans_subprocess_pypdf(pdf_bytes, page_nums)
     if res is not None:
-        return res, "pdftotext-bbox"
+        return res, "pypdf-subproc"
     res = _extract_pdf_spans_inprocess_pypdf(pdf_bytes, page_nums)
     if res is not None:
         return res, "pypdf"
+    res = _extract_pdf_spans_pdftotext_bbox(pdf_bytes, page_nums)
+    if res is not None:
+        return res, "pdftotext-bbox"
     res = _extract_pdf_spans_uv_pypdf(pdf_bytes, page_nums)
     if res is not None:
         return res, "uv-pypdf"
@@ -1335,7 +1381,7 @@ def parse_lidl_leaflet_page(
     return items
 
 
-LEAFLET_CACHE_VERSION = 1
+LEAFLET_CACHE_VERSION = 2
 
 
 def _leaflet_cache_dir() -> Path:

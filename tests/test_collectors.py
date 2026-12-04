@@ -682,3 +682,34 @@ def test_asda_ms_waitrose_stop_uncached_pdps_after_throttle(monkeypatch: Any) ->
     with pytest.raises(RuntimeError, match="Waitrose PDP"):
         waitrose.collect(cached_records=None, workers=1)
     assert len(w_pdp_calls) == 1
+
+
+def test_xvfb_display_allocates_distinct_numbers_and_lidl_bbox_sanitizes_control_chars(monkeypatch: Any) -> None:
+    from albertwine.stores.gb.common import xvfb_display
+    from albertwine.stores.nl import lidl
+
+    with xvfb_display() as d1:
+        with xvfb_display() as d2:
+            assert d1 != d2
+    with xvfb_display() as d3:
+        assert d3 == d1
+
+    xml_with_bel = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<html><body><doc><page width="500" height="750"><flow><block><line>'
+        '<word xMin="37.0" yMin="326.9" xMax="100.0" yMax="338.9">*\x07Barolo</word>'
+        '<word xMin="104.0" yMin="326.9" xMax="150.0" yMax="338.9">Riserva</word>'
+        '</line></block></flow></page></doc></body></html>'
+    )
+
+    class FakeProc:
+        stdout = xml_with_bel
+
+    monkeypatch.setattr(lidl.shutil, "which", lambda name: "/usr/bin/pdftotext" if name == "pdftotext" else None)
+    monkeypatch.setattr(lidl.subprocess, "run", lambda *a, **kw: FakeProc())
+    out = lidl._extract_pdf_spans_pdftotext_bbox(b"%PDF-1.4", [1])
+    assert out is not None and 1 in out
+    spans = out[1]["spans"]
+    assert len(spans) == 1
+    assert spans[0][3] == "* Barolo Riserva"
+    assert 9.5 <= spans[0][2] <= 10.5

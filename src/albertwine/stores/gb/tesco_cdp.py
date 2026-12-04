@@ -89,16 +89,32 @@ async def eval_collect(ws_url: str, url: str) -> list:
 
         # Wait for Tesco's Akamai JS challenge (if shown) to resolve into the hydrated category page
         ready_deadline = time.time() + 18
+        hydrated = False
         while time.time() < ready_deadline:
             ready = await _eval(
                 "Boolean(document.readyState === 'complete' && document.querySelector('script[type=\"application/discover+json\"]'))"
             )
             if ready:
+                hydrated = True
                 break
             await asyncio.sleep(0.25)
 
+        if not hydrated:
+            diag = await _eval(
+                "JSON.stringify({url: location.href, title: document.title, snippet: (document.body?.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 240)})"
+            )
+            raise RuntimeError(f"Tesco page did not hydrate discover+json (possible Akamai block): {diag}")
+
         expr = f"({tesco.COLLECT})({json.dumps({'url': url})})"
         return await _eval(expr, await_promise=True)
+
+
+def _stderr_tail(path: Path, limit: int = 500) -> str:
+    try:
+        txt = path.read_text(encoding="utf-8", errors="replace").strip()
+        return txt[-limit:] if txt else ""
+    except OSError:
+        return ""
 
 
 def collect_sources(
@@ -109,44 +125,65 @@ def collect_sources(
     xvfb_bin = xvfb_run or os.environ.get("XVFB_RUN", "xvfb-run")
     port = free_port()
     prof = tempfile.mkdtemp(prefix="tesco-chrome-")
+    stderr_path = Path(prof) / "chrome-stderr.log"
     proc = None
+    stderr_fh = None
     try:
-        cmd = [
-            xvfb_bin,
-            "-a",
-            "-s",
-            "-screen 0 1366x900x24",
-            chrome_bin,
-            f"--user-data-dir={prof}",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-gpu-sandbox",
-            "--no-sandbox",
-            f"--remote-debugging-port={port}",
-            f"{tesco.URL}?page=1&count=96&sortBy=relevance",
-        ]
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        with common.xvfb_display() as display:
+            cmd = [
+                xvfb_bin,
+                "-n",
+                str(display),
+                "-s",
+                "-screen 0 1366x900x24",
+                chrome_bin,
+                f"--user-data-dir={prof}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-gpu-sandbox",
+                "--no-sandbox",
+                "--window-size=1366,900",
+                f"--remote-debugging-port={port}",
+                f"{tesco.URL}?page=1&count=96&sortBy=relevance",
+            ]
+            stderr_fh = stderr_path.open("w", encoding="utf-8")
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=stderr_fh, start_new_session=True)
 
-        ws_url = None
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            try:
-                targets = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2).read())
-                page = next((t for t in targets if t.get("type") == "page" and "tesco.com" in (t.get("url") or "")), None)
-                if page and page.get("webSocketDebuggerUrl") and "tesco" in (page.get("title") or "").lower():
-                    ws_url = page["webSocketDebuggerUrl"]
-                    break
-            except Exception:
-                pass
-            time.sleep(0.25)
+            ws_url = None
+            last_target: str | None = None
+            deadline = time.time() + 30
+            while time.time() < deadline:
+                if proc.poll() is not None:
+                    tail = _stderr_tail(stderr_path)
+                    raise RuntimeError(
+                        f"Tesco Chrome/Xvfb exited early (rc={proc.returncode}, display=:{display}): {tail}"
+                    )
+                try:
+                    targets = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2).read())
+                    page = next(
+                        (t for t in targets if t.get("type") == "page" and "tesco.com" in (t.get("url") or "")),
+                        None,
+                    )
+                    if page:
+                        last_target = f"title={page.get('title')!r} url={page.get('url')!r}"
+                        if page.get("webSocketDebuggerUrl"):
+                            ws_url = page["webSocketDebuggerUrl"]
+                            break
+                except Exception:
+                    pass
+                time.sleep(0.25)
 
-        if not ws_url:
-            raise RuntimeError("Timed out waiting for Tesco page in real Chrome under Xvfb")
+            if not ws_url:
+                tail = _stderr_tail(stderr_path)
+                detail = f"last_target=({last_target}) stderr={tail!r}" if (last_target or tail) else "no CDP target"
+                raise RuntimeError(f"Timed out waiting for Tesco page in real Chrome under Xvfb (display=:{display}, {detail})")
 
-        return asyncio.run(eval_collect(ws_url, tesco.URL))
+            return asyncio.run(eval_collect(ws_url, tesco.URL))
     finally:
         if proc is not None:
             stop(proc)
+        if stderr_fh is not None:
+            stderr_fh.close()
         shutil.rmtree(prof, ignore_errors=True)
 
 

@@ -1,14 +1,45 @@
 """Snapshot normalization and browser runner shared by the UK grocery collectors."""
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
 from tempfile import NamedTemporaryFile
+import threading
+from typing import Iterator
+
+_XVFB_LOCK = threading.Lock()
+_XVFB_IN_USE: set[int] = set()
+
+
+@contextmanager
+def xvfb_display() -> Iterator[int]:
+    """Reserve a free Xvfb display number so concurrent Chrome collectors never race on `xvfb-run -a`."""
+    base = 100 + (os.getpid() % 400)
+    chosen: int | None = None
+    with _XVFB_LOCK:
+        for offset in range(500):
+            cand = base + offset
+            if cand in _XVFB_IN_USE:
+                continue
+            if Path(f"/tmp/.X{cand}-lock").exists() or Path(f"/tmp/.X11-unix/X{cand}").exists():
+                continue
+            _XVFB_IN_USE.add(cand)
+            chosen = cand
+            break
+    if chosen is None:
+        raise RuntimeError("No free Xvfb display number available")
+    try:
+        yield chosen
+    finally:
+        with _XVFB_LOCK:
+            _XVFB_IN_USE.discard(chosen)
 
 
 MEASURE = r"(\d+(?:[.,]\d+)?)\s*(ml|cl|litres?|liters?|ltr|l)\b"
