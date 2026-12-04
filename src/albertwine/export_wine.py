@@ -143,8 +143,6 @@ def build_wine_site(
     matches, _ = replay_deltas(data_dir / "matches", drink="wine")
 
     raw_rows: list[dict[str, Any]] = []
-    gall_ah_by_vid: dict[tuple[int, int | None], dict[str, Any]] = {}
-    gall_ah_unmatched: list[dict[str, Any]] = []
     unclassified_count = 0
 
     # Loop over active listings (never silently drop new unclassified SKUs).
@@ -183,6 +181,7 @@ def build_wine_site(
         is_card_only = promo_elig in ("GALL_CARD", "CARD_ONLY")
         is_online_only = promo_elig == "ONLINE_ONLY"
 
+        card_price: float | None = None
         if bonus_start and str(bonus_start) > today_nl:
             if reg and reg > price and not is_multibuy and not is_card_only:
                 ub_obj: dict[str, Any] = {
@@ -211,6 +210,16 @@ def build_wine_site(
             bonus_end = None
             promo_label = None
             is_multibuy = False
+        elif is_card_only:
+            # Card-only discounts keep the regular shelf price as headline price_eur
+            if reg and reg > price + 0.001:
+                card_price = price
+                price = reg
+            elif raw.get("card_price_eur") is not None and float(raw["card_price_eur"]) < price - 0.001:
+                card_price = round(float(raw["card_price_eur"]), 2)
+            reg = None
+            is_offer = False
+            is_multibuy = False
         else:
             is_offer = bool(raw.get("is_offer") or (reg and reg > price) or promo_label)
 
@@ -228,8 +237,9 @@ def build_wine_site(
             rating = round(float(rating), 2) if rating is not None else None
 
         match_status = "matched" if vid else ("private_label" if c.get("own_label") else "unmatched")
-        store_out = "gall" if st == "gall_ah" else st
-        ah_sku = int(sku) if st in ("ah", "gall_ah") and sku.isdigit() else raw.get("ah_sku")
+        # Keep gall_ah listings under Albert Heijn (their actual storefront, URL, and basket)
+        store_out = "ah" if st == "gall_ah" else st
+        ah_sku = int(sku) if st in ("ah", "gall_ah") and sku.isdigit() else (raw.get("ah_sku") if st == "ah" else None)
         url = raw.get("product_url") or (f"https://www.ah.nl{raw['web_path']}" if raw.get("web_path") else None)
         img = raw.get("image_url") or raw.get("primary_image_url")
 
@@ -242,6 +252,10 @@ def build_wine_site(
         else:
             ordered_grapes = list(raw_grapes)
 
+        multibuy_desc = _clean_promo(raw.get("multibuy_desc") or promo_label) if is_multibuy else None
+        regular_out = reg if (reg and reg > price) else price
+        promo_out = price if (is_offer and not is_multibuy and reg and reg > price) else None
+
         row: dict[str, Any] = {
             "sku": int(sku) if sku.isdigit() else sku,
             "ah_sku": ah_sku,
@@ -253,15 +267,21 @@ def build_wine_site(
             "volume_ml": vol,
             "is_standard_75cl": is_75cl,
             "price_eur": price,
+            "regular_price_eur": regular_out,
+            "promo_price_eur": promo_out,
+            "card_price_eur": card_price,
             "price_per_75cl_eur": p75,
             "price_was_eur": reg,
             "is_offer": is_offer,
-            "is_bonus": is_offer,
+            "is_bonus": is_offer and not is_multibuy,
+            "is_online_only_offer": is_online_only and is_offer,
+            "promo_eligibility": promo_elig or None,
             "discount_desc": promo_label,
             "bonus_start_date": bonus_start,
             "bonus_end_date": bonus_end,
             "upcoming_bonus": upcoming_bonus,
             "is_multibuy": is_multibuy,
+            "multibuy_desc": multibuy_desc,
             "min_qualifying_qty": raw.get("min_qualifying_qty"),
             "multibuy_effective_unit_eur": raw.get("multibuy_effective_unit_eur"),
             "image_url": img,
@@ -284,52 +304,7 @@ def build_wine_site(
         row = {k: v for k, v in row.items() if v is not None and v is not False}
         row["is_standard_75cl"] = is_75cl
         row["match_status"] = match_status
-
-        if st == "gall_ah":
-            if vid:
-                gall_ah_by_vid[(int(vid), vol)] = row
-            else:
-                gall_ah_unmatched.append(row)
-        else:
-            raw_rows.append(row)
-
-    # Deduplicate gall_ah into gall.nl rows, attaching ah_sku and keeping lower active/upcoming price
-    merged_gall_vids: set[tuple[int, int | None]] = set()
-    for row in raw_rows:
-        if row["store"] == "gall" and row.get("vivino_wine_id"):
-            k = (row["vivino_wine_id"], row.get("volume_ml"))
-            if k in gall_ah_by_vid:
-                gah = gall_ah_by_vid[k]
-                row["ah_sku"] = gah.get("ah_sku")
-                if gah["price_eur"] < row["price_eur"]:
-                    row["price_eur"] = gah["price_eur"]
-                    row["price_per_75cl_eur"] = gah["price_per_75cl_eur"]
-                    if gah.get("price_was_eur"):
-                        row["price_was_eur"] = gah["price_was_eur"]
-                    if gah.get("is_bonus"):
-                        row["is_bonus"] = True
-                        row["is_offer"] = True
-                    if gah.get("discount_desc"):
-                        row["discount_desc"] = gah["discount_desc"]
-                gah_ub = gah.get("upcoming_bonus")
-                if gah_ub and gah_ub.get("price_eur") is not None:
-                    row_reg = (
-                        row.get("price_was_eur")
-                        if (row.get("price_was_eur") or 0) > row["price_eur"]
-                        else row["price_eur"]
-                    )
-                    if gah_ub["price_eur"] < row_reg - 0.001:
-                        cur_ub = row.get("upcoming_bonus")
-                        if not cur_ub or gah_ub["price_eur"] < cur_ub.get("price_eur", float("inf")):
-                            row["upcoming_bonus"] = gah_ub
-                if not row.get("image_url") and gah.get("image_url"):
-                    row["image_url"] = gah["image_url"]
-                merged_gall_vids.add(k)
-
-    for k, gah in gall_ah_by_vid.items():
-        if k not in merged_gall_vids:
-            raw_rows.append(gah)
-    raw_rows.extend(gall_ah_unmatched)
+        raw_rows.append(row)
 
     def chart_eligible(w: dict[str, Any]) -> bool:
         return (

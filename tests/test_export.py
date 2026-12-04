@@ -109,20 +109,174 @@ def test_wine_export_keeps_unclassified_and_merges_gall_ah(tmp_path: Path) -> No
     )
 
     summary = build_wine_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02")
-    assert summary["total_active_skus"] == 2  # gall_ah merged into gall, unclassified AH kept
+    assert summary["total_active_skus"] == 3  # gall and gall_ah stay separate per shop until shop choice is known
     assert summary["unclassified_skus"] == 1
-    assert summary["total_matched_eligible"] == 1
+    assert summary["total_matched_eligible"] == 2
     assert "ah" in summary["store_freshness"]
 
     wines = json.loads((out_dir / "wines.json").read_text(encoding="utf-8"))["wines"]
-    by_sku = {w["sku"]: w for w in wines}
-    assert by_sku[1001]["price_eur"] == 5.99
-    assert by_sku[1001]["ah_sku"] == 9001
-    assert by_sku[1001]["country"] == "Spain"
-    assert by_sku[1001]["region"] == "Castilla-La Mancha"
-    assert by_sku[1001]["main_grape"] == "Tempranillo"
-    assert by_sku[1001]["grapes"][0] == "Tempranillo"
-    assert by_sku[5001]["match_status"] == "unmatched"
+    by_pair = {(w["store"], w["sku"]): w for w in wines}
+    gall_row = by_pair[("gall", 1001)]
+    ah_row = by_pair[("ah", 9001)]
+    assert gall_row["price_eur"] == 7.99
+    assert gall_row.get("ah_sku") is None
+    assert gall_row["product_url"] == "https://www.gall.nl/1001"
+    assert ah_row["price_eur"] == 5.99
+    assert ah_row["ah_sku"] == 9001
+    assert ah_row["product_url"] == "https://www.ah.nl/producten/product/wi9001"
+    assert gall_row["country"] == "Spain"
+    assert gall_row["region"] == "Castilla-La Mancha"
+    assert gall_row["main_grape"] == "Tempranillo"
+    assert gall_row["grapes"][0] == "Tempranillo"
+    assert by_pair[("ah", 5001)]["match_status"] == "unmatched"
+
+
+def test_wine_export_keeps_card_only_discount_separate_from_shelf_price_and_preserves_multibuy(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    out_dir = tmp_path / "out_wine"
+
+    listings = {
+        ("gall", "wine", "105457"): {
+            "store": "gall",
+            "drink": "wine",
+            "sku": "105457",
+            "title": "Mirabeau Etoile Rosé",
+            "volume_ml": 750,
+            "price_eur": 18.29,
+            "regular_price_eur": 18.29,
+            "product_url": "https://www.gall.nl/mirabeau-etoile-rose-rose-75cl-105457.html",
+        },
+        ("gall_ah", "wine", "421907"): {
+            "store": "gall_ah",
+            "drink": "wine",
+            "sku": "421907",
+            "title": "Mirabeau Etoile Rosé",
+            "volume_ml": 750,
+            "price_eur": 16.46,
+            "regular_price_eur": 18.29,
+            "price_was_eur": 18.29,
+            "is_offer": True,
+            "promo_eligibility": "GALL_CARD",
+            "discount_desc": "10% Gall & Gall Kaartkorting",
+            "web_path": "/producten/product/wi421907",
+        },
+        ("dekamarkt", "wine", "6553"): {
+            "store": "dekamarkt",
+            "drink": "wine",
+            "sku": "6553",
+            "title": "I Am Cabernet Sauvignon",
+            "volume_ml": 750,
+            "price_eur": 5.29,
+            "regular_price_eur": 5.29,
+            "is_multibuy": True,
+            "min_qualifying_qty": 2,
+            "discount_desc": "2 voor 7,99",
+            "multibuy_effective_unit_eur": 4.0,
+            "product_url": "https://www.dekamarkt.nl/p/6553",
+        },
+        ("dirk", "wine", "6553"): {
+            "store": "dirk",
+            "drink": "wine",
+            "sku": "6553",
+            "title": "I Am Cabernet Sauvignon",
+            "volume_ml": 750,
+            "price_eur": 5.29,
+            "regular_price_eur": 5.29,
+            "product_url": "https://www.dirk.nl/p/6553",
+        },
+    }
+    matches = {
+        ("gall", "wine", "105457"): {
+            "store": "gall",
+            "drink": "wine",
+            "sku": "105457",
+            "sellable_wine": True,
+            "color": "rose",
+            "volume_ml": 750,
+            "vivino_wine_id": 500001,
+            "vivino_rating": 4.1,
+            "vivino_ratings_count": 5000,
+        },
+        ("gall_ah", "wine", "421907"): {
+            "store": "gall_ah",
+            "drink": "wine",
+            "sku": "421907",
+            "sellable_wine": True,
+            "color": "rose",
+            "volume_ml": 750,
+            "vivino_wine_id": 500001,
+            "vivino_rating": 4.1,
+            "vivino_ratings_count": 5000,
+        },
+        ("dekamarkt", "wine", "6553"): {
+            "store": "dekamarkt",
+            "drink": "wine",
+            "sku": "6553",
+            "sellable_wine": True,
+            "color": "red",
+            "volume_ml": 750,
+            "vivino_wine_id": 2141114,
+            "vivino_rating": 3.7,
+            "vivino_ratings_count": 12000,
+        },
+        ("dirk", "wine", "6553"): {
+            "store": "dirk",
+            "drink": "wine",
+            "sku": "6553",
+            "sellable_wine": True,
+            "color": "red",
+            "volume_ml": 750,
+            "vivino_wine_id": 2141114,
+            "vivino_rating": 3.7,
+            "vivino_ratings_count": 12000,
+        },
+    }
+    write_daily_delta(
+        data_dir / "listings",
+        "2026-12-04",
+        listings,
+        touched_scopes={("gall", "wine"), ("gall_ah", "wine"), ("dekamarkt", "wine"), ("dirk", "wine")},
+        status_lines=[
+            {"store": "gall", "drink": "wine", "seen": 1},
+            {"store": "gall_ah", "drink": "wine", "seen": 1},
+            {"store": "dekamarkt", "drink": "wine", "seen": 1},
+            {"store": "dirk", "drink": "wine", "seen": 1},
+        ],
+    )
+    write_daily_delta(
+        data_dir / "matches",
+        "2026-12-04",
+        matches,
+        touched_scopes={("gall", "wine"), ("gall_ah", "wine"), ("dekamarkt", "wine"), ("dirk", "wine")},
+        status_lines=[
+            {"store": "gall", "drink": "wine", "seen": 1},
+            {"store": "gall_ah", "drink": "wine", "seen": 1},
+            {"store": "dekamarkt", "drink": "wine", "seen": 1},
+            {"store": "dirk", "drink": "wine", "seen": 1},
+        ],
+    )
+
+    build_wine_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-04")
+    wines = json.loads((out_dir / "wines.json").read_text(encoding="utf-8"))["wines"]
+    by_pair = {(w["store"], w["sku"]): w for w in wines}
+    assert len(wines) == 4
+
+    gall_rose = by_pair[("gall", 105457)]
+    ah_rose = by_pair[("ah", 421907)]
+    assert gall_rose["price_eur"] == 18.29
+    assert gall_rose.get("card_price_eur") is None
+    assert gall_rose.get("ah_sku") is None
+    assert ah_rose["price_eur"] == 18.29  # shelf price stays headline
+    assert ah_rose["card_price_eur"] == 16.46
+    assert ah_rose["promo_eligibility"] == "GALL_CARD"
+    assert not ah_rose.get("is_offer")
+    assert not ah_rose.get("is_bonus")
+    assert ah_rose["product_url"] == "https://www.ah.nl/producten/product/wi421907"
+
+    deka = by_pair[("dekamarkt", 6553)]
+    assert deka["is_multibuy"] is True
+    assert deka["multibuy_desc"] == "2 voor 7,99"
+    assert deka["multibuy_effective_unit_eur"] == 4.0
 
 
 def test_vivino_country_and_grape_normalization() -> None:
