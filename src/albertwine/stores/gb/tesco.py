@@ -5,9 +5,9 @@ from albertwine.stores.gb.common import run, normalize, single_pack_price
 STORE = "tesco_uk"
 URL = "https://www.tesco.com/shop/en-GB/browse/groceries-and-essentials/drinks/beer-and-cider"
 COLLECT = r"""async ({url}) => {
-    async function read(page) {
+    async function read(page, count) {
         const target = new URL(url);
-        target.search = new URLSearchParams({page, count: 24, sortBy: 'relevance'});
+        target.search = new URLSearchParams({page, count, sortBy: 'relevance'});
         const response = await fetch(target, {signal: AbortSignal.timeout(30000)});
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         const data = doc.querySelector('script[type="application/discover+json"]');
@@ -39,14 +39,46 @@ COLLECT = r"""async ({url}) => {
         }).filter(Boolean);
         return {info: listing.info, products};
     }
-    const first = await read(1);
-    const pages = [first.products];
-    for (let page = 2; page <= Math.ceil(first.info.total / first.info.pageSize); page++) {
-        const result = await read(page);
-        if (Math.abs(result.info.total - first.info.total) > 25)
-            throw Error(`Tesco listing total drifted (${first.info.total} -> ${result.info.total})`);
-        pages.push(result.products);
+    let count = 48;
+    let first;
+    try {
+        first = await read(1, count);
+    } catch {
+        count = 24;
+        first = await read(1, count);
     }
+    const pageSize = first.info.pageSize || count;
+    const totalPages = Math.ceil(first.info.total / pageSize);
+    const byPage = new Map([[1, first.products]]);
+    const remaining = [];
+    for (let p = 2; p <= totalPages; p++) remaining.push(p);
+
+    // Polite small concurrency (3); fall back to sequential retry if Akamai rate-limits
+    let cursor = 0;
+    const retryPages = [];
+    const worker = async () => {
+        while (cursor < remaining.length) {
+            const p = remaining[cursor++];
+            try {
+                const res = await read(p, pageSize);
+                if (Math.abs(res.info.total - first.info.total) > 25)
+                    throw Error(`Tesco listing total drifted (${first.info.total} -> ${res.info.total})`);
+                byPage.set(p, res.products);
+            } catch (err) {
+                retryPages.push(p);
+            }
+        }
+    };
+    await Promise.all(Array.from({length: Math.min(3, remaining.length)}, worker));
+    for (const p of retryPages.sort((a, b) => a - b)) {
+        await new Promise(r => setTimeout(r, 400));
+        const res = await read(p, pageSize);
+        if (Math.abs(res.info.total - first.info.total) > 25)
+            throw Error(`Tesco listing total drifted (${first.info.total} -> ${res.info.total})`);
+        byPage.set(p, res.products);
+    }
+    const pages = [];
+    for (let p = 1; p <= totalPages; p++) pages.push(byPage.get(p));
     return [{url, total: first.info.total, pages}];
 }"""
 

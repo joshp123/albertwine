@@ -1,15 +1,25 @@
 # /// script
-# dependencies = ["playwright"]
+# dependencies = ["curl-cffi"]
 # ///
-"""Run with uv run ms_uk.py. Requires Playwright Chromium or --channel chrome."""
+"""Collect M&S UK beer & cider catalogue over HTTP with curl_cffi (no browser required).
 
-import os
+Selects the Southbank Place (SE1 7ND, store id 919) Foodhall via the `MS_FOOD_STORE`
+cookie, fetches category listings concurrently via `/food/_data/api/fetch-plp`, and
+reuses static PDP metadata (ABV, origin, brewer) from delta history for unchanged SKUs
+while fetching PDPs concurrently for any new or changed SKUs.
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import json
 import re
-from urllib.parse import urlencode, urljoin
+import threading
+from typing import Any
+from urllib.parse import quote, urlencode, urljoin
 
-from playwright.sync_api import sync_playwright
+from curl_cffi import requests as cffi_requests
 
-from albertwine.stores.gb.catalogue import fetch, first_match, money, next_data, normalized, parser_for, write_snapshot
+from albertwine.stores.gb.catalogue import first_match, money, normalized, parser_for, write_snapshot
 
 STORE = "ms_uk"
 BASE = "https://www.marksandspencer.com"
@@ -17,6 +27,11 @@ AISLE = f"{BASE}/food/l/drinks/alcoholic-drinks"
 IMAGE = "https://assets.digitalcontent.marksandspencer.app/image/upload/w_420,q_auto,f_auto/"
 POSTCODE = "SE1 7ND"
 FOODHALL = "SOUTHBANK PLACE"
+STORE_ID = "919"
+STORE_COOKIE_VAL = quote(json.dumps({"id": STORE_ID, "name": FOODHALL}, separators=(",", ":")))
+HEADERS = {"Accept-Language": "en-GB,en;q=0.9"}
+
+NEXT_DATA_RE = re.compile(r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 
 # The product text omits these pack labels. Tie them to the exact image asset
 # so a replacement pack falls back to the live page data.
@@ -32,7 +47,23 @@ PACK_LABELS = {
 PLACE = r"(?-i:[A-Z])[\w'-]*(?: (?-i:[A-Z])[\w'-]*)*"
 
 
-def product_details(product, description):
+def _make_session() -> cffi_requests.Session:
+    sess = cffi_requests.Session(impersonate="chrome131")
+    sess.cookies.set("MS_FOOD_STORE", STORE_COOKIE_VAL, domain="www.marksandspencer.com")
+    return sess
+
+
+def _extract_view_model(url: str, html: str) -> dict[str, Any]:
+    m = NEXT_DATA_RE.search(html)
+    if not m:
+        raise RuntimeError(f"{url}: missing __NEXT_DATA__ payload")
+    vm = (json.loads(m.group(1)).get("props") or {}).get("pageProps", {}).get("viewModel")
+    if not isinstance(vm, dict):
+        raise RuntimeError(f"{url}: missing viewModel in __NEXT_DATA__")
+    return vm
+
+
+def product_details(product: dict[str, Any], description: str) -> tuple[str, float | None, str | None, str | None]:
     abv = first_match(
         r"\b(\d+(?:\.\d+)?)\s*%\s*(?:a\.?b\.?v\.?|alcohol|(?:ipa|lager|cider|beer|stout)\b)",
         description,
@@ -47,14 +78,15 @@ def product_details(product, description):
         origin = "Spain"
     brewer = first_match(
         r"\bin collaboration with (?:[\w -]+-based Brewery, )?"
-        r"((?-i:[A-Z])[^,.;]+)", description,
+        r"((?-i:[A-Z])[^,.;]+)",
+        description,
     ) or first_match(
         r"\b(?:brewed(?: in [^,.;]+)? by|at the award-winning) "
         r"(?:(?:the esteemed|the masters at) )?((?-i:[A-Z])[^,.;]+?)(?= in |[,.;]|$)",
         description,
     )
     size = product.get("weight") or ""
-    pack = PACK_LABELS.get(product["imageUrl"])
+    pack = PACK_LABELS.get(product.get("imageUrl") or "")
     if pack:
         size, pack_abv, pack_origin, pack_brewer = pack
         abv = abv or pack_abv
@@ -63,112 +95,234 @@ def product_details(product, description):
     return size, float(abv) if abv is not None else None, origin, brewer
 
 
-
-def select_store(page):
-    next_data(page, f"{AISLE}/beer")
-    for name in ("Reject all", "Reject all cookies", "Accept all cookies"):
-        button = page.get_by_role("button", name=name, exact=True)
-        if button.is_visible():
-            button.click()
-            break
-    page.get_by_role("button", name="Select your store").click()
-    location = page.locator("#searchTextInput")
-    location.fill(POSTCODE)
-    location.press("Enter")
-    page.get_by_text(FOODHALL, exact=False).last.wait_for()
-    page.get_by_role("button", name="Select Store", exact=True).click()
-    page.get_by_text(FOODHALL, exact=True).first.wait_for()
-    page.get_by_text(re.compile(r"^£\d+\.\d{2}$")).first.wait_for()
-
-
-def listing(page, category, category_id):
-    products = {}
-    number = 1
-    while True:
-        query = urlencode({"categoryId": category_id, "page": number})
-        data = fetch(page, f"{BASE}/food/_data/api/fetch-plp?{query}")
-        pagination = data["pagination"]
-        for group in data["productLists"].values():
-            for product in group:
-                products[product["id"]] = product
-        if number >= pagination["totalPages"]:
-            break
-        number += 1
-    total = pagination["totalItems"]
-    if len(products) != total:
-        raise RuntimeError(f"{category}: found {len(products)} of {total} products")
-    print(f"{category}: {total} catalogue products", flush=True)
-    return products, total
-
-
-def normalize_product(page, product, category):
+def _normalize_from_parts(
+    product: dict[str, Any],
+    category: str,
+    *,
+    size: str,
+    abv: float | None,
+    origin: str | None,
+    brewer: str | None,
+    description: str = "",
+) -> dict[str, Any]:
     url = urljoin(BASE, product["seoUrl"])
-    result = fetch(page, url, detail_key="viewModel")
-    detail = result["product"]
-    description = " ".join(filter(None, (detail.get("description"), detail.get("descriptionExpanded"))))
-    size, abv, origin, brewer = product_details(product, description)
     prices = re.findall(r"£\s*(\d+(?:\.\d+)?)", product.get("price") or "")
     if len(prices) > 1:
         raise ValueError(f"Unexpected M&S price for {product['id']}: {product['price']}")
     price = money(product.get("price"))
     stock = (product.get("stockLevelIndicator") or {}).get("trackingValue")
-    offer = ", ".join(label.get("text", "") for label in product["labels"] if isinstance(label, dict) and label.get("text")) or None
+    offer = ", ".join(
+        label.get("text", "")
+        for label in product.get("labels") or []
+        if isinstance(label, dict) and label.get("text")
+    ) or None
     return normalized(
-        store=STORE, sku=product["id"], title=product["title"],
-        brand=product["brand"] or "M&S", category=category, size=size, abv=abv, origin=origin, brewer=brewer,
-        in_stock=stock in {"in_stock", "low_stock"}, price=price, regular=price,
-        was=None, offer=offer, image=urljoin(IMAGE, product["imageUrl"]) if product["imageUrl"] else None,
-        url=url, description=description,
+        store=STORE,
+        sku=product["id"],
+        title=product["title"],
+        brand=product.get("brand") or "M&S",
+        category=category,
+        size=size,
+        abv=abv,
+        origin=origin,
+        brewer=brewer,
+        in_stock=stock in {"in_stock", "low_stock"},
+        price=price,
+        regular=price,
+        was=None,
+        offer=offer,
+        image=urljoin(IMAGE, product["imageUrl"]) if product.get("imageUrl") else None,
+        url=url,
+        description=description,
     )
 
 
-def collect(*, executable_path=None, channel=None):
-    launch_kwargs = {}
-    exe = executable_path or os.environ.get("CHROMIUM_BIN", "").strip()
-    if exe:
-        launch_kwargs["executable_path"] = exe
-    elif channel:
-        launch_kwargs["channel"] = channel
-    with sync_playwright() as playwright, playwright.chromium.launch(**launch_kwargs) as browser:
-        page = browser.new_page()
-        select_store(page)
-        categories = {}
-        unique = {}
-        for category, path in [
-            ("beer", "beer"), ("cider", "cider"),
-            ("beer", "beer/no-and-low-alcohol-beer"),
-        ]:
-            url = f"{AISLE}/{path}"
-            category_id = fetch(page, url, detail_key="viewModel")["product"]["categoryId"]
-            products, categories[path] = listing(page, path, category_id)
-            for sku, product in products.items():
-                if sku not in unique or (not unique[sku][0]["price"] and product["price"]):
-                    unique[sku] = product, category
-        if not any(product["price"] for product, _ in unique.values()):
-            raise RuntimeError(f"M&S returned no shelf prices for {FOODHALL}")
+def collect(
+    *,
+    executable_path: str | None = None,
+    channel: str | None = None,
+    cached_records: dict[str, dict[str, Any]] | None = None,
+    workers: int = 12,
+) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, tuple[dict[str, Any], str]], list[dict[str, Any]]]:
+    del executable_path, channel  # no browser needed
+    tls = threading.local()
 
-        beers, unpriced = [], []
-        for product, category in unique.values():
-            row = normalize_product(page, product, category)
-            (beers if row["price_gbp"] is not None else unpriced).append(row)
+    def _sess() -> cffi_requests.Session:
+        s = getattr(tls, "s", None)
+        if s is None:
+            s = _make_session()
+            tls.s = s
+        return s
+
+    cat_specs = [
+        ("beer", "beer"),
+        ("cider", "cider"),
+        ("beer", "beer/no-and-low-alcohol-beer"),
+    ]
+
+    def _fetch_cat_id(path: str) -> tuple[str, str]:
+        url = f"{AISLE}/{path}"
+        r = _sess().get(url, headers=HEADERS, timeout=25)
+        if r.status_code != 200:
+            raise RuntimeError(f"M&S HTTP {r.status_code} on {url}")
+        vm = _extract_view_model(url, r.text)
+        cid = vm.get("categoryId") or (vm.get("product") or {}).get("categoryId")
+        if not cid:
+            raise RuntimeError(f"M&S missing categoryId on {url}")
+        return path, str(cid)
+
+    def _fetch_plp_page(cid: str, page_num: int) -> dict[str, Any]:
+        query = urlencode({"categoryId": cid, "page": page_num})
+        url = f"{BASE}/food/_data/api/fetch-plp?{query}"
+        r = _sess().get(url, headers=HEADERS, timeout=25)
+        if r.status_code != 200:
+            raise RuntimeError(f"M&S HTTP {r.status_code} on {url}")
+        return r.json()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(cat_specs)) as pool:
+        cat_ids = dict(pool.map(lambda c: _fetch_cat_id(c[1]), cat_specs))
+
+    # Fetch page 1 of all categories concurrently, then remaining pages concurrently
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(cat_specs)) as pool:
+        first_pages = dict(
+            zip(
+                (p for _, p in cat_specs),
+                pool.map(lambda c: _fetch_plp_page(cat_ids[c[1]], 1), cat_specs),
+            )
+        )
+
+    extra_tasks: list[tuple[str, str, int]] = []
+    pages_by_path: dict[str, list[dict[str, Any]]] = {}
+    for _cat, path in cat_specs:
+        d1 = first_pages[path]
+        pages_by_path[path] = [d1]
+        tp = int((d1.get("pagination") or {}).get("totalPages") or 1)
+        for pg in range(2, tp + 1):
+            extra_tasks.append((path, cat_ids[path], pg))
+
+    if extra_tasks:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(extra_tasks))) as pool:
+            futs = {pool.submit(_fetch_plp_page, cid, pg): (path, pg) for path, cid, pg in extra_tasks}
+            extra_by_path: dict[str, dict[int, dict[str, Any]]] = {}
+            for fut in concurrent.futures.as_completed(futs):
+                path, pg = futs[fut]
+                extra_by_path.setdefault(path, {})[pg] = fut.result()
+            for path, pmap in extra_by_path.items():
+                for pg in sorted(pmap):
+                    pages_by_path[path].append(pmap[pg])
+
+    categories: dict[str, int] = {}
+    unique: dict[str, tuple[dict[str, Any], str]] = {}
+    for category, path in cat_specs:
+        products: dict[str, dict[str, Any]] = {}
+        total = 0
+        for data in pages_by_path[path]:
+            total = int((data.get("pagination") or {}).get("totalItems") or total)
+            for group in (data.get("productLists") or {}).values():
+                for product in group:
+                    products[product["id"]] = product
+        if len(products) != total:
+            raise RuntimeError(f"{path}: found {len(products)} of {total} products")
+        categories[path] = total
+        for sku, product in products.items():
+            if sku not in unique or (not unique[sku][0].get("price") and product.get("price")):
+                unique[sku] = (product, category)
+
+    if not any(product.get("price") for product, _ in unique.values()):
+        raise RuntimeError(f"M&S returned no shelf prices for {FOODHALL}")
+
+    # Determine which SKUs can reuse static PDP metadata vs need live PDP fetch
+    need_pdp: list[tuple[str, dict[str, Any], str]] = []
+    rows_by_sku: dict[str, dict[str, Any]] = {}
+
+    for sku, (product, category) in unique.items():
+        prev = cached_records.get(sku) if cached_records else None
+        plp_weight = product.get("weight") or ""
+        pack_override = PACK_LABELS.get(product.get("imageUrl") or "")
+        expected_size = pack_override[0] if pack_override else plp_weight
+        if (
+            prev is not None
+            and prev.get("title") == product.get("title")
+            and (prev.get("size") or "") == expected_size
+            and prev.get("unit_ml") is not None
+        ):
+            size = prev.get("size") or expected_size
+            abv = prev.get("abv")
+            origin = prev.get("origin")
+            brewer = prev.get("brewer")
+            row = _normalize_from_parts(
+                product,
+                category,
+                size=size,
+                abv=abv,
+                origin=origin,
+                brewer=brewer,
+            )
+            # Preserve exact description-derived pack_count / unit_ml / volume_l if weight omitted pack count
+            if row.get("pack_count") != prev.get("pack_count") or row.get("unit_ml") != prev.get("unit_ml"):
+                row["pack_count"] = prev["pack_count"]
+                row["unit_ml"] = prev["unit_ml"]
+                row["volume_l"] = prev.get("volume_l")
+                if row.get("volume_l") and row.get("price_gbp") is not None:
+                    row["gbp_per_litre"] = round(row["price_gbp"] / row["volume_l"], 2)
+            rows_by_sku[sku] = row
+        else:
+            need_pdp.append((sku, product, category))
+
+    def _fetch_pdp(item: tuple[str, dict[str, Any], str]) -> tuple[str, dict[str, Any]]:
+        sku, product, category = item
+        url = urljoin(BASE, product["seoUrl"])
+        r = _sess().get(url, headers=HEADERS, timeout=25)
+        if r.status_code != 200:
+            raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
+        detail = _extract_view_model(url, r.text)
+        description = " ".join(filter(None, (detail.get("description"), detail.get("descriptionExpanded"))))
+        size, abv, origin, brewer = product_details(product, description)
+        return sku, _normalize_from_parts(
+            product,
+            category,
+            size=size,
+            abv=abv,
+            origin=origin,
+            brewer=brewer,
+            description=description,
+        )
+
+    if need_pdp:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(need_pdp)))) as pool:
+            for sku, row in pool.map(_fetch_pdp, need_pdp):
+                rows_by_sku[sku] = row
+
+    beers: list[dict[str, Any]] = []
+    unpriced: list[dict[str, Any]] = []
+    for sku in unique:
+        row = rows_by_sku[sku]
+        (beers if row["price_gbp"] is not None else unpriced).append(row)
     return beers, categories, unique, unpriced
 
 
-def main():
+def main() -> None:
     parser = parser_for(STORE)
-    parser.add_argument("--channel", help="Browser channel, e.g. chrome")
-    parser.add_argument("--executable-path", help="Path to Chromium/Chrome executable")
+    parser.add_argument("--channel", help="Ignored (HTTP collector)")
+    parser.add_argument("--executable-path", help="Ignored (HTTP collector)")
     args = parser.parse_args()
     beers, categories, unique, unpriced = collect(
         executable_path=args.executable_path,
         channel=args.channel,
     )
-    write_snapshot(args.output, STORE, {
-        "store_name": FOODHALL, "store_postcode": POSTCODE,
-        "category_counts": categories, "catalogue_count": len(unique),
-        "unpriced_count": len(unpriced),
-        "unpriced_products": unpriced,
-    }, beers)
+    write_snapshot(
+        args.output,
+        STORE,
+        {
+            "store_name": FOODHALL,
+            "store_postcode": POSTCODE,
+            "category_counts": categories,
+            "catalogue_count": len(unique),
+            "unpriced_count": len(unpriced),
+            "unpriced_products": unpriced,
+        },
+        beers,
+    )
 
 
 if __name__ == "__main__":

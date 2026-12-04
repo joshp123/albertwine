@@ -120,12 +120,12 @@ def collect_sources(
                     break
             except Exception:
                 pass
-            time.sleep(0.75)
+            time.sleep(0.25)
 
         if not ws_url:
             raise RuntimeError("Timed out waiting for Tesco page in real Chrome under Xvfb")
 
-        time.sleep(2.5)
+        time.sleep(1.0)
         return asyncio.run(eval_collect(ws_url, tesco.URL))
     finally:
         if proc is not None:

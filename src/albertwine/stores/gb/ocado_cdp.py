@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Collect the Ocado beer catalogue in real Google Chrome under Xvfb via raw CDP.
+"""Collect the Ocado UK beer & cider catalogue in real Chrome via raw CDP + v6 JSON API.
 
-Ocado answers Playwright's bundled Chromium with an AWS WAF challenge page, so the
-React catalogue never renders. Real Chrome under Xvfb completes the challenge on load
-and serves the same listing. This collector drives that browser over CDP, reuses the
-listing and detail expressions from ocado_uk.py, and pipes the capture into it for
-normalization. Written by AI on 2026.11.29 by model gemini 4 neon.
+Ocado's AWS WAF blocks plain HTTP clients, so we open ONE Chrome tab (under Xvfb on
+Linux, or `--headless=new` on macOS) to clear the WAF challenge in ~2s, then call
+Ocado's own `/api/webproductpagews/v6/product-pages` and `PUT /v6/products` JSON APIs
+concurrently across all 3 categories (no DOM scrolling). Static PDP metadata (`abv`,
+`origin`, `brewer`, canonical URL, box-contents size) is reused from delta history for
+unchanged SKUs and fetched concurrently inside Chrome only for new or changed SKUs.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -24,10 +24,209 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import websockets
 
 from albertwine.stores.gb import asda_ocado_common, ocado
+
+CATEGORY_IDS = {
+    "beer": "964da0b4-6d94-4958-8442-1aa908da8167",
+    "cider": "76df5c85-fd00-4e2c-b750-1722857e7ca4",
+    "low-alcohol": "c0dcd96b-d76c-4d0c-91ae-8554278daee2",
+}
+
+API_LIST_JS = r"""
+async (catIds) => {
+    const st = window.__INITIAL_STATE__;
+    const csrf = st?.session?.csrf?.token;
+    if (!csrf) throw new Error('Missing Ocado CSRF token in __INITIAL_STATE__');
+    const hdrs = {
+        'X-CSRF-TOKEN': csrf,
+        'accept': 'application/json; charset=utf-8',
+        'content-type': 'application/json; charset=utf-8',
+    };
+
+    const fetchCategory = async (name, catId) => {
+        const ids = new Set();
+        const ents = {};
+        let pageToken = null;
+        let reported = null;
+        let pages = 0;
+        do {
+            const qs = new URLSearchParams({
+                categoryId: catId,
+                tag: 'web',
+                maxPageSize: '300',
+                maxProductsToDecorate: '300',
+                includeAdditionalPageInfo: String(!pageToken),
+            });
+            if (pageToken) qs.set('pageToken', pageToken);
+            const resp = await fetch('/api/webproductpagews/v6/product-pages?' + qs.toString(), {headers: hdrs});
+            if (!resp.ok) throw new Error(`Ocado ${name} HTTP ${resp.status}`);
+            const data = await resp.json();
+            reported = reported
+                ?? data.additionalPageInfo?.currentCategory?.productCount
+                ?? data.currentCategory?.productCount
+                ?? data.metadata?.totalProducts
+                ?? data.totalProducts;
+            for (const g of data.productGroups || []) {
+                for (const p of g.decoratedProducts || []) {
+                    if (p?.productId) { ids.add(p.productId); ents[p.productId] = p; }
+                }
+                for (const id of [...(g.products || []), ...(g.otherProductIds || [])]) {
+                    if (typeof id === 'string') ids.add(id);
+                    else if (id?.productId) { ids.add(id.productId); ents[id.productId] = id; }
+                }
+            }
+            if (data.entities?.product) {
+                for (const p of Object.values(data.entities.product)) {
+                    if (p?.productId) ents[p.productId] = p;
+                }
+            }
+            const nextTok = data.metadata?.nextPageToken || data.nextPageToken || null;
+            pageToken = (nextTok && nextTok !== pageToken) ? nextTok : null;
+            pages++;
+        } while (pageToken && pages < 15);
+        return {name, reported, ids: [...ids], ents, pages};
+    };
+
+    const catResults = await Promise.all(
+        Object.entries(catIds).map(([name, catId]) => fetchCategory(name, catId))
+    );
+
+    const allEnts = {};
+    const allIds = new Set();
+    for (const r of catResults) {
+        Object.assign(allEnts, r.ents);
+        for (const id of r.ids) allIds.add(id);
+    }
+
+    const missing = [...allIds].filter(id => !allEnts[id]);
+    if (missing.length) {
+        const chunks = [];
+        for (let i = 0; i < missing.length; i += 300) chunks.push(missing.slice(i, i + 300));
+        const putBatches = await Promise.all(chunks.map(async ch => {
+            const resp = await fetch('/api/webproductpagews/v6/products', {
+                method: 'PUT', headers: hdrs, body: JSON.stringify(ch),
+            });
+            if (!resp.ok) throw new Error(`Ocado PUT /v6/products HTTP ${resp.status}`);
+            return await resp.json();
+        }));
+        for (const batch of putBatches) {
+            const arr = Array.isArray(batch)
+                ? batch
+                : (batch.products || Object.values(batch.entities?.product || {}));
+            for (const p of arr) if (p?.productId) allEnts[p.productId] = p;
+        }
+    }
+
+    const toRow = product => {
+        const path = product.categoryPath || [];
+        const sizeVal = product.packSizeDescription || product.size?.value || '';
+        const currentAmt = product.promoPrice?.amount ?? product.price?.current?.amount ?? product.price?.amount;
+        const origAmt = product.promoPrice?.amount ? product.price?.amount : product.price?.original?.amount;
+        if (path.includes('Fizzy Drinks')
+            || (path.length > 1 && !path.slice(1).some(x => /\bbeer\b|lager|\bale\b|stout|porter|\bcider\b/i.test(x)))
+            || /equipment|glassware/i.test(product.name || '')
+            || !currentAmt) return null;
+        if (path.some(x => /equipment/i.test(x)) && !sizeVal.match(/\d\s*(?:ml|cl|l)\b/i)) return null;
+        const unitObj = product.promoUnitPrice || product.unitPrice || product.price?.unit;
+        const unitLabel = unitObj?.unit || unitObj?.label || '';
+        const unitAmt = unitObj?.price?.amount ?? unitObj?.current?.amount ?? null;
+        const promos = product.promotions || product.offers || (product.offer ? [product.offer] : []);
+        return {
+            sku: product.retailerProductId,
+            title: product.name,
+            brand: product.brand,
+            category: path.slice(1).join(' / '),
+            size: sizeVal,
+            price: currentAmt,
+            previous: origAmt || null,
+            retailer_per_litre: unitLabel.endsWith('.per.litre') ? unitAmt : null,
+            in_stock: product.available === true,
+            offer: [...new Set(promos.map(offer => offer?.description).filter(Boolean))].join(' / '),
+            image: product.image?.src,
+            url: location.origin + '/products/beer/' + product.retailerProductId,
+        };
+    };
+
+    const rowsBySku = {};
+    const counts = {};
+    for (const r of catResults) {
+        let kept = 0;
+        for (const id of r.ids) {
+            const p = allEnts[id];
+            if (!p) continue;
+            const row = toRow(p);
+            if (!row) continue;
+            kept++;
+            if (!rowsBySku[row.sku]) rowsBySku[row.sku] = row;
+        }
+        counts[r.name] = {listed: r.ids.length, reported: r.reported, kept};
+    }
+    return {counts, rows: Object.values(rowsBySku)};
+}
+"""
+
+FAST_DETAIL_JS = r"""
+async rows => {
+    const result = {};
+    let cursor = 0;
+    let blocked;
+    let failures = 0;
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const worker = async () => {
+        while (!blocked && cursor < rows.length) {
+            const {sku, url} = rows[cursor++];
+            try {
+                let response, doc;
+                for (let attempt = 0; attempt < 3; attempt++) {
+                    response = await fetch(url);
+                    doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+                    const challenge = response.headers.get('x-amzn-waf-action') ||
+                        /verify that you.re not a robot|verify you are human/i.test(doc.body.textContent);
+                    if (challenge) {
+                        blocked = 'HTTP ' + response.status + ' ' + doc.title;
+                        break;
+                    }
+                    if (![429, 503].includes(response.status)) break;
+                    await pause(1000 * (attempt + 1));
+                }
+                if (blocked) break;
+                if (!response.ok) {
+                    result[sku] = {error: response.status};
+                    if (++failures > 25) blocked = 'HTTP ' + response.status + ' on ' + url;
+                    continue;
+                }
+                failures = 0;
+                const fields = Object.fromEntries([...doc.querySelectorAll('main h2')].map(
+                    heading => [heading.textContent.trim().toLowerCase(), heading.nextElementSibling?.textContent.trim()]));
+                const brewed = [fields.manufacturer, fields['manufacturer address'], fields['brand details']]
+                    .filter(Boolean).join('\n');
+                const contents = (fields['other information'] || '').match(
+                    /Box Contents:\s*([\s\S]*?)(?:Storage:|Distributor:|Full Product Name:|$)/i)?.[1];
+                const sizes = [...(contents || '').matchAll(/\b(\d+(?:\.\d+)?\s*(?:ml|cl|l))\b/gi)]
+                    .map(match => match[1].replace(/\s/g, '').toLowerCase());
+                const size = sizes.length && sizes.every(entry => entry === sizes[0])
+                    ? sizes.length + ' x ' + sizes[0] : undefined;
+                result[sku] = {
+                    url: doc.querySelector('link[rel=canonical]')?.href || response.url,
+                    origin: fields['country of origin'], abv: fields['alcohol by volume'], size,
+                    brewer: brewed.match(/brewed by\s*:?\s*([^,.\n]+)/i)?.[1]?.trim(),
+                };
+            } catch (error) {
+                result[sku] = {error: String(error)};
+                if (++failures > 25) blocked = String(error);
+            }
+            await pause(40);
+        }
+    };
+    await Promise.all(Array.from({length: Math.min(8, Math.max(1, rows.length))}, worker));
+    if (blocked) throw new Error(blocked);
+    return result;
+}
+"""
 
 
 def free_port() -> int:
@@ -37,7 +236,7 @@ def free_port() -> int:
 
 
 def stop(process: subprocess.Popen) -> None:
-    """Kill the whole xvfb-run tree; terminating the wrapper alone leaves Chrome running."""
+    """Kill the whole xvfb-run/Chrome tree; terminating the wrapper alone leaves Chrome running."""
 
     def signal_group(number: int) -> bool:
         try:
@@ -59,8 +258,8 @@ def stop(process: subprocess.Popen) -> None:
 
 
 class DevTools:
-    def __init__(self, socket) -> None:
-        self.socket = socket
+    def __init__(self, ws: Any) -> None:
+        self.socket = ws
         self.calls = 0
 
     async def call(self, method: str, params: dict | None = None) -> dict:
@@ -81,29 +280,21 @@ class DevTools:
                 "expression": expression,
                 "awaitPromise": True,
                 "returnByValue": True,
-                "timeout": 300000,
+                "timeout": 180000,
             },
         )
         if details := result.get("exceptionDetails"):
             raise RuntimeError(f"page error: {details.get('exception', {}).get('description') or details.get('text')}")
         return result["result"].get("value")
 
-    async def open(self, url: str, timeout: float = 90) -> None:
-        await self.call("Page.navigate", {"url": url})
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            state = await self.evaluate(
-                "({ready: document.readyState, path: location.pathname, main: !!document.querySelector('main')})"
-            )
-            if state["ready"] == "complete" and state["main"] and state["path"].startswith("/categories/"):
-                return
-            await asyncio.sleep(0.5)
-        raise RuntimeError(f"{url}: catalogue did not render in real Chrome")
 
-
-async def collect(port: int) -> dict:
+async def collect(
+    port: int,
+    *,
+    cached_records: dict[str, dict[str, Any]] | None = None,
+) -> dict:
     socket_url = None
-    deadline = time.time() + 40
+    deadline = time.time() + 30
     while time.time() < deadline and not socket_url:
         try:
             targets = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2).read())
@@ -112,75 +303,134 @@ async def collect(port: int) -> dict:
         except Exception:
             pass
         if not socket_url:
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(0.2)
     if not socket_url:
-        raise RuntimeError("Timed out waiting for the Ocado tab in real Chrome under Xvfb")
+        raise RuntimeError("Timed out waiting for the Ocado tab in Chrome")
 
     async with websockets.connect(socket_url, max_size=200_000_000) as channel:
         devtools = DevTools(channel)
-        await devtools.call("Page.enable")
-        rows: dict[str, dict] = {}
-        counts: dict[str, dict] = {}
-        for name, url in ocado.CATEGORIES.items():
-            await devtools.open(url)
-            data = await devtools.evaluate(f"({ocado.LIST})()")
-            counts[name] = {"listed": data["listed"], "reported": data.get("reported"), "kept": len(data["rows"])}
-            for row in data["rows"]:
-                rows.setdefault(row["sku"], row)
-        details = await devtools.evaluate(f"({ocado.DETAIL})({json.dumps(list(rows.values()))})")
+        # Wait for initial WAF clearance + __INITIAL_STATE__ hydration
+        ready_deadline = time.time() + 45
+        while time.time() < ready_deadline:
+            ready = await devtools.evaluate(
+                "Boolean(document.readyState === 'complete' && window.__INITIAL_STATE__?.session?.csrf?.token)"
+            )
+            if ready:
+                break
+            await asyncio.sleep(0.2)
+        else:
+            raise RuntimeError("Ocado did not finish initial page load / WAF clearance")
 
-    for sku, row in rows.items():
-        row["details"] = details[sku]
+        listing = await devtools.evaluate(f"({API_LIST_JS})({json.dumps(CATEGORY_IDS)})")
+        rows: list[dict[str, Any]] = list(listing["rows"])
+        counts: dict[str, dict[str, Any]] = listing["counts"]
+
+        need_pdp: list[dict[str, Any]] = []
+        reused_details = 0
+        for row in rows:
+            sku = str(row["sku"])
+            prev = cached_records.get(sku) if cached_records else None
+            if (
+                row.get("in_stock")
+                and prev is not None
+                and prev.get("title") == row.get("title")
+                and ((row.get("size") or "") == (prev.get("size") or "") or prev.get("unit_ml") is not None)
+            ):
+                row["details"] = {
+                    "url": prev.get("product_url"),
+                    "origin": prev.get("origin"),
+                    "abv": prev.get("abv"),
+                    "brewer": prev.get("brewer"),
+                    "size": prev.get("size") if not row.get("size") else None,
+                }
+                reused_details += 1
+            elif row.get("in_stock"):
+                need_pdp.append({"sku": sku, "url": row["url"]})
+            else:
+                row["details"] = {}
+
+        fetched_details: dict[str, dict[str, Any]] = {}
+        if need_pdp:
+            fetched_details = await devtools.evaluate(f"({FAST_DETAIL_JS})({json.dumps(need_pdp)})")
+            for row in rows:
+                sku = str(row["sku"])
+                if sku in fetched_details:
+                    row["details"] = fetched_details[sku]
+
     return {
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "meta": {"catalogues": counts, "details_retrieved": sum("error" not in d for d in details.values())},
-        "rows": list(rows.values()),
+        "meta": {
+            "catalogues": counts,
+            "details_reused": reused_details,
+            "details_retrieved": sum("error" not in d for d in fetched_details.values()),
+        },
+        "rows": rows,
     }
+
+
+def _resolve_chrome(chrome: str | None) -> str:
+    if chrome:
+        return chrome
+    env_bin = os.environ.get("CHROME_BIN", "").strip()
+    if env_bin:
+        return env_bin
+    mac_chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    if sys.platform == "darwin" and Path(mac_chrome).exists():
+        return mac_chrome
+    return "google-chrome-stable"
 
 
 def collect_capture(
     chrome: str | None = None,
     xvfb_run: str | None = None,
+    *,
+    cached_records: dict[str, dict[str, Any]] | None = None,
 ) -> dict:
-    chrome_bin = chrome or os.environ.get("CHROME_BIN", "google-chrome-stable")
-    xvfb_bin = xvfb_run or os.environ.get("XVFB_RUN", "xvfb-run")
+    chrome_bin = _resolve_chrome(chrome)
+    xvfb_bin = xvfb_run or os.environ.get("XVFB_RUN", "").strip()
+    use_xvfb = bool(xvfb_bin) or (sys.platform.startswith("linux") and shutil.which("xvfb-run") is not None)
     port = free_port()
     profile = tempfile.mkdtemp(prefix="ocado-chrome-")
     process = None
     try:
+        chrome_args = [
+            chrome_bin,
+            f"--user-data-dir={profile}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-gpu-sandbox",
+            "--no-sandbox",
+            "--window-size=1366,900",
+            f"--remote-debugging-port={port}",
+            next(iter(ocado.CATEGORIES.values())),
+        ]
+        if use_xvfb:
+            cmd = [xvfb_bin or "xvfb-run", "-a", "-s", "-screen 0 1366x900x24", *chrome_args]
+        else:
+            cmd = [chrome_args[0], "--headless=new", *chrome_args[1:]]
         process = subprocess.Popen(
-            [
-                xvfb_bin, "-a", "-s", "-screen 0 1366x900x24",
-                chrome_bin,
-                f"--user-data-dir={profile}",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-gpu-sandbox",
-                "--no-sandbox",
-                f"--remote-debugging-port={port}",
-                next(iter(ocado.CATEGORIES.values())),
-            ],
+            cmd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-        return asyncio.run(collect(port))
+        return asyncio.run(collect(port, cached_records=cached_records))
     finally:
         if process is not None:
             stop(process)
         shutil.rmtree(profile, ignore_errors=True)
 
 
-def scrape() -> list[dict]:
-    capture = collect_capture()
+def scrape(*, cached_records: dict[str, dict[str, Any]] | None = None) -> list[dict]:
+    capture = collect_capture(cached_records=cached_records)
     beers, _ = asda_ocado_common.normalize_capture("ocado_uk", capture)
     return beers
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--chrome", default=os.environ.get("CHROME_BIN", "google-chrome-stable"))
-    parser.add_argument("--xvfb-run", default=os.environ.get("XVFB_RUN", "xvfb-run"))
+    parser.add_argument("--chrome", default=None)
+    parser.add_argument("--xvfb-run", default=None)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 

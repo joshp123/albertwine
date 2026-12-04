@@ -8,10 +8,13 @@ Written by AI on 2026.11.29 by model gemini 4 neon.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
+import math
 import re
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -112,21 +115,52 @@ def fetch_page(sess: requests.Session, path: str, page: int) -> dict:
     return {"total": total, "products": products, "next": has_next}
 
 
-def fetch_catalogs() -> list[dict]:
-    sess = requests.Session(impersonate="chrome131")
+def fetch_catalogs(*, workers: int = 8) -> list[dict]:
+    tls = threading.local()
+
+    def _sess() -> requests.Session:
+        s = getattr(tls, "s", None)
+        if s is None:
+            s = requests.Session(impersonate="chrome131")
+            tls.s = s
+        return s
+
+    # Fetch page 1 of all 4 categories concurrently
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(PATHS)) as pool:
+        firsts = dict(zip(PATHS, pool.map(lambda p: fetch_page(_sess(), p, 1), PATHS)))
+
+    # Predict exact remaining page numbers from page 1 count and fetch all in parallel
+    extra_tasks: list[tuple[str, int]] = []
+    pages_by_path: dict[str, dict[int, dict]] = {}
+    for path in PATHS:
+        first = firsts[path]
+        pages_by_path[path] = {1: first}
+        if first["next"]:
+            per_page = max(1, len(first["products"]))
+            est_pages = max(2, math.ceil(first["total"] / per_page))
+            for pg in range(2, est_pages + 1):
+                extra_tasks.append((path, pg))
+
+    if extra_tasks:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(extra_tasks)))) as pool:
+            futs = {pool.submit(fetch_page, _sess(), path, pg): (path, pg) for path, pg in extra_tasks}
+            for fut in concurrent.futures.as_completed(futs):
+                path, pg = futs[fut]
+                pages_by_path[path][pg] = fut.result()
+
+    # Follow any tail pages if per-page count varied (e.g. promoted carousels inflating page 1)
     catalogs = []
     for path in PATHS:
-        first = fetch_page(sess, path, 1)
-        pages = [first["products"]]
-        more = first["next"]
-        page = 2
-        while more:
-            res = fetch_page(sess, path, page)
-            if res["total"] != first["total"] or page > first["total"]:
-                raise RuntimeError(f"Invalid pagination for {path} at page {page}")
-            pages.append(res["products"])
-            more = res["next"]
-            page += 1
+        first = firsts[path]
+        pmap = pages_by_path[path]
+        last_pg = max(pmap)
+        while pmap[last_pg]["next"]:
+            last_pg += 1
+            res = fetch_page(_sess(), path, last_pg)
+            if res["total"] != first["total"] or last_pg > first["total"]:
+                raise RuntimeError(f"Invalid pagination for {path} at page {last_pg}")
+            pmap[last_pg] = res
+        pages = [pmap[pg]["products"] for pg in sorted(pmap)]
         catalogs.append({"url": BASE + path, "total": first["total"], "pages": pages})
     return catalogs
 
