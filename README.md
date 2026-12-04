@@ -2,7 +2,7 @@
 
 Open-source supermarket drink price-to-rating trackers for the Netherlands and the UK:
 
-- **Albert Wine** ([albertwine.jjpcodes.com](https://albertwine.jjpcodes.com)): compares ~23,000 Dutch supermarket and wine-shop listings across 20 retailers against Vivino ratings.
+- **Albert Wine** ([albertwine.jjpcodes.com](https://albertwine.jjpcodes.com)): compares ~23,000 Dutch supermarket and wine-shop listings across 21 retailers against Vivino ratings.
 - **Beerculator** ([beerculator.jjpcodes.com](https://beerculator.jjpcodes.com)): compares Dutch and UK supermarket beer and cider packs across 17 retailers against Untappd ratings, normalised by price per litre and per alcohol unit.
 
 Scraped product catalogues and rating matches live in git as compact, immutable daily delta JSONL files under `data/`. Anyone can clone the repository and build both static sites offline with zero API keys.
@@ -42,7 +42,7 @@ albertwine/
 │   └── beerculator/                     # Beerculator static frontend (NL + GB)
 ├── src/albertwine/
 │   ├── delta.py                         # Daily delta JSONL writer, replayer, and shrink guards
-│   ├── stores/nl/                       # 20 NL wine + 9 NL beer collectors (stdlib HTTP)
+│   ├── stores/nl/                       # 21 NL wine + 9 NL beer collectors (stdlib HTTP)
 │   ├── stores/gb/                       # 8 GB beer collectors (stdlib + optional browser extras)
 │   ├── ratings/                         # Vivino & Untappd public Algolia search + batch refresh
 │   ├── classify.py                      # OpenAI-compatible LLM wine classifier (unseen SKUs only)

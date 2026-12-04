@@ -19,6 +19,7 @@ SUPERMARKETS = {
     "picnic",
     "plus",
     "hoogvliet",
+    "hema",
     "dekamarkt",
     "vomar",
     "aldi",
@@ -210,7 +211,7 @@ def build_wine_site(
             bonus_end = None
             promo_label = None
             is_multibuy = False
-        elif is_card_only:
+        elif is_card_only and not is_multibuy:
             # Card-only discounts keep the regular shelf price as headline price_eur
             if reg and reg > price + 0.001:
                 card_price = price
@@ -283,6 +284,7 @@ def build_wine_site(
             "is_multibuy": is_multibuy,
             "multibuy_desc": multibuy_desc,
             "min_qualifying_qty": raw.get("min_qualifying_qty"),
+            "online_min_order_qty": raw.get("online_min_order_qty"),
             "multibuy_effective_unit_eur": raw.get("multibuy_effective_unit_eur"),
             "image_url": img,
             "product_url": url,

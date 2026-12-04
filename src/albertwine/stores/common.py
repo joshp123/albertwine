@@ -325,6 +325,13 @@ def parse_multibuy_mechanic(
         return False, 1, None
     s = desc.strip().lower().replace(",", ".")
 
+    # "6=5" means six units for the price of five.
+    m = re.search(r"\b(\d+)\s*=\s*(\d+)\b", s)
+    if m:
+        qty, paid = map(int, m.groups())
+        if 0 < paid < qty:
+            return True, qty, round(regular_price_eur * paid / qty, 2) if regular_price_eur else None
+
     # "1+1 gratis", "2+1 gratis", "3+1 gratis", "2 + 1 gratis"
     m = re.search(r"\b(\d+)\s*\+\s*(\d+)\s*gratis\b", s)
     if m:

@@ -1321,3 +1321,21 @@ test("Chart legend keeps Bonus copy and labels saved cheaper count for next week
   assert.match(html, /Cheaper next week <strong class="lg-num">1<\/strong>/);
   assert.doesNotMatch(html, /Cheaper now/);
 });
+
+test("HEMA card multibuy keeps its conditions and the single-bottle shelf price", () => {
+  const wine = makeWine({
+    store: "hema",
+    price_eur: 4.99,
+    regular_price_eur: 4.99,
+    is_multibuy: true,
+    min_qualifying_qty: 2,
+    promo_eligibility: "CARD_ONLY",
+    multibuy_desc: "2 voor 8.49, met je hema pas",
+    multibuy_effective_unit_eur: 4.25,
+  });
+  const price = resolveActivePricing(wine);
+  assert.equal(getDisplayStoreMeta(wine).group, "supermarket");
+  assert.equal(price.checkout_price_eur, 4.99);
+  assert.equal(price.checkout_multibuy_effective_unit_eur, 4.25);
+  assert.equal(price.multibuy_desc, wine.multibuy_desc);
+});

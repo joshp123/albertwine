@@ -14,6 +14,7 @@ NL_WINE_STORES: tuple[str, ...] = (
     "picnic",
     "plus",
     "hoogvliet",
+    "hema",
     "dekamarkt",
     "vomar",
     "aldi",
@@ -61,6 +62,7 @@ _WINE_KEEP_FIELDS = (
     "is_offer",
     "is_multibuy",
     "min_qualifying_qty",
+    "online_min_order_qty",
     "multibuy_desc",
     "multibuy_effective_unit_eur",
     "discount_desc",
@@ -223,6 +225,10 @@ def collect_nl_wine(store: str) -> list[dict[str, Any]]:
         from albertwine.stores.nl.hoogvliet import fetch_hoogvliet_wines
 
         raw_rows = fetch_hoogvliet_wines()
+    elif store == "hema":
+        from albertwine.stores.nl.hema import fetch_hema_wines
+
+        raw_rows = fetch_hema_wines()
     elif store == "dekamarkt":
         from albertwine.stores.nl.dekamarkt import fetch_dekamarkt_wines
 

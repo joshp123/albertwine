@@ -1499,6 +1499,9 @@ function renderDetailDrawer(vm) {
     ["Value", valueNote],
     ["Shop", formatStore(w)],
   ];
+  if (w.online_min_order_qty > 1) {
+    kvRows.push(["Online order", `Minimum quantity ${w.online_min_order_qty}`]);
+  }
   kvRows.push(["Bottle size", cleanSize]);
   if (w.taste_note) kvRows.push(["Taste note", w.taste_note]);
   if (w.vivino_name && w.vivino_name.toLowerCase() !== (w.title || "").toLowerCase()) {
