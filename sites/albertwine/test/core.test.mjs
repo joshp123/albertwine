@@ -10,19 +10,33 @@ import {
   PRICE_PRESETS,
   STYLE_FILTERS,
   SUPERMARKET_AXIS_CAP,
+  canAddToAhBasket,
+  clearSavedSummaryCache,
   clearViewModelCache,
+  computeSavedSummary,
   computeViewModel,
   deduplicateByVivino,
+  formatStore,
   getBottleStyle,
+  getCachedSavedSummary,
   getCachedViewModel,
+  getDisplayStoreMeta,
+  getListingKey,
+  getSavedTillPrice,
   isChartEligible,
+  isSavedWineCheaperNow,
   isValidVolume,
+  isWineSaved,
+  makeRegionKey,
+  parseRegionKey,
   resolveActivePricing,
   searchAllWines,
 } from "../src/core.js";
 import {
   createInitialState,
+  loadPersistedSaved,
   loadPersistedStores,
+  persistSavedWines,
   persistSelectedStores,
   reduce,
 } from "../src/state.js";
@@ -222,10 +236,10 @@ test("Next week's Bonus uses the true next-week market frontier (never recommend
   const vm = computeViewModel(st, "2026-11-28");
   const skus = vm.tableRows.map((r) => r.sku);
   assert.deepEqual(skus, ["dirk:1", 203]);
-  assert.equal(vm.listedKeys.has("201"), false, "3.3★ below 3.5★ floor is excluded");
-  assert.equal(vm.listedKeys.has("202"), false, "3.7★ at €6.49 beaten by 4.1★ at €5.99 is excluded");
-  assert.equal(vm.listedKeys.has("dirk:1"), true, "everyday 4.3★ winner remains on true next-week frontier");
-  assert.equal(vm.listedKeys.has("203"), true, "4.1★ next-week Bonus at €5.99 earns a spot on the frontier");
+  assert.equal(vm.listedKeys.has("ah:201"), false, "3.3★ below 3.5★ floor is excluded");
+  assert.equal(vm.listedKeys.has("ah:202"), false, "3.7★ at €6.49 beaten by 4.1★ at €5.99 is excluded");
+  assert.equal(vm.listedKeys.has("dirk:dirk:1"), true, "everyday 4.3★ winner remains on true next-week frontier");
+  assert.equal(vm.listedKeys.has("gall:203"), true, "4.1★ next-week Bonus at €5.99 earns a spot on the frontier");
   assert.equal(vm.tableRows.find((r) => r.sku === 203).is_next_week_preview, true);
   assert.equal(vm.dealCounts.next_week, 3, "non-drop upcoming_bonus excluded from dealCounts.next_week");
 });
@@ -510,7 +524,7 @@ test("Real supermarket catalogue: non-empty presets, clamped €100 axis, cache 
   assert.equal(vm1.listedKeys.size, vm1.tableRows.length);
   for (const r of vm1.tableRows) {
     assert.ok(r.rating >= MIN_TOP_PICK_RATING);
-    assert.ok(vm1.listedKeys.has(String(r.sku)));
+    assert.ok(vm1.listedKeys.has(getListingKey(r)));
   }
 
   // Every price preset is non-empty for Red on real supermarket data
@@ -613,4 +627,681 @@ test("Country and main_grape faceted filters update tab counts, cross-counts, an
   assert.equal(st.selectedCountries.size, 0);
   assert.equal(st.selectedGrapes.size, 0);
   assert.equal(st.styleId, "all");
+});
+
+test("Saved wines track exact shop+SKU till price, separate Bonus from drops, and respect selected Shops", () => {
+  const ahBonus = makeWine({
+    sku: 101,
+    ah_sku: 101,
+    store: "ah",
+    vivino_wine_id: 91001,
+    price_eur: 11.99,
+    regular_price_eur: 15.99,
+    promo_price_eur: 11.99,
+    is_offer: true,
+    bonus_start_date: "2026-11-30",
+    bonus_end_date: "2026-12-06",
+    rating: 4.1,
+  });
+  const gallSameRegular = makeWine({
+    sku: 201,
+    store: "gall",
+    vivino_wine_id: 91001,
+    price_eur: 16.99,
+    regular_price_eur: 16.99,
+    rating: 4.1,
+  });
+  const gallMultibuy = makeWine({
+    sku: 202,
+    store: "gall",
+    vivino_wine_id: 91002,
+    price_eur: 7.99,
+    regular_price_eur: 7.99,
+    is_multibuy: true,
+    min_qualifying_qty: 2,
+    discount_desc: "2e halve prijs",
+    rating: 4.0,
+  });
+  const ahNextWeek = makeWine({
+    sku: 103,
+    ah_sku: 103,
+    store: "ah",
+    vivino_wine_id: 91003,
+    price_eur: 9.99,
+    regular_price_eur: 9.99,
+    upcoming_bonus: {
+      price_eur: 7.49,
+      start_date: "2026-12-07",
+      end_date: "2026-12-13",
+    },
+    rating: 4.0,
+  });
+
+  let st = makeStateWithWines([ahBonus, gallSameRegular, gallMultibuy, ahNextWeek]);
+  // Save while on Bonus at €11.99 -> stores exact listing key "ah:101" and till price €11.99
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: ahBonus, todayNl: "2026-12-03" });
+  const k1 = getListingKey(ahBonus);
+  assert.equal(k1, "ah:101");
+  assert.equal(st.savedWines.get(k1).saved_price_eur, 11.99);
+  assert.equal(getSavedTillPrice(ahBonus), 11.99);
+
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: gallMultibuy, todayNl: "2026-12-03" });
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: ahNextWeek, todayNl: "2026-12-03" });
+
+  // Active Bonus (€11.99 vs €15.99 regular) belongs in cheaper_now; next week & multibuy stay in Saved
+  const sum = computeSavedSummary(st, "2026-12-03");
+  assert.equal(sum.totalCount, 3);
+  assert.equal(sum.cheaperNowCount, 1);
+  assert.equal(sum.items[0].dealKind, "cheaper_now");
+  assert.equal(sum.items[0].priceDrop, null);
+  assert.equal(sum.items[0].hasBonusNow, true);
+  assert.equal(sum.items[1].dealKind, "bonus_next");
+  assert.equal(sum.items[2].dealKind, "multibuy");
+
+  // Switching chart to next week must NOT turn next week's deal into an active header deal
+  const stNext = reduce(st, { type: "SET_BONUS_MODE", bonusMode: "next_week" });
+  const sumNext = computeSavedSummary(stNext, "2026-12-03");
+  assert.equal(sumNext.cheaperNowCount, 1);
+  assert.equal(sumNext.items.filter((i) => i.dealKind === "bonus_next").length, 1);
+
+  // Narrowing Shops to Gall only moves AH wines into other_shop
+  st = reduce(st, { type: "SELECT_ONLY_STORE", storeId: "gall" });
+  const sumGall = computeSavedSummary(st, "2026-12-03");
+  assert.equal(sumGall.cheaperNowCount, 0);
+  assert.equal(sumGall.items.filter((i) => i.dealKind === "multibuy").length, 1);
+  assert.equal(sumGall.items.find((i) => i.key === "ah:103").dealKind, "other_shop");
+});
+
+test("Country -> Region tree filter supports Spain > Rioja, whole country, mixed selection, and excludes region==country", () => {
+  const riojaRed = makeWine({
+    sku: "ah:rioja",
+    store: "ah",
+    wine_type: "red",
+    vivino_wine_id: 92001,
+    country: "Spain",
+    region: "Rioja",
+    main_grape: "Tempranillo",
+    rating: 4.1,
+    price_eur: 7.49,
+    regular_price_eur: 7.49,
+  });
+  const riberaRed = makeWine({
+    sku: "gall:ribera",
+    store: "gall",
+    wine_type: "red",
+    vivino_wine_id: 92002,
+    country: "Spain",
+    region: "Ribera del Duero",
+    main_grape: "Tempranillo",
+    rating: 4.2,
+    price_eur: 11.99,
+    regular_price_eur: 11.99,
+  });
+  const riojaWhite = makeWine({
+    sku: "ah:rioja-w",
+    store: "ah",
+    wine_type: "white",
+    vivino_wine_id: 92003,
+    country: "Spain",
+    region: "Rioja",
+    main_grape: "Viura",
+    rating: 3.9,
+    price_eur: 6.99,
+    regular_price_eur: 6.99,
+  });
+  const baroloRed = makeWine({
+    sku: "ah:barolo",
+    store: "ah",
+    wine_type: "red",
+    vivino_wine_id: 92004,
+    country: "Italy",
+    region: "Barolo",
+    main_grape: "Nebbiolo",
+    rating: 4.3,
+    price_eur: 19.99,
+    regular_price_eur: 19.99,
+  });
+  const moldovaSame = makeWine({
+    sku: "dirk:md",
+    store: "dirk",
+    wine_type: "red",
+    vivino_wine_id: 92005,
+    country: "Moldova",
+    region: "Moldova",
+    main_grape: "Merlot",
+    rating: 3.8,
+    price_eur: 5.49,
+    regular_price_eur: 5.49,
+  });
+
+  assert.equal(makeRegionKey("Spain", "Rioja"), "Spain::Rioja");
+  assert.equal(makeRegionKey("Moldova", "Moldova"), null);
+  assert.deepEqual(parseRegionKey("Spain::Rioja"), { country: "Spain", region: "Rioja" });
+
+  let st = makeStateWithWines([riojaRed, riberaRed, riojaWhite, baroloRed, moldovaSame]);
+  st = reduce(st, { type: "SET_PRICE_PRESET", presetId: "all" });
+
+  const vmAll = computeViewModel(st, "2026-12-04");
+  const spainOpt = vmAll.countryOptions.find((o) => o.value === "Spain");
+  assert.equal(spainOpt.count, 2);
+  assert.deepEqual(
+    spainOpt.regions.map((r) => r.value),
+    ["Ribera del Duero", "Rioja"]
+  );
+  const moldovaOpt = vmAll.countryOptions.find((o) => o.value === "Moldova");
+  assert.equal(moldovaOpt.regions.length, 0, "region === country is omitted as a child node");
+
+  // Select Spain > Rioja only
+  st = reduce(st, { type: "TOGGLE_REGION", country: "Spain", region: "Rioja", checked: true });
+  const vmRioja = computeViewModel(st, "2026-12-04");
+  assert.equal(vmRioja.universe.length, 1);
+  assert.equal(vmRioja.universe[0].sku, "ah:rioja");
+  assert.equal(vmRioja.countsByType.red, 1);
+  assert.equal(vmRioja.countsByType.white, 1);
+  assert.equal(vmRioja.grapeCounts.Tempranillo, 1);
+  assert.equal(vmRioja.grapeCounts.Nebbiolo, undefined);
+  assert.equal(vmRioja.countryCounts.Italy, 1, "Country tree facet remains unfiltered by location");
+
+  // Mix Spain > Rioja + whole Italy
+  st = reduce(st, { type: "TOGGLE_COUNTRY", country: "Italy", checked: true });
+  const vmMixed = computeViewModel(st, "2026-12-04");
+  assert.deepEqual(
+    vmMixed.universe.map((w) => w.sku).sort(),
+    ["ah:barolo", "ah:rioja"]
+  );
+
+  // Checking whole Spain subsumes Spain::Rioja cleanly
+  st = reduce(st, { type: "TOGGLE_COUNTRY", country: "Spain", checked: true });
+  assert.equal(st.selectedCountries.has("Spain"), true);
+  assert.equal(st.selectedRegions.has("Spain::Rioja"), false);
+  const vmWhole = computeViewModel(st, "2026-12-04");
+  assert.equal(vmWhole.universe.length, 3);
+
+  // Unchecking Rioja while whole Spain is checked switches Spain to remaining sibling regions
+  st = reduce(st, {
+    type: "TOGGLE_REGION",
+    country: "Spain",
+    region: "Rioja",
+    checked: false,
+    siblingRegions: ["Rioja", "Ribera del Duero"],
+  });
+  assert.equal(st.selectedCountries.has("Spain"), false);
+  assert.equal(st.selectedRegions.has("Spain::Ribera del Duero"), true);
+  assert.equal(st.selectedRegions.has("Spain::Rioja"), false);
+
+  // SELECT_ONLY_REGION clears countries & other regions
+  st = reduce(st, { type: "SELECT_ONLY_REGION", country: "Spain", region: "Rioja" });
+  assert.equal(st.selectedCountries.size, 0);
+  assert.deepEqual([...st.selectedRegions], ["Spain::Rioja"]);
+
+  // RESET_COUNTRIES clears both
+  st = reduce(st, { type: "RESET_COUNTRIES" });
+  assert.equal(st.selectedCountries.size, 0);
+  assert.equal(st.selectedRegions.size, 0);
+});
+
+test("Display shop, link label, and AH basket button always match the winning deal URL", () => {
+  const gallNlDeal = makeWine({
+    sku: 143553,
+    ah_sku: 468846,
+    store: "gall",
+    buy_url: "https://www.gall.nl/faustino-i-gran-reserva-rood-75cl-143553.html",
+    price_eur: 14.99,
+  });
+  const gallViaAhDeal = makeWine({
+    sku: 123563,
+    ah_sku: 123563,
+    store: "gall",
+    buy_url: "https://www.ah.nl/producten/product/wi123563",
+    price_eur: 8.36,
+  });
+
+  assert.equal(formatStore(gallNlDeal), "Gall & Gall");
+  assert.equal(getDisplayStoreMeta(gallNlDeal).buyLabel, "Gall ↗");
+  assert.equal(canAddToAhBasket(gallNlDeal), false);
+
+  assert.equal(formatStore(gallViaAhDeal), "Albert Heijn");
+  assert.equal(getDisplayStoreMeta(gallViaAhDeal).buyLabel, "AH ↗");
+  assert.equal(canAddToAhBasket(gallViaAhDeal), true);
+
+  let st = createInitialState();
+  st = reduce(st, { type: "TOGGLE_BASKET", wine: gallNlDeal });
+  assert.equal(st.basket.size, 0, "gall.nl deal must not be admitted to AH basket");
+  st = reduce(st, { type: "TOGGLE_BASKET", wine: gallViaAhDeal });
+  assert.equal(st.basket.size, 1, "ah.nl deal is admitted to AH basket");
+});
+
+test("Cross-store SKU collisions are not dropped and single-bottle ties preserve multibuy deals", () => {
+  const dekaMultibuy = makeWine({
+    sku: 6553,
+    store: "dekamarkt",
+    title: "I Am Cabernet Sauvignon",
+    vivino_wine_id: 2141114,
+    price_eur: 5.29,
+    regular_price_eur: 5.29,
+    is_multibuy: true,
+    min_qualifying_qty: 2,
+    multibuy_desc: "2 voor 7,99",
+    multibuy_effective_unit_eur: 4.0,
+    rating: 3.7,
+  });
+  const dirkSameSku = makeWine({
+    sku: 6553,
+    store: "dirk",
+    title: "I Am Cabernet Sauvignon",
+    vivino_wine_id: 2141114,
+    price_eur: 5.29,
+    regular_price_eur: 5.29,
+    rating: 3.7,
+  });
+  const hoogvlietSamePrice = makeWine({
+    sku: 716905000,
+    store: "hoogvliet",
+    title: "I Am Cabernet Sauvignon",
+    vivino_wine_id: 2141114,
+    price_eur: 5.29,
+    regular_price_eur: 5.29,
+    rating: 3.7,
+  });
+
+  let st = makeStateWithWines([dirkSameSku, hoogvlietSamePrice, dekaMultibuy]);
+  assert.equal(st.catalog.wines.length, 3, "Dirk and DekaMarkt sharing SKU 6553 must both load");
+  st = reduce(st, { type: "SET_PRICE_PRESET", presetId: "all" });
+  const vm = computeViewModel(st, "2026-12-04");
+  assert.equal(vm.universe.length, 1);
+  assert.equal(vm.universe[0].store, "dekamarkt");
+  assert.equal(vm.universe[0].is_multibuy, true);
+  assert.equal(vm.universe[0].multibuy_desc, "2 voor 7,99");
+});
+
+test("Full saved-wine journey: no substitution, next-week save baseline, per-listing chart hearts, SKU collision, Picnic URL backup restore, and multibuy+drop", () => {
+  const day1Wines = [
+    makeWine({
+      sku: 485187,
+      store: "gall",
+      title: "Faustino I Gran Reserva Mythical Vintage 1970",
+      wine_type: "red",
+      vivino_wine_id: 2061837,
+      price_eur: 319.0,
+      regular_price_eur: 319.0,
+      product_url: "https://www.gall.nl/faustino-1970-485187.html",
+      rating: 4.1,
+    }),
+    makeWine({
+      sku: 143553,
+      store: "gall",
+      title: "Faustino I Gran Reserva",
+      wine_type: "red",
+      vivino_wine_id: 2061837,
+      price_eur: 14.99,
+      regular_price_eur: 19.99,
+      promo_price_eur: 14.99,
+      is_offer: true,
+      bonus_start_date: "2026-11-30",
+      bonus_end_date: "2026-12-06",
+      product_url: "https://www.gall.nl/faustino-143553.html",
+      rating: 4.1,
+    }),
+    makeWine({
+      sku: 468846,
+      ah_sku: 468846,
+      store: "ah",
+      title: "Faustino I",
+      wine_type: "red",
+      vivino_wine_id: 2061837,
+      price_eur: 19.99,
+      regular_price_eur: 19.99,
+      product_url: "https://www.ah.nl/producten/product/wi468846",
+      rating: 4.1,
+    }),
+    makeWine({
+      sku: 455377,
+      store: "gall",
+      title: "Château Haut Bages Libéral",
+      wine_type: "red",
+      vivino_wine_id: 79269,
+      price_eur: 59.0,
+      regular_price_eur: 59.0,
+      product_url: "https://www.gall.nl/ch%C3%A2teau-haut-bages-liberal-rood-75cl-455377.html",
+      rating: 4.1,
+    }),
+    makeWine({
+      sku: 438057,
+      store: "gall",
+      title: "Château Haut Bages Libéral",
+      wine_type: "red",
+      vivino_wine_id: 79269,
+      price_eur: 65.0,
+      regular_price_eur: 65.0,
+      product_url: "https://www.gall.nl/ch%C3%A2teau-haut-bages-liberal-rood-75cl-438057.html",
+      rating: 4.1,
+    }),
+    makeWine({
+      sku: 163112,
+      store: "gall",
+      title: "Canti Prosecco Rosé",
+      wine_type: "sparkling",
+      vivino_wine_id: 9029378,
+      price_eur: 7.99,
+      regular_price_eur: 10.65,
+      promo_price_eur: 7.99,
+      is_offer: true,
+      bonus_start_date: "2026-11-30",
+      bonus_end_date: "2026-12-06",
+      product_url: "https://www.gall.nl/canti-rose-163112.html",
+      rating: 3.7,
+    }),
+    makeWine({
+      sku: "692268FLS",
+      store: "jumbo",
+      title: "Martini Bianco 750ML",
+      wine_type: "fortified",
+      vivino_wine_id: 81971,
+      price_eur: 10.29,
+      regular_price_eur: 10.29,
+      product_url: "https://www.jumbo.com/producten/martini-bianco-692268FLS",
+      rating: 3.9,
+    }),
+    makeWine({
+      sku: "625949000",
+      store: "hoogvliet",
+      title: "Martini Bianco",
+      wine_type: "fortified",
+      vivino_wine_id: 81971,
+      price_eur: 8.99,
+      regular_price_eur: 8.99,
+      rating: 3.9,
+    }),
+    makeWine({
+      sku: "dgh-274504",
+      store: "lidl",
+      title: "Chevalier de Dragon Sauternes",
+      wine_type: "dessert",
+      volume_ml: 500,
+      is_standard_75cl: false,
+      vivino_wine_id: 10813996,
+      price_eur: 12.99,
+      regular_price_eur: 12.99,
+      product_url: "https://www.degrotehamersma.nl/wijn/wit/274504/chevalier-de-dragon-sauternes/",
+      rating: 3.5,
+    }),
+    makeWine({
+      sku: "picnic:s1011432",
+      store: "picnic",
+      title: "Contedor Vino Spumante Gran Cuvée Brut Rosé",
+      wine_type: "sparkling",
+      vivino_wine_id: 88001,
+      price_eur: 5.99,
+      regular_price_eur: 5.99,
+      product_url: "https://picnic.app/nl/link/store/product?id=s1011432",
+      rating: 3.6,
+    }),
+    makeWine({
+      sku: 124230,
+      store: "dekamarkt",
+      title: "I Heart Pinot Grigio",
+      wine_type: "white",
+      match_status: "unmatched",
+      vivino_wine_id: null,
+      rating: null,
+      ratings_count: 0,
+      price_eur: 5.49,
+      regular_price_eur: 5.49,
+    }),
+    makeWine({
+      sku: 106275,
+      store: "gall",
+      title: "Château Nenin",
+      wine_type: "red",
+      vivino_wine_id: 77001,
+      price_eur: 79.0,
+      regular_price_eur: 79.0,
+      rating: 4.1,
+    }),
+    makeWine({
+      sku: 106275,
+      ah_sku: 106275,
+      store: "ah",
+      title: "Undurraga Carménère",
+      wine_type: "red",
+      vivino_wine_id: 10734,
+      price_eur: 5.29,
+      regular_price_eur: 5.29,
+      rating: 3.6,
+    }),
+    makeWine({
+      sku: "9200310",
+      store: "hanos",
+      title: "Vallebelbo Moscato d'Asti",
+      wine_type: "sparkling",
+      vivino_wine_id: 88009,
+      price_eur: 8.23,
+      regular_price_eur: 8.23,
+      is_multibuy: true,
+      min_qualifying_qty: 6,
+      multibuy_desc: "vanaf 6 stuks €5.45/st",
+      multibuy_effective_unit_eur: 5.45,
+      rating: 3.9,
+    }),
+  ];
+
+  // Step 1: Save on Day 1 (2 Dec), including HANOS (all stores) and non-representative listings
+  let st = makeStateWithWines(day1Wines);
+  st = reduce(st, { type: "SELECT_ALL_STORES" });
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: day1Wines[0], todayNl: "2026-12-02" }); // Gall Faustino 1970 (€319)
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: day1Wines[2], todayNl: "2026-12-02" }); // AH Faustino I (€19.99)
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: day1Wines[3], todayNl: "2026-12-02" }); // Gall Haut Bages 455377 (€59)
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: day1Wines[6], todayNl: "2026-12-02" }); // Jumbo Martini (€10.29)
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: day1Wines[8], todayNl: "2026-12-02" }); // Lidl 500 ml Sauternes (€12.99)
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: day1Wines[9], todayNl: "2026-12-02" }); // Picnic Contedor (€5.99)
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: day1Wines[10], todayNl: "2026-12-02" }); // DekaMarkt unmatched
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: day1Wines[11], todayNl: "2026-12-02" }); // Gall Château Nenin (106275)
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: day1Wines[13], todayNl: "2026-12-02" }); // HANOS Vallebelbo (€8.23)
+
+  // Saving Canti while the chart is in NEXT WEEK preview (where Canti reverts to €10.65)
+  // MUST still record today's actual till price (€7.99), never inventing a saved-price drop!
+  const cantiNextWeekRow = resolveActivePricing(day1Wines[5], "2026-12-02", "next_week");
+  assert.equal(cantiNextWeekRow.checkout_price_eur, 10.65);
+  st = reduce(st, { type: "SET_BONUS_MODE", bonusMode: "next_week" });
+  st = reduce(st, { type: "TOGGLE_SAVED", wine: cantiNextWeekRow, todayNl: "2026-12-02" });
+  assert.equal(st.savedWines.get("gall:163112").saved_price_eur, 7.99);
+  st = reduce(st, { type: "SET_BONUS_MODE", bonusMode: "current" });
+  const day1Sum = computeSavedSummary(st, "2026-12-02");
+  // Canti is on Bonus today (€7.99 vs €10.65) so it belongs in Cheaper now, with no fake saved-price drop
+  assert.equal(day1Sum.cheaperNowCount, 1);
+  const day1Canti = day1Sum.items.find((i) => i.key === "gall:163112");
+  assert.equal(day1Canti.dealKind, "cheaper_now");
+  assert.equal(day1Canti.priceDrop, null);
+  assert.equal(day1Canti.hasBonusNow, true);
+
+  // Each chart-eligible saved listing gets its OWN chart heart at its OWN price
+  const stAll = reduce(st, { type: "SET_PRICE_PRESET", presetId: "all" });
+  const vmChart = computeViewModel(stAll, "2026-12-02");
+  const ahFaustinoPt = vmChart.universe.find((u) => getListingKey(u) === "ah:468846");
+  const gallFaustinoPt = vmChart.universe.find((u) => getListingKey(u) === "gall:143553");
+  const f1970Pt = vmChart.universe.find((u) => getListingKey(u) === "gall:485187");
+  assert.ok(ahFaustinoPt, "AH €19.99 Faustino gets its own point in vm.universe");
+  assert.equal(ahFaustinoPt.price_eur, 19.99);
+  assert.equal(isWineSaved(ahFaustinoPt, st.savedWines, st.catalog), true);
+  assert.equal(isWineSaved(gallFaustinoPt, st.savedWines, st.catalog), false, "Gall €14.99 Faustino is NOT marked saved");
+  assert.ok(f1970Pt, "Gall €319 Faustino 1970 gets its own heart point in vm.universe");
+  assert.equal(f1970Pt.price_eur, 319.0);
+  assert.equal(isWineSaved(f1970Pt, st.savedWines, st.catalog), true);
+  // Shared SKU 106275 collision: only Gall Château Nenin is saved, not AH Undurraga
+  assert.equal(isWineSaved(day1Wines[11], st.savedWines, st.catalog), true);
+  assert.equal(isWineSaved(day1Wines[12], st.savedWines, st.catalog), false);
+
+  // Persist Day 1 saved list into first-party cookie jar (store, SKU, till price, date, title, product_url)
+  const cookieJar = createMockCookieJar();
+  persistSavedWines(st.savedWines, cookieJar);
+  assert.ok(cookieJar.writes.length >= 1);
+  assert.match(cookieJar.writes[0], /^aw_saved_0=[A-Za-z0-9_-]+; Path=\/; Max-Age=34560000; SameSite=Lax; Secure$/);
+
+  // Step 2: Load Day 2 catalogue (4 Dec):
+  // - Gall Haut Bages 455377 (€59) disappears; 438057 (€65) remains -> MUST NOT substitute!
+  // - Canti rises €7.99 -> €8.49 (still on Bonus vs €10.65) -> stays out of cheaper_now
+  // - Jumbo Martini drops €10.29 -> €9.99
+  // - Lidl Sauternes drops €12.99 -> €9.99 (till price)
+  // - Picnic Contedor changes SKU from "picnic:s1011432" to "s1011432" with SAME product_url and drops €5.99 -> €5.10
+  // - HANOS Vallebelbo drops €8.23 -> €7.57 while keeping 6-pack multibuy
+  // - DekaMarkt I Heart Pinot Grigio gains Vivino match
+  const day2Wines = [
+    day1Wines[0],
+    day1Wines[1],
+    day1Wines[2],
+    // day1Wines[3] (gall:455377) is GONE! Only gall:438057 remains:
+    day1Wines[4],
+    makeWine({ ...day1Wines[5], price_eur: 8.49, promo_price_eur: 8.49 }),
+    makeWine({ ...day1Wines[6], price_eur: 9.99, regular_price_eur: 9.99 }),
+    day1Wines[7],
+    makeWine({ ...day1Wines[8], price_eur: 9.99, regular_price_eur: 9.99 }),
+    makeWine({
+      ...day1Wines[9],
+      sku: "s1011432",
+      price_eur: 5.1,
+      promo_price_eur: 5.1,
+      regular_price_eur: 5.99,
+      is_offer: true,
+      bonus_start_date: "2026-12-03",
+      bonus_end_date: "2026-12-09",
+    }),
+    makeWine({ ...day1Wines[10], match_status: "matched", vivino_wine_id: 2415832, rating: 3.6, ratings_count: 5200 }),
+    day1Wines[11],
+    day1Wines[12],
+    makeWine({ ...day1Wines[13], price_eur: 7.57, regular_price_eur: 7.57 }),
+  ];
+
+  // Reload saved list from cookie jar on Day 2
+  clearSavedSummaryCache();
+  const reloadedSaved = loadPersistedSaved(cookieJar);
+  assert.equal(reloadedSaved.size, st.savedWines.size);
+  let stDay2 = createInitialState(null, reloadedSaved);
+  stDay2 = reduce(stDay2, { type: "CATALOG_MERGED", wines: day2Wines, superLoaded: true, extraLoaded: true });
+  stDay2 = reduce(stDay2, { type: "SELECT_ALL_STORES" });
+
+  const sumDay2 = getCachedSavedSummary(stDay2, "2026-12-04");
+  assert.equal(getCachedSavedSummary(stDay2, "2026-12-04"), sumDay2, "memoised cache hit");
+
+  // Haut Bages 455377 vanished -> MUST be missing (no substitution to €65 438057!)
+  const hautBages = sumDay2.items.find((i) => i.key === "gall:455377");
+  assert.equal(hautBages.dealKind, "missing");
+  assert.equal(hautBages.wine, null);
+  assert.equal(hautBages.meta.title, "Château Haut Bages Libéral");
+
+  // 5 cheaper today: 4 saved-price drops (Jumbo Martini, Lidl Sauternes, Picnic Contedor via URL, HANOS Vallebelbo)
+  // + Canti still on Bonus today (€8.49 vs €10.65 regular, though priceDrop is null since €8.49 > €7.99 saved)
+  assert.equal(sumDay2.cheaperNowCount, 5);
+  const martiniItem = sumDay2.items.find((i) => i.key === "jumbo:692268FLS");
+  assert.equal(martiniItem.dealKind, "cheaper_now");
+  assert.equal(martiniItem.priceDrop.fromPrice, 10.29);
+  assert.equal(martiniItem.priceDrop.toPrice, 9.99);
+  assert.equal(isSavedWineCheaperNow(martiniItem.wine, stDay2.savedWines, stDay2.catalog), true);
+
+  const f1970Item = sumDay2.items.find((i) => i.key === "gall:485187");
+  assert.equal(f1970Item.dealKind, "regular");
+  assert.equal(isSavedWineCheaperNow(f1970Item.wine, stDay2.savedWines, stDay2.catalog), false);
+
+  const picnicItem = sumDay2.items.find((i) => i.key === "picnic:picnic:s1011432");
+  assert.equal(picnicItem.dealKind, "cheaper_now");
+  assert.equal(picnicItem.wine.sku, "s1011432");
+  assert.equal(picnicItem.priceDrop.fromPrice, 5.99);
+  assert.equal(picnicItem.priceDrop.toPrice, 5.1);
+
+  const hanosItem = sumDay2.items.find((i) => i.key === "hanos:9200310");
+  assert.equal(hanosItem.dealKind, "cheaper_now");
+  assert.equal(hanosItem.priceDrop.fromPrice, 8.23);
+  assert.equal(hanosItem.priceDrop.toPrice, 7.57);
+  assert.equal(hanosItem.wine.is_multibuy, true);
+  assert.equal(hanosItem.wine.multibuy_desc, "vanaf 6 stuks €5.45/st");
+
+  // Canti is on Bonus today (€8.49 vs €10.65 regular) -> cheaper_now via Bonus, with priceDrop === null
+  const cantiDay2 = sumDay2.items.find((i) => i.key === "gall:163112");
+  assert.equal(cantiDay2.dealKind, "cheaper_now");
+  assert.equal(cantiDay2.hasBonusNow, true);
+  assert.equal(cantiDay2.priceDrop, null);
+  assert.equal(isSavedWineCheaperNow(cantiDay2.wine, stDay2.savedWines, stDay2.catalog), true);
+  assert.equal(
+    sumDay2.items.filter((i) => i.dealKind === "cheaper_now").length,
+    sumDay2.cheaperNowCount,
+    "Header cheaper count matches Cheaper now section 1:1"
+  );
+});
+
+function createMockCookieJar() {
+  const store = new Map();
+  const writes = [];
+  return {
+    writes,
+    store,
+    get cookie() {
+      return [...store.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
+    },
+    set cookie(header) {
+      writes.push(header);
+      const parts = header.split(";").map((p) => p.trim());
+      const [first, ...attrs] = parts;
+      const eq = first.indexOf("=");
+      if (eq <= 0) return;
+      const name = first.slice(0, eq);
+      const val = first.slice(eq + 1);
+      const maxAgeAttr = attrs.find((a) => /^max-age=/i.test(a));
+      const maxAge = maxAgeAttr ? Number(maxAgeAttr.split("=")[1]) : null;
+      if (maxAge === 0 || val === "") {
+        store.delete(name);
+      } else {
+        store.set(name, val);
+      }
+    },
+  };
+}
+
+test("First-party chunked cookie storage splits large saved lists without dropping and expires stale chunks", () => {
+  const jar = createMockCookieJar();
+  const bigMap = new Map();
+  for (let i = 0; i < 65; i += 1) {
+    const sku = `sku-${100000 + i}`;
+    const key = `ah:${sku}`;
+    bigMap.set(key, {
+      key,
+      store: "ah",
+      sku,
+      saved_price_eur: +(6.99 + (i % 15)).toFixed(2),
+      saved_at: "2026-12-04",
+      title: `Château Example Grand Cru Réserve #${i}`,
+      product_url: `https://www.ah.nl/producten/product/wi${100000 + i}/chateau-example-grand-cru-${i}`,
+    });
+  }
+
+  persistSavedWines(bigMap, jar);
+  assert.ok(jar.store.size >= 3, `Expected >= 3 cookie chunks for 65 saved wines, got ${jar.store.size}`);
+  for (const [name, val] of jar.store.entries()) {
+    assert.match(name, /^aw_saved_\d+$/);
+    assert.ok(val.length <= 3500, `Chunk ${name} exceeded 3500 chars (${val.length})`);
+  }
+  for (const w of jar.writes) {
+    assert.ok(w.includes("Path=/; Max-Age=34560000; SameSite=Lax; Secure"));
+  }
+
+  const loaded = loadPersistedSaved(jar);
+  assert.equal(loaded.size, 65, "Every single one of 65 saved wines round-trips across chunks");
+  assert.equal(loaded.get("ah:sku-100064").title, "Château Example Grand Cru Réserve #64");
+  assert.equal(
+    loaded.get("ah:sku-100064").product_url,
+    "https://www.ah.nl/producten/product/wi100064/chateau-example-grand-cru-64"
+  );
+
+  // Shrink to 1 wine -> higher-index chunks must be expired so reload returns exactly 1
+  const single = new Map([["ah:sku-100000", bigMap.get("ah:sku-100000")]]);
+  persistSavedWines(single, jar);
+  assert.equal(jar.store.size, 1);
+  assert.equal(jar.store.has("aw_saved_0"), true);
+  assert.equal(jar.store.has("aw_saved_1"), false);
+  const loadedSingle = loadPersistedSaved(jar);
+  assert.equal(loadedSingle.size, 1);
+  assert.equal(loadedSingle.get("ah:sku-100000").saved_price_eur, 6.99);
+
+  // Clear all -> expires aw_saved_0
+  persistSavedWines(new Map(), jar);
+  assert.equal(jar.store.size, 0);
+  assert.equal(loadPersistedSaved(jar).size, 0);
 });

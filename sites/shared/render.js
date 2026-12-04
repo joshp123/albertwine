@@ -10,6 +10,17 @@ export const BOTTLE_SILHOUETTE_SVG =
   '<path d="M12 2h4v8l4 6v28a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V16l4-6V2z" fill="currentColor" />' +
   "</svg>";
 
+export const HEART_ICON_SVG =
+  '<svg class="heart-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">' +
+  '<path d="M10 17.2l-1.25-1.14C4.3 12.02 1.5 9.48 1.5 6.38 1.5 3.84 3.48 1.9 6 1.9c1.42 0 2.78.66 3.68 1.7L10 4l.32-.4C11.22 2.56 12.58 1.9 14 1.9c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L10 17.2z" />' +
+  "</svg>";
+
+export function buildHeartBtnHtml({ saved = false, savedKey = "", title = "", withLabel = false }) {
+  const actLabel = saved ? `Remove ${title || "wine"} from saved` : `Save ${title || "wine"}`;
+  const textSpan = withLabel ? `<span>${saved ? "Saved" : "Save"}</span>` : "";
+  return `<button type="button" class="heart-btn${saved ? " is-saved" : ""}${withLabel ? " heart-btn-labeled" : ""}" data-saved-key="${escapeHtml(savedKey)}" aria-pressed="${saved ? "true" : "false"}" aria-label="${escapeHtml(actLabel)}" title="${escapeHtml(saved ? "Saved (click to remove)" : "Save wine")}">${HEART_ICON_SVG}${textSpan}</button>`;
+}
+
 let cachedPlaceholderUri = null;
 
 export function escapeHtml(str) {
@@ -87,12 +98,16 @@ export function buildPriceHtml(model, compact = false) {
 
   if (model.priceWas != null) {
     const pill = model.pillText ? `<span class="bonus-pill">${escapeHtml(model.pillText)}</span>` : "";
+    const mbTag = model.multibuyDesc
+      ? `<span class="neutral-tag">${escapeHtml(model.multibuyDesc)}</span>`
+      : "";
     const extraNote = model.extraNote || "";
     if (compact) {
       return `
         <span class="price-was">${escapeHtml(cur)}${model.priceWas.toFixed(2)}</span>
         <span class="price-main">${escapeHtml(cur)}${model.price.toFixed(2)}${unitSuffix}</span>
         ${pill}
+        ${mbTag}
         ${extraNote ? `<span class="m-card-note">${escapeHtml(extraNote)}</span>` : ""}
         ${sizeNote}
       `;
@@ -102,7 +117,7 @@ export function buildPriceHtml(model, compact = false) {
         <span class="price-was">${escapeHtml(cur)}${model.priceWas.toFixed(2)}</span>
         <span class="price-main">${escapeHtml(cur)}${model.price.toFixed(2)}${unitSuffix}</span>
       </div>
-      <div class="price-sub">${pill}${extraNote ? `<span>${escapeHtml(extraNote)}</span>` : ""}</div>
+      <div class="price-sub">${pill}${mbTag}${extraNote ? `<span>${escapeHtml(extraNote)}</span>` : ""}</div>
       ${sizeNote}
     `;
   }
@@ -126,16 +141,35 @@ export function buildPriceHtml(model, compact = false) {
     `;
   }
 
+  if (model.cardTag) {
+    const tag = `<span class="neutral-tag">${escapeHtml(model.cardTag)}</span>`;
+    if (compact) {
+      return `
+        <span class="price-main">${escapeHtml(cur)}${model.price.toFixed(2)}${unitSuffix}</span>
+        ${tag}
+        ${sizeNote}
+      `;
+    }
+    return `
+      <div class="price-line"><span class="price-main">${escapeHtml(cur)}${model.price.toFixed(2)}${unitSuffix}</span></div>
+      <div class="price-sub">${tag}</div>
+      ${sizeNote}
+    `;
+  }
+
+  const pill = model.pillText ? `<span class="bonus-pill">${escapeHtml(model.pillText)}</span>` : "";
   const subNote = model.subNote || "";
   if (compact) {
     return `
       <span class="price-main">${escapeHtml(cur)}${model.price.toFixed(2)}${unitSuffix}</span>
+      ${pill}
       ${subNote ? `<span class="m-card-note">${escapeHtml(subNote)}</span>` : ""}
       ${sizeNote}
     `;
   }
   return `
     <div class="price-line"><span class="price-main">${escapeHtml(cur)}${model.price.toFixed(2)}${unitSuffix}</span></div>
+    ${pill ? `<div class="price-sub">${pill}</div>` : ""}
     ${subNote ? `<div class="price-note">${escapeHtml(subNote)}</div>` : ""}
     ${sizeNote}
   `;
@@ -157,6 +191,7 @@ export function buildStoreCellHtml({ storeLabel, otherStores, currency = "€" }
 export function buildDesktopRowInnerHtml({
   imageUrl,
   title,
+  wineTypeDotClass = "",
   originParts,
   styleLabel,
   styleHasHint,
@@ -169,6 +204,9 @@ export function buildDesktopRowInnerHtml({
   buyHtml,
 }) {
   const originHtml = buildOriginMetaHtml(originParts);
+  const typeDot = wineTypeDotClass
+    ? `<span class="row-type-dot ${escapeHtml(wineTypeDotClass)}" aria-hidden="true"></span>`
+    : "";
   const styleCellHtml =
     styleLabel && styleLabel !== "—"
       ? styleHasHint
@@ -180,7 +218,7 @@ export function buildDesktopRowInnerHtml({
       <div class="wine-id">
         ${bottleImgHtml(imageUrl)}
         <div>
-          <div class="wine-name">${escapeHtml(title)}</div>
+          <div class="wine-name">${typeDot}${escapeHtml(title)}</div>
           <div class="wine-origin meta-row">${originHtml}</div>
         </div>
       </div>
@@ -199,6 +237,7 @@ export function buildDesktopRowInnerHtml({
 export function buildMobileCardInnerHtml({
   imageUrl,
   title,
+  wineTypeDotClass = "",
   originParts,
   styleLabel,
   storeLabel,
@@ -210,6 +249,9 @@ export function buildMobileCardInnerHtml({
   buyHtml,
 }) {
   const originHtml = buildOriginMetaHtml(originParts);
+  const typeDot = wineTypeDotClass
+    ? `<span class="row-type-dot ${escapeHtml(wineTypeDotClass)}" aria-hidden="true"></span>`
+    : "";
   const mMetaParts = [];
   if (styleLabel && styleLabel !== "—") {
     mMetaParts.push(`<span class="m-meta-style">${escapeHtml(styleLabel)}</span>`);
@@ -222,7 +264,7 @@ export function buildMobileCardInnerHtml({
   return `
     ${bottleImgHtml(imageUrl)}
     <div>
-      <div class="wine-name">${escapeHtml(title)}</div>
+      <div class="wine-name">${typeDot}${escapeHtml(title)}</div>
       <div class="wine-origin meta-row">${originHtml}</div>
     </div>
     <div class="m-right">
@@ -237,6 +279,35 @@ export function buildMobileCardInnerHtml({
   `;
 }
 
+export function buildSavedDrawerItemInnerHtml({
+  imageUrl,
+  title,
+  sizeLabel = "",
+  priceModel,
+  buyHtml,
+  statusNote = "",
+}) {
+  const priceBlock = priceModel
+    ? `<div class="m-price-wrap">${buildPriceHtml(priceModel, true)}</div>`
+    : statusNote
+      ? `<div class="saved-item-note">${escapeHtml(statusNote)}</div>`
+      : "";
+  const sizeLine = sizeLabel
+    ? `<div class="wine-origin"><span class="saved-size-label">${escapeHtml(sizeLabel)}</span></div>`
+    : "";
+  return `
+    ${bottleImgHtml(imageUrl)}
+    <div class="saved-item-body">
+      <div class="wine-name">${escapeHtml(title)}</div>
+      ${sizeLine}
+      <div class="saved-item-foot">
+        ${priceBlock}
+        ${buyHtml}
+      </div>
+    </div>
+  `;
+}
+
 export function buildClusterItemInnerHtml({
   imageUrl,
   title,
@@ -244,13 +315,15 @@ export function buildClusterItemInnerHtml({
   ratingSummary,
   priceText,
   pillText,
+  saved = false,
 }) {
   const badge = pillText ? `<span class="bonus-pill">${escapeHtml(pillText)}</span>` : "";
+  const savedTag = saved ? `<span class="cluster-saved-tag">Saved</span>` : "";
   return `
     ${bottleImgHtml(imageUrl)}
     <div class="cluster-item-main">
       <div class="search-item-title">${escapeHtml(title)}</div>
-      <div class="search-item-sub meta-row"><span>${escapeHtml(storeLabel)}</span><span>${escapeHtml(ratingSummary)}</span></div>
+      <div class="search-item-sub meta-row"><span>${escapeHtml(storeLabel)}</span><span>${escapeHtml(ratingSummary)}</span>${savedTag}</div>
     </div>
     <div class="search-item-right">
       <div>${escapeHtml(priceText)}</div>

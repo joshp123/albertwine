@@ -500,7 +500,9 @@ function renderCountryDropdown(vm) {
   $("country-dropdown-value").textContent = formatFacetTriggerValue(state.selectedCountries, {
     plural: "countries",
   });
-  $("country-dropdown-btn").classList.toggle("is-set", isSet);
+  const btn = $("country-dropdown-btn");
+  btn.classList.toggle("is-set", isSet);
+  btn.classList.toggle("is-any", !isSet);
 
   const panel = $("country-dropdown-panel");
   renderFacetPanel(panel, {
@@ -513,6 +515,7 @@ function renderCountryDropdown(vm) {
     searchQuery: countrySearch,
     expanded: countryExpanded,
     initialLimit: 12,
+    isMobile: isMobileViewport(),
     onSearchChange: (q) => {
       countrySearch = q;
       renderCountryDropdown(lastVm || vm);
@@ -733,22 +736,25 @@ function renderLegendAndSummary(vm) {
   const outCnt = Math.max(0, vm.bandPoints.length - topCnt);
   const lowCnt = Math.max(0, vm.points.length - vm.bandPoints.length);
 
-  const addItem = (swatchClass, labelTxt, countNum = null) => {
-    const item = el("span", "lg-item");
+  const addItem = (swatchClass, labelTxt, { countNum = null, desktopSuffix = "", desktopOnly = false } = {}) => {
+    const item = el("span", desktopOnly ? "lg-item lg-desktop-only" : "lg-item");
     item.appendChild(el("span", swatchClass));
     const lbl = el("span", "", labelTxt);
+    if (desktopSuffix) {
+      lbl.appendChild(el("span", "lg-desktop-only", desktopSuffix));
+    }
     if (countNum !== null) {
-      lbl.append(document.createTextNode(" "), el("strong", "lg-num", countNum.toLocaleString("en-US")));
+      lbl.append(document.createTextNode(" "), el("strong", "lg-num lg-desktop-only", countNum.toLocaleString("en-US")));
     }
     item.appendChild(lbl);
     legend.appendChild(item);
   };
 
-  addItem("lg-band", "Best value");
-  addItem("lg-dot-solid", "Top pick", topCnt);
-  addItem("lg-dot-bonus", offerWord, offerCnt);
-  addItem("lg-dot-hollow", "Outside budget", outCnt);
-  addItem("lg-dot-below", "Lower rated", lowCnt);
+  addItem("lg-band", "Best value", { desktopOnly: true });
+  addItem("lg-dot-solid", "Top pick", { countNum: topCnt });
+  addItem("lg-dot-bonus", offerWord, { countNum: offerCnt });
+  addItem("lg-dot-hollow", "Outside", { desktopSuffix: " budget", countNum: outCnt });
+  addItem("lg-dot-below", "Lower", { desktopSuffix: " rated", countNum: lowCnt });
 
   const summaryEl = $("chart-summary");
   summaryEl.textContent = "";
@@ -1077,8 +1083,12 @@ function openClusterSheet(items) {
   state.clusterItems = items;
   const lead = items[0];
   const offerWord = state.country === "gb" ? "Offer" : "Bonus";
+  const samePrice = items.every((pt) => Math.abs(pt.x - lead.x) <= 0.05);
+  const sameRating = items.every((pt) => pt.y.toFixed(2) === lead.y.toFixed(2));
   $("cluster-sheet-title").textContent =
-    `${items.length} beers at ${lastVm.meta.fmt(lead.x)}${lastVm.meta.suffix} (${lead.y.toFixed(2)}★)`;
+    samePrice && sameRating
+      ? `${items.length} beers at ${lastVm.meta.fmt(lead.x)}${lastVm.meta.suffix} (${lead.y.toFixed(2)}★)`
+      : `${items.length} beers near ${lastVm.meta.fmt(lead.x)}${lastVm.meta.suffix}`;
   const list = $("cluster-sheet-list");
   list.textContent = "";
   for (const pt of items) {

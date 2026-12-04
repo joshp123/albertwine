@@ -14,6 +14,10 @@
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+// Centered version of the UI heart icon (bounding box approx -8.5..8.5 x -7.65..7.65)
+const HEART_PATH_D =
+  "M0 7.65l-1.25-1.14C-5.7 2.47-8.5-.07-8.5-3.17-8.5-5.71-6.52-7.65-4-7.65c1.42 0 2.78.66 3.68 1.7L0-5.55l.32-.4C1.22-6.99 2.58-7.65 4-7.65c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L0 7.65z";
+
 function escapeHtml(str) {
   return String(str ?? "")
     .replaceAll("&", "&amp;")
@@ -172,6 +176,10 @@ export function createBandChart({
     itemNoun: options.itemNoun ?? { singular: "wine", plural: "wines" },
     bandEps: options.bandEps ?? 0.15,
     isOffer: options.isOffer ?? defaultIsOffer,
+    isSaved: options.isSaved ?? null,
+    isSavedBonus:
+      options.isSavedBonus ??
+      ((w) => Boolean(w.price_was_eur != null && w.price_eur < w.price_was_eur - 0.001)),
     getPrice: options.getPrice ?? ((w) => w.price_eur),
     getRating: options.getRating ?? ((w) => w.rating),
     getKey: options.getKey ?? ((w) => String(w.sku)),
@@ -214,61 +222,114 @@ export function createBandChart({
     return typeof opts.yAxisLabel === "function" ? opts.yAxisLabel(vm) : opts.yAxisLabel;
   }
 
-  function buildBandClusters(bandPoints, xOf, dotY, listedKeys, mergePx) {
-    const listedItems = [];
-    const hollowItems = [];
+  function buildForegroundMarks(vm, xOf, dotY, pad, W, plotBottomY) {
+    const rawItems = [];
+    const seenKeys = new Set();
 
-    for (const w of bandPoints) {
+    for (const w of vm.bandPoints) {
       const skuStr = opts.getKey(w);
-      const isListed = listedKeys.has(skuStr);
-      const item = {
+      if (seenKeys.has(skuStr)) continue;
+      seenKeys.add(skuStr);
+      const isSaved = Boolean(opts.isSaved && opts.isSaved(w));
+      const isListed = vm.listedKeys.has(skuStr);
+      const isBonus = isSaved ? opts.isSavedBonus(w) : opts.isOffer(w);
+      rawItems.push({
         w,
         skuStr,
-        cx: xOf(opts.getPrice(w)),
-        cy: dotY(w),
+        rawCx: xOf(opts.getPrice(w)),
+        rawCy: dotY(w),
+        inBand: true,
         isListed,
-        isBonus: opts.isOffer(w),
-      };
-      if (isListed) listedItems.push(item);
-      else hollowItems.push(item);
+        isSaved,
+        isBonus,
+      });
     }
 
-    const clusterGroup = (items, isListed) => {
-      const sorted = [...items].sort(
+    if (opts.isSaved) {
+      for (const w of vm.universe) {
+        const skuStr = opts.getKey(w);
+        if (seenKeys.has(skuStr)) continue;
+        if (!opts.isSaved(w)) continue;
+        seenKeys.add(skuStr);
+        rawItems.push({
+          w,
+          skuStr,
+          rawCx: xOf(opts.getPrice(w)),
+          rawCy: dotY(w),
+          inBand: false,
+          isListed: vm.listedKeys.has(skuStr),
+          isSaved: true,
+          isBonus: opts.isSavedBonus(w),
+        });
+      }
+    }
+
+    // Group marks that land on essentially the same pixel so each bottle remains visibly distinct
+    const buckets = new Map();
+    for (const item of rawItems) {
+      const bk = `${Math.round(item.rawCx / 2)}_${Math.round(item.rawCy / 2)}`;
+      if (!buckets.has(bk)) buckets.set(bk, []);
+      buckets.get(bk).push(item);
+    }
+
+    for (const group of buckets.values()) {
+      group.sort(
         (a, b) =>
+          (a.isSaved ? 1 : 0) - (b.isSaved ? 1 : 0) ||
+          (a.isBonus ? 1 : 0) - (b.isBonus ? 1 : 0) ||
           opts.getRating(b.w) - opts.getRating(a.w) ||
-          (b.isBonus ? 1 : 0) - (a.isBonus ? 1 : 0) ||
-          opts.getPrice(a.w) - opts.getPrice(b.w)
+          opts.getPrice(a.w) - opts.getPrice(b.w) ||
+          a.skuStr.localeCompare(b.skuStr)
       );
-      const clusters = [];
-      for (const item of sorted) {
-        let host = null;
-        for (const c of clusters) {
-          if (Math.hypot(item.cx - c.cx, item.cy - c.cy) <= mergePx) {
-            host = c;
-            break;
-          }
+      if (group.length === 1) {
+        group[0].cx = group[0].rawCx;
+        group[0].cy = group[0].rawCy;
+      } else if (group.length === 2) {
+        const offsets = [-2.2, 2.2];
+        for (let i = 0; i < 2; i += 1) {
+          group[i].cx = Math.max(pad.left + 4, Math.min(W - pad.right - 4, group[i].rawCx + offsets[i]));
+          group[i].cy = group[i].rawCy;
         }
-        if (host) {
-          host.items.push(item);
-          if (item.isBonus) host.hasBonus = true;
-        } else {
-          clusters.push({
-            cx: item.cx,
-            cy: item.cy,
-            isListed,
-            hasBonus: item.isBonus,
-            items: [item],
-          });
+      } else {
+        const rad = Math.min(3.4, 2.1 + group.length * 0.22);
+        for (let i = 0; i < group.length; i += 1) {
+          const angle = -Math.PI / 2 + (i * Math.PI * 2) / group.length;
+          group[i].cx = Math.max(
+            pad.left + 4,
+            Math.min(W - pad.right - 4, group[i].rawCx + Math.cos(angle) * rad)
+          );
+          group[i].cy = Math.max(
+            pad.top + 4,
+            Math.min(plotBottomY, group[i].rawCy + Math.sin(angle) * rad)
+          );
         }
       }
-      return clusters;
-    };
+    }
 
-    return {
-      hollowClusters: clusterGroup(hollowItems, false),
-      listedClusters: clusterGroup(listedItems, true),
-    };
+    return rawItems;
+  }
+
+  function findSpotItems(target, allMarks, spotPx) {
+    const r2 = spotPx * spotPx;
+    const hits = [];
+    for (let i = 0; i < allMarks.length; i += 1) {
+      const m = allMarks[i];
+      const dx = m.rawCx - target.rawCx;
+      const dy = m.rawCy - target.rawCy;
+      if (dx * dx + dy * dy <= r2) {
+        hits.push(m);
+      }
+    }
+    hits.sort(
+      (a, b) =>
+        (b.isSaved ? 1 : 0) - (a.isSaved ? 1 : 0) ||
+        (b.isListed ? 1 : 0) - (a.isListed ? 1 : 0) ||
+        (b.isBonus ? 1 : 0) - (a.isBonus ? 1 : 0) ||
+        opts.getRating(b.w) - opts.getRating(a.w) ||
+        opts.getPrice(a.w) - opts.getPrice(b.w) ||
+        a.skuStr.localeCompare(b.skuStr)
+    );
+    return hits.length ? hits : [target];
   }
 
   function hideTooltip() {
@@ -296,8 +357,26 @@ export function createBandChart({
     };
   }
 
-  function defaultClusterTooltipHtml(cluster, h) {
-    const { isListed, items } = cluster;
+  function formatGapNote(w, h) {
+    const { itemNoun, vm } = h;
+    const ratingDecimals = opts.ratingDecimals ?? 1;
+    const frontierVal = w.frontierRating ?? w.top ?? 0;
+    const ratingVal = opts.getRating(w);
+    const minTopPick = vm?.minTopPickRating ?? null;
+    const bandEps = vm?.bandEps ?? opts.bandEps;
+    const belowFloorNote =
+      minTopPick != null &&
+      ratingVal < minTopPick &&
+      (frontierVal <= 0 || w.gap <= bandEps + 1e-9);
+    return belowFloorNote
+      ? `Below ${minTopPick.toFixed(1)}★ top-pick minimum`
+      : frontierVal <= 0
+        ? `Lower rated ${itemNoun.singular}`
+        : `${w.gap.toFixed(ratingDecimals)}★ below best ${itemNoun.singular} at this price (${frontierVal.toFixed(ratingDecimals)}★)`;
+  }
+
+  function defaultSpotTooltipHtml(spot, h) {
+    const { items } = spot;
     const { currency, bonusMode, itemNoun, vm } = h;
     const ratingDecimals = opts.ratingDecimals ?? 1;
     const getTitle = opts.getTitle || ((w) => w.title);
@@ -309,7 +388,8 @@ export function createBandChart({
     const offerWord = opts.getOfferWord ? opts.getOfferWord(vm) : "Bonus";
 
     if (items.length === 1) {
-      const w = items[0].w;
+      const it = items[0];
+      const w = it.w;
       const others = getOtherStores(w);
       const otherLine =
         others && others.length
@@ -324,29 +404,34 @@ export function createBandChart({
           : "";
       const wasVal = getPriceWas(w);
       const mbDesc = getMultibuyDesc(w);
-      const status = isListed
-        ? isNextWeekPreview(w) && wasVal != null
-          ? `Next week's ${offerWord} (regular ${opts.formatPrice(wasVal, currency, vm)})`
-          : wasVal != null
-            ? `${offerWord} deal (was ${opts.formatPrice(wasVal, currency, vm)})`
-            : mbDesc
-              ? `Multi-buy: ${mbDesc}`
-              : "Top pick for this price"
-        : !w.inPriceWindow
-          ? "Top pick (outside your price filter)"
-          : bonusMode === "this_week"
-            ? "Top pick (regular price)"
-            : `Top pick (no next-week ${offerWord})`;
+      let status;
+      if (isNextWeekPreview(w) && wasVal != null) {
+        status = `Next week's ${offerWord} (regular ${opts.formatPrice(wasVal, currency, vm)})`;
+      } else if (wasVal != null) {
+        status = `${offerWord} deal (was ${opts.formatPrice(wasVal, currency, vm)})`;
+      } else if (!it.inBand) {
+        status = formatGapNote(w, h);
+      } else if (it.isListed) {
+        status = mbDesc ? `Multi-buy: ${mbDesc}` : "Top pick for this price";
+      } else if (!w.inPriceWindow) {
+        status = "Top pick (outside your price filter)";
+      } else if (bonusMode === "this_week") {
+        status = "Top pick (regular price)";
+      } else {
+        status = `Top pick (no next-week ${offerWord})`;
+      }
       const priceVal = opts.getPrice(w);
       const priceStr = w.is_non_standard_size
         ? `${opts.formatPrice(priceVal, currency, vm)}/750 ml (${opts.formatPrice(w.checkout_price_eur, currency, vm)} for ${w.size_badge})`
         : opts.formatPrice(priceVal, currency, vm);
+      const savedTag = it.isSaved ? `<span class="tt-saved">Saved</span>` : "";
       return `
         <div class="tt-title">${escapeHtml(getTitle(w))}</div>
         <div class="tt-meta meta-row">
           <span>${escapeHtml(opts.formatStoreShort(w))}</span>
           <span>${escapeHtml(priceStr)}</span>
           <span>${opts.getRating(w).toFixed(ratingDecimals)}★ (${escapeHtml(formatReviewsShort(getRatingsCount(w)))})</span>
+          ${savedTag}
         </div>
         ${otherLine}
         <div class="tt-meta">${escapeHtml(status)}</div>
@@ -354,45 +439,65 @@ export function createBandChart({
     }
 
     const lead = items[0].w;
+    const leadPrice = opts.getPrice(lead);
+    const leadRatingStr = opts.getRating(lead).toFixed(ratingDecimals);
+    const samePrice = items.every((it) => Math.abs(opts.getPrice(it.w) - leadPrice) <= 0.05);
+    const sameRating = items.every(
+      (it) => opts.getRating(it.w).toFixed(ratingDecimals) === leadRatingStr
+    );
+    const headerHtml =
+      samePrice && sameRating
+        ? `<span>${items.length} ${escapeHtml(itemNoun.plural)}</span><span>${escapeHtml(opts.formatPrice(leadPrice, currency, vm))}</span><span>${leadRatingStr}★</span>`
+        : `<span>${items.length} ${escapeHtml(itemNoun.plural)} at this spot</span>`;
+
+    const maxShown = 6;
     const previewLines = items
-      .slice(0, 4)
+      .slice(0, maxShown)
       .map((it) => {
+        const ratingSpan = sameRating
+          ? ""
+          : `<span>${opts.getRating(it.w).toFixed(ratingDecimals)}★</span>`;
+        const savedSpan = it.isSaved ? `<span class="tt-saved">Saved</span>` : "";
         const bonusSpan = it.isBonus ? `<span class="tt-bonus">${escapeHtml(offerWord)}</span>` : "";
-        return `<div class="tt-meta meta-row"><span>${escapeHtml(getTitle(it.w))}</span><span>${escapeHtml(opts.formatStoreShort(it.w))}</span><span>${escapeHtml(opts.formatPrice(opts.getPrice(it.w), currency, vm))}</span>${bonusSpan}</div>`;
+        return `
+          <div class="tt-spot-item">
+            <div class="tt-spot-name">${escapeHtml(getTitle(it.w))}</div>
+            <div class="tt-meta meta-row">
+              <span>${escapeHtml(opts.formatStoreShort(it.w))}</span>
+              <span>${escapeHtml(opts.formatPrice(opts.getPrice(it.w), currency, vm))}</span>
+              ${ratingSpan}
+              ${savedSpan}
+              ${bonusSpan}
+            </div>
+          </div>
+        `;
       })
       .join("");
     const moreLine =
-      items.length > 4 ? `<div class="tt-meta">+${items.length - 4} more</div>` : "";
+      items.length > maxShown ? `<div class="tt-meta">+${items.length - maxShown} more</div>` : "";
+    const pickHint = onSelectCluster
+      ? `<div class="tt-hint">Click to pick a ${escapeHtml(itemNoun.singular)}</div>`
+      : "";
     return `
-      <div class="tt-title meta-row"><span>${items.length} ${escapeHtml(itemNoun.plural)}</span><span>${escapeHtml(opts.formatPrice(opts.getPrice(lead), currency, vm))}</span><span>${opts.getRating(lead).toFixed(ratingDecimals)}★</span></div>
-      ${previewLines}
+      <div class="tt-title meta-row">${headerHtml}</div>
+      <div class="tt-spot-list">${previewLines}</div>
       ${moreLine}
+      ${pickHint}
     `;
   }
 
   function defaultLowerTooltipHtml(pt, h) {
     const { w } = pt;
-    const { currency, itemNoun, vm } = h;
+    const { currency, vm } = h;
     const ratingDecimals = opts.ratingDecimals ?? 1;
     const getTitle = opts.getTitle || ((x) => x.title);
     const getRatingsCount = opts.getRatingsCount || ((x) => x.ratings_count);
-    const frontierVal = w.frontierRating ?? w.top ?? 0;
     const ratingVal = opts.getRating(w);
-    const minTopPick = vm?.minTopPickRating ?? null;
-    const bandEps = vm?.bandEps ?? opts.bandEps;
-    const belowFloorNote =
-      minTopPick != null &&
-      ratingVal < minTopPick &&
-      (frontierVal <= 0 || w.gap <= bandEps + 1e-9);
     const priceVal = opts.getPrice(w);
     const priceStr = w.is_non_standard_size
       ? `${opts.formatPrice(priceVal, currency, vm)}/750 ml (${opts.formatPrice(w.checkout_price_eur, currency, vm)} for ${w.size_badge})`
       : opts.formatPrice(priceVal, currency, vm);
-    const gapLine = belowFloorNote
-      ? `Below ${minTopPick.toFixed(1)}★ top-pick minimum`
-      : frontierVal <= 0
-        ? `Lower rated ${escapeHtml(itemNoun.singular)}`
-        : `${w.gap.toFixed(ratingDecimals)}★ below best ${escapeHtml(itemNoun.singular)} at this price (${frontierVal.toFixed(ratingDecimals)}★)`;
+    const gapLine = formatGapNote(w, h);
     return `
       <div class="tt-title">${escapeHtml(getTitle(w))}</div>
       <div class="tt-meta meta-row">
@@ -400,36 +505,42 @@ export function createBandChart({
         <span>${escapeHtml(priceStr)}</span>
         <span>${ratingVal.toFixed(ratingDecimals)}★ (${escapeHtml(formatReviewsShort(getRatingsCount(w)))})</span>
       </div>
-      <div class="tt-meta">${gapLine}</div>
+      <div class="tt-meta">${escapeHtml(gapLine)}</div>
     `;
   }
 
-  function showClusterTooltip(cluster) {
-    const { W } = ctx;
-    const { cx, cy } = cluster;
+  function positionTooltip(cx, cy) {
+    const { W, H } = ctx;
+    const tw = tooltip.offsetWidth || 260;
+    const th = tooltip.offsetHeight || 76;
+    let left = cx + 14;
+    if (left + tw > W - 8) {
+      left = Math.max(8, cx - tw - 14);
+    }
+    let top = cy - th - 10;
+    if (top < 4) {
+      top = Math.min(Math.max(4, H - th - 4), cy + 14);
+    }
+    tooltip.style.left = `${Math.round(left)}px`;
+    tooltip.style.top = `${Math.round(top)}px`;
+  }
+
+  function showSpotTooltip(spot) {
     const helpers = buildTooltipHelpers();
     tooltip.innerHTML = opts.formatClusterTooltip
-      ? opts.formatClusterTooltip(cluster, helpers)
-      : defaultClusterTooltipHtml(cluster, helpers);
+      ? opts.formatClusterTooltip(spot, helpers)
+      : defaultSpotTooltipHtml(spot, helpers);
     tooltip.hidden = false;
-    const left = Math.min(W - 260, Math.max(8, cx + 12));
-    const top = cy < 84 ? cy + 14 : Math.max(4, cy - 76);
-    tooltip.style.left = `${left}px`;
-    tooltip.style.top = `${top}px`;
+    positionTooltip(spot.cx, spot.cy);
   }
 
   function showLowerTooltip(pt) {
-    const { W } = ctx;
-    const { cx, cy } = pt;
     const helpers = buildTooltipHelpers();
     tooltip.innerHTML = opts.formatLowerTooltip
       ? opts.formatLowerTooltip(pt, helpers)
       : defaultLowerTooltipHtml(pt, helpers);
     tooltip.hidden = false;
-    const left = Math.min(W - 260, Math.max(8, cx + 12));
-    const top = cy < 76 ? cy + 14 : Math.max(4, cy - 72);
-    tooltip.style.left = `${left}px`;
-    tooltip.style.top = `${top}px`;
+    positionTooltip(pt.cx, pt.cy);
   }
 
   function drawLowerCloudCanvas() {
@@ -454,6 +565,7 @@ export function createBandChart({
     const twoPi = Math.PI * 2;
     for (let i = 0; i < lowerPoints.length; i += 1) {
       const pt = lowerPoints[i];
+      if (opts.isSaved && opts.isSaved(pt.w)) continue;
       c.beginPath();
       c.arc(pt.cx, pt.cy, r, 0, twoPi);
       c.fill();
@@ -461,30 +573,42 @@ export function createBandChart({
     c.globalAlpha = 1;
   }
 
-  function styleClusterGroup(entry, state) {
-    const { circle, countText, cluster } = entry;
+  function styleMark(entry, state) {
+    const { shape, item } = entry;
     const { tokens, isMobile } = ctx;
     const detailKey = opts.getDetailKey(state);
-    const isSelected = Boolean(detailKey && cluster.items.some((it) => detailKey === it.skuStr));
-    const isHovered = Boolean(hoveredKey && cluster.items.some((it) => hoveredKey === it.skuStr));
-    const isMulti = cluster.items.length > 1;
+    const isSelected = Boolean(detailKey && detailKey === item.skuStr);
+    const isHovered = Boolean(hoveredKey && hoveredKey === item.skuStr);
+
+    if (item.isSaved) {
+      const baseScale = isMobile ? 0.62 : 0.72;
+      const scale = isHovered || isSelected ? baseScale * 1.24 : baseScale;
+      const fill = item.isBonus ? tokens.bonus : tokens.accent;
+      const stroke = isHovered || isSelected ? tokens.handle : tokens.cardBg;
+      const strokeW = isHovered || isSelected ? 2.1 : 1.6;
+      shape.setAttribute(
+        "transform",
+        `translate(${item.cx.toFixed(1)}, ${item.cy.toFixed(1)}) scale(${scale.toFixed(3)})`
+      );
+      shape.setAttribute("fill", fill);
+      shape.setAttribute("stroke", stroke);
+      shape.setAttribute("stroke-width", String(strokeW));
+      shape.setAttribute("opacity", "1");
+      return;
+    }
 
     let r;
     let fill;
     let stroke;
     let strokeW;
 
-    if (cluster.isListed) {
-      if (isMulti) {
-        r = isMobile ? 6.2 : 7.0;
-      } else {
-        r = cluster.hasBonus ? (isMobile ? 4.0 : 5.0) : isMobile ? 3.6 : 4.5;
-      }
-      fill = cluster.hasBonus ? tokens.bonus : tokens.accent;
+    if (item.isListed) {
+      r = item.isBonus ? (isMobile ? 4.0 : 4.8) : isMobile ? 3.6 : 4.4;
+      fill = item.isBonus ? tokens.bonus : tokens.accent;
       stroke = tokens.cardBg;
-      strokeW = 1.5;
+      strokeW = 1.4;
     } else {
-      r = isMobile ? 3.1 : 3.8;
+      r = isMobile ? 3.1 : 3.7;
       fill = tokens.cardBg;
       stroke = tokens.accent;
       strokeW = 1.5;
@@ -496,72 +620,73 @@ export function createBandChart({
       strokeW = 2;
     }
 
-    circle.setAttribute("r", String(r));
-    circle.setAttribute("fill", fill);
-    circle.setAttribute("stroke", stroke);
-    circle.setAttribute("stroke-width", String(strokeW));
-    circle.setAttribute("opacity", "1");
-
-    if (countText) {
-      countText.setAttribute("fill", cluster.hasBonus ? tokens.bonusInk : tokens.accentInk);
-    }
+    shape.setAttribute("r", String(r));
+    shape.setAttribute("fill", fill);
+    shape.setAttribute("stroke", stroke);
+    shape.setAttribute("stroke-width", String(strokeW));
+    shape.setAttribute("opacity", "1");
   }
 
-  function rebuildBandClusters(state, vm) {
-    const { layers, xOf, dotY, isMobile, tokens } = ctx;
+  function rebuildMarks(state, vm) {
+    const { layers, xOf, dotY, isMobile, pad, W, plotBottomY } = ctx;
     layers.hollow.innerHTML = "";
     layers.top.innerHTML = "";
     layers.bonus.innerHTML = "";
+    layers.saved.innerHTML = "";
 
-    const mergePx = isMobile ? 6.2 : 5.2;
-    const { hollowClusters, listedClusters } = buildBandClusters(
-      vm.bandPoints,
-      xOf,
-      dotY,
-      vm.listedKeys,
-      mergePx
-    );
-
+    const marks = buildForegroundMarks(vm, xOf, dotY, pad, W, plotBottomY);
+    const spotPx = isMobile ? 9 : 7;
     const bandMap = new Map();
-    const mountCluster = (cluster, targetLayer) => {
+
+    const mountMark = (item, targetLayer) => {
       const g = el("g", {
-        class: "chart-dot",
-        "data-listed": String(cluster.isListed),
-        "data-count": String(cluster.items.length),
+        class: item.isSaved ? "chart-dot chart-dot-saved" : "chart-dot",
+        "data-listed": String(item.isListed),
+        "data-saved": String(item.isSaved),
+        "data-sku": item.skuStr,
       });
-      const circle = el("circle", {
-        cx: cluster.cx.toFixed(1),
-        cy: cluster.cy.toFixed(1),
-        r: 4,
-      });
-      g.appendChild(circle);
 
-      let countText = null;
-      if (cluster.isListed && cluster.items.length > 1) {
-        countText = el(
-          "text",
-          {
-            x: cluster.cx.toFixed(1),
-            y: cluster.cy.toFixed(1),
-            "font-family": tokens.fontSans,
-            "font-size": Math.max(9, tokens.textXs - 2.5),
-            "font-weight": 700,
-            "text-anchor": "middle",
-            "dominant-baseline": "central",
-            "pointer-events": "none",
-          },
-          String(cluster.items.length)
-        );
-        g.appendChild(countText);
+      const hit = el("circle", {
+        cx: item.cx.toFixed(1),
+        cy: item.cy.toFixed(1),
+        r: isMobile ? 10 : 8,
+        fill: "transparent",
+      });
+      g.appendChild(hit);
+
+      let shape;
+      if (item.isSaved) {
+        shape = el("path", {
+          d: HEART_PATH_D,
+          "vector-effect": "non-scaling-stroke",
+          "stroke-linejoin": "round",
+          "stroke-linecap": "round",
+          "pointer-events": "none",
+        });
+      } else {
+        shape = el("circle", {
+          cx: item.cx.toFixed(1),
+          cy: item.cy.toFixed(1),
+          r: 4,
+          "pointer-events": "none",
+        });
       }
+      g.appendChild(shape);
 
-      const entry = { g, circle, countText, cluster };
-      styleClusterGroup(entry, state);
+      const entry = { g, shape, item };
+      styleMark(entry, state);
 
       g.addEventListener("pointerenter", (e) => {
         if (e.pointerType === "touch") return;
-        showClusterTooltip(cluster);
-        onHoverKey(cluster.items[0].skuStr);
+        const spotItems = findSpotItems(item, marks, spotPx);
+        showSpotTooltip({
+          cx: item.cx,
+          cy: item.cy,
+          isListed: item.isListed,
+          hasBonus: spotItems.some((it) => it.isBonus),
+          items: spotItems,
+        });
+        onHoverKey(item.skuStr);
       });
       g.addEventListener("pointerleave", () => {
         tooltip.hidden = true;
@@ -570,20 +695,42 @@ export function createBandChart({
       g.addEventListener("click", (e) => {
         e.stopPropagation();
         tooltip.hidden = true;
-        if (cluster.items.length > 1 && onSelectCluster) {
-          onSelectCluster(cluster.items.map((it) => it.w));
+        const spotItems = findSpotItems(item, marks, spotPx);
+        if (spotItems.length > 1 && onSelectCluster) {
+          onSelectCluster(spotItems.map((it) => it.w));
         } else {
-          onSelectKey(cluster.items[0].skuStr);
+          onSelectKey(spotItems[0].skuStr);
         }
       });
+
       targetLayer.appendChild(g);
-      for (const it of cluster.items) {
-        bandMap.set(it.skuStr, entry);
-      }
+      bandMap.set(item.skuStr, entry);
     };
 
-    for (const c of hollowClusters) mountCluster(c, layers.hollow);
-    for (const c of listedClusters) mountCluster(c, c.hasBonus ? layers.bonus : layers.top);
+    const hollowItems = [];
+    const topItems = [];
+    const bonusItems = [];
+    const savedRegularItems = [];
+    const savedBonusItems = [];
+
+    for (const item of marks) {
+      if (item.isSaved) {
+        if (item.isBonus) savedBonusItems.push(item);
+        else savedRegularItems.push(item);
+      } else if (!item.isListed) {
+        hollowItems.push(item);
+      } else if (item.isBonus) {
+        bonusItems.push(item);
+      } else {
+        topItems.push(item);
+      }
+    }
+
+    for (const item of hollowItems) mountMark(item, layers.hollow);
+    for (const item of topItems) mountMark(item, layers.top);
+    for (const item of bonusItems) mountMark(item, layers.bonus);
+    for (const item of savedRegularItems) mountMark(item, layers.saved);
+    for (const item of savedBonusItems) mountMark(item, layers.saved);
 
     ctx.bandMap = bandMap;
   }
@@ -688,7 +835,8 @@ export function createBandChart({
 
     ctx.currentState = state;
     ctx.currentVm = vm;
-    rebuildBandClusters(state, vm);
+    if (opts.isSaved) drawLowerCloudCanvas();
+    rebuildMarks(state, vm);
   }
 
   function setHoveredKey(nextKey) {
@@ -701,10 +849,10 @@ export function createBandChart({
     if (prevKey === hoveredKey) return;
 
     if (prevKey && ctx.bandMap?.has(prevKey)) {
-      styleClusterGroup(ctx.bandMap.get(prevKey), ctx.currentState);
+      styleMark(ctx.bandMap.get(prevKey), ctx.currentState);
     }
     if (hoveredKey && ctx.bandMap?.has(hoveredKey)) {
-      styleClusterGroup(ctx.bandMap.get(hoveredKey), ctx.currentState);
+      styleMark(ctx.bandMap.get(hoveredKey), ctx.currentState);
     }
   }
 
@@ -1017,6 +1165,7 @@ export function createBandChart({
       let bestD2 = 36; // 6px radius
       for (let i = 0; i < lowerPoints.length; i += 1) {
         const pt = lowerPoints[i];
+        if (opts.isSaved && opts.isSaved(pt.w)) continue;
         const dx = pt.cx - xLocal;
         const dy = pt.cy - yLocal;
         const d2 = dx * dx + dy * dy;
@@ -1094,15 +1243,17 @@ export function createBandChart({
       return Math.max(pad.top + 4, Math.min(plotBottomY, yOf(ratingVal)));
     };
 
-    // Strict 3-layer SVG dot groups on top of the canvas cloud
+    // Strict 4-layer SVG mark groups on top of the canvas cloud (saved hearts always on top)
     const layers = {
       hollow: el("g", { class: "layer-hollow" }),
       top: el("g", { class: "layer-top" }),
       bonus: el("g", { class: "layer-bonus" }),
+      saved: el("g", { class: "layer-saved" }),
     };
     svg.appendChild(layers.hollow);
     svg.appendChild(layers.top);
     svg.appendChild(layers.bonus);
+    svg.appendChild(layers.saved);
 
     // Range bar and drag handles along X-axis
     const rangeBar = el("line", {
@@ -1234,6 +1385,7 @@ export function createBandChart({
       W,
       H,
       pad,
+      plotBottomY,
       tokens,
       minP,
       maxP,

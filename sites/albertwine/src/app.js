@@ -11,18 +11,25 @@ import {
   STORE_GROUPS,
   STORES,
   WINE_TYPES,
+  canAddToAhBasket,
   findBetterAlternative,
   formatReviews,
   formatReviewsShort,
   formatStore,
   formatStoreShort,
   formatVolume,
+  getCachedSavedSummary,
   getCachedViewModel,
+  getDisplayStoreMeta,
+  getListingKey,
   getOriginParts,
   getStoreMeta,
   getWineTypeMeta,
   isBoxContainer,
+  isSavedWineCheaperNow,
   isValidVolume,
+  isWineSaved,
+  parseRegionKey,
   resolveActivePricing,
   searchAllWines,
 } from "./core.js";
@@ -30,20 +37,30 @@ import {
   createInitialState,
   escapeHtml,
   getChartStructureKey,
+  loadPersistedSaved,
   loadPersistedStores,
   needsExtraStores,
+  persistSavedWines,
   persistSelectedStores,
   reduce,
   safeHttpUrl,
 } from "./state.js";
 import { createBandChart } from "../shared/chart.js";
-import { formatFacetTriggerValue, renderFacetPanel } from "../shared/picker.js";
 import {
+  formatCountryRegionTriggerValue,
+  formatFacetTriggerValue,
+  renderFacetPanel,
+  renderTreeFacetPanel,
+} from "../shared/picker.js";
+import {
+  HEART_ICON_SVG,
   buildClusterItemInnerHtml,
   buildDesktopRowInnerHtml,
   buildDrawerKvHtml,
+  buildHeartBtnHtml,
   buildMobileCardInnerHtml,
   buildOriginMetaHtml,
+  buildSavedDrawerItemInnerHtml,
   buildSearchItemInnerHtml,
   getBottlePlaceholder,
   renderBetterAlt,
@@ -51,7 +68,8 @@ import {
 
 const $ = (id) => document.getElementById(id);
 
-let appState = createInitialState(loadPersistedStores());
+let appState = createInitialState(loadPersistedStores(), loadPersistedSaved());
+let lastSavedSummary = null;
 let lastVm = null;
 let lastChartKey = "";
 let lastStoreDomKey = "";
@@ -63,8 +81,11 @@ let activeClusterBottles = null;
 let editingHandleWhich = null;
 let countrySearch = "";
 let countryExpanded = false;
+const expandedCountries = new Set();
+const expandedCountryRegions = new Set();
 let grapeSearch = "";
 let grapeExpanded = false;
+let confirmingClearSaved = false;
 
 function wineOriginParts(w) {
   const { location, grape } = getOriginParts(w);
@@ -81,11 +102,19 @@ function closeTransientPopovers() {
 
 function dispatch(action) {
   const prevStores = appState.selectedStores;
+  const prevSaved = appState.savedWines;
   const next = reduce(appState, action);
   if (next === appState) return;
   appState = next;
   if (appState.selectedStores !== prevStores && appState.selectedStores.size > 0) {
     persistSelectedStores(appState.selectedStores);
+  }
+  if (appState.savedWines !== prevSaved) {
+    persistSavedWines(appState.savedWines);
+    confirmingClearSaved = false;
+  }
+  if (!appState.savedDrawerOpen) {
+    confirmingClearSaved = false;
   }
   render();
 }
@@ -273,6 +302,7 @@ function renderTypeNav(vm) {
   const exactDefaultSupers =
     !appState.catalog.superLoaded &&
     appState.selectedCountries.size === 0 &&
+    appState.selectedRegions.size === 0 &&
     appState.selectedGrapes.size === 0 &&
     summarySuperTotals &&
     superAvail.length > 0 &&
@@ -304,6 +334,7 @@ function renderFlavourPicker(vm) {
 
   valEl.textContent = isSet ? vm.activeStyleDef.label : "Any";
   btn.classList.toggle("is-set", isSet);
+  btn.classList.toggle("is-any", !isSet);
   btn.setAttribute("aria-expanded", String(isOpen));
 
   panel.hidden = !isOpen;
@@ -357,30 +388,38 @@ function renderFlavourPicker(vm) {
 }
 
 function renderCountryPicker(vm) {
-  const isSet = appState.selectedCountries.size > 0;
+  const isSet = appState.selectedCountries.size > 0 || appState.selectedRegions.size > 0;
   const btn = $("country-dropdown-btn");
   const valEl = $("country-dropdown-value");
   const panel = $("country-dropdown-panel");
   const isOpen = appState.openDropdown === "country";
 
-  valEl.textContent = formatFacetTriggerValue(appState.selectedCountries, { plural: "countries" });
+  valEl.textContent = formatCountryRegionTriggerValue(
+    appState.selectedCountries,
+    appState.selectedRegions
+  );
   btn.classList.toggle("is-set", isSet);
+  btn.classList.toggle("is-any", !isSet);
   btn.setAttribute("aria-expanded", String(isOpen));
 
   panel.hidden = !isOpen;
   panel.setAttribute("aria-modal", String(isOpen && isMobileViewport()));
   if (!isOpen) return;
 
-  renderFacetPanel(panel, {
-    title: "Choose country",
-    groupTitle: "Country",
-    anyLabel: "Any country",
-    searchPlaceholder: vm.countryOptions.length > 15 ? "Search country..." : null,
+  renderTreeFacetPanel(panel, {
+    title: "Country & region",
+    groupTitle: "Country & region",
+    searchPlaceholder: "Search country or region...",
     options: vm.countryOptions,
-    selected: appState.selectedCountries,
+    selectedCountries: appState.selectedCountries,
+    selectedRegions: appState.selectedRegions,
     searchQuery: countrySearch,
     expanded: countryExpanded,
+    expandedCountries,
+    expandedRegionLists: expandedCountryRegions,
     initialLimit: 12,
+    regionLimit: 8,
+    isMobile: isMobileViewport(),
     onSearchChange: (q) => {
       countrySearch = q;
       renderCountryPicker(lastVm || vm);
@@ -389,8 +428,19 @@ function renderCountryPicker(vm) {
       countryExpanded = next;
       renderCountryPicker(lastVm || vm);
     },
-    onToggleValue: (country, checked) => dispatch({ type: "TOGGLE_COUNTRY", country, checked }),
-    onSelectOnly: (country) => dispatch({ type: "SELECT_ONLY_COUNTRY", country }),
+    onToggleCountryExpand: (country) => {
+      if (expandedCountries.has(country)) expandedCountries.delete(country);
+      else expandedCountries.add(country);
+      renderCountryPicker(lastVm || vm);
+    },
+    onToggleCountryRegionsExpanded: (country) => {
+      if (expandedCountryRegions.has(country)) expandedCountryRegions.delete(country);
+      else expandedCountryRegions.add(country);
+      renderCountryPicker(lastVm || vm);
+    },
+    onToggleCountry: (country, checked) => dispatch({ type: "TOGGLE_COUNTRY", country, checked }),
+    onToggleRegion: (country, region, checked, siblingRegions) =>
+      dispatch({ type: "TOGGLE_REGION", country, region, checked, siblingRegions }),
     onReset: () => dispatch({ type: "RESET_COUNTRIES" }),
     onDone: () => closeActiveModalAndRestoreFocus(),
   });
@@ -405,6 +455,7 @@ function renderGrapePicker(vm) {
 
   valEl.textContent = formatFacetTriggerValue(appState.selectedGrapes, { plural: "grapes" });
   btn.classList.toggle("is-set", isSet);
+  btn.classList.toggle("is-any", !isSet);
   btn.setAttribute("aria-expanded", String(isOpen));
 
   panel.hidden = !isOpen;
@@ -421,6 +472,7 @@ function renderGrapePicker(vm) {
     searchQuery: grapeSearch,
     expanded: grapeExpanded,
     initialLimit: 12,
+    isMobile: isMobileViewport(),
     onSearchChange: (q) => {
       grapeSearch = q;
       renderGrapePicker(lastVm || vm);
@@ -677,6 +729,7 @@ function renderStorePicker(vm) {
   const hasContentFilters =
     appState.styleId !== "all" ||
     appState.selectedCountries.size > 0 ||
+    appState.selectedRegions.size > 0 ||
     appState.selectedGrapes.size > 0;
   const allCountsForType = summary?.store_eligible_counts?.[appState.wineType] || {};
   const extraCountsForType = summary?.extra_store_counts?.[appState.wineType] || {};
@@ -732,13 +785,53 @@ function renderLegendAndSummary(vm) {
   const outCnt = vm.outsideBudgetBandCount.toLocaleString("en-US");
   const lowCnt = vm.lowerRatedCount.toLocaleString("en-US");
 
-  legend.innerHTML = [
-    `<span class="lg-item"><span class="lg-band"></span><span>Best value</span></span>`,
-    `<span class="lg-item"><span class="lg-dot-solid"></span><span>Top pick <strong class="lg-num">${topCnt}</strong></span></span>`,
-    `<span class="lg-item"><span class="lg-dot-bonus"></span><span>Bonus <strong class="lg-num">${bonusCnt}</strong></span></span>`,
-    `<span class="lg-item"><span class="lg-dot-hollow"></span><span>Outside budget <strong class="lg-num">${outCnt}</strong></span></span>`,
-    `<span class="lg-item"><span class="lg-dot-below"></span><span>Lower rated <strong class="lg-num">${lowCnt}</strong></span></span>`,
-  ].join("");
+  let savedInViewCount = 0;
+  let savedCheaperInViewCount = 0;
+  if (appState.savedWines.size > 0) {
+    for (const w of vm.universe) {
+      if (isWineSaved(w, appState.savedWines, appState.catalog)) {
+        savedInViewCount += 1;
+        if (isSavedWineCheaperNow(w, appState.savedWines, appState.catalog)) {
+          savedCheaperInViewCount += 1;
+        }
+      }
+    }
+  }
+
+  const legendItems = [
+    `<span class="lg-item lg-desktop-only"><span class="lg-band"></span><span>Best value</span></span>`,
+    `<span class="lg-item"><span class="lg-dot-solid"></span><span>Top pick <strong class="lg-num lg-desktop-only">${topCnt}</strong></span></span>`,
+    `<span class="lg-item"><span class="lg-dot-bonus"></span><span>Bonus<span class="lg-desktop-only"> top pick</span> <strong class="lg-num lg-desktop-only">${bonusCnt}</strong></span></span>`,
+    `<span class="lg-item"><span class="lg-dot-hollow"></span><span>Outside<span class="lg-desktop-only"> budget</span> <strong class="lg-num lg-desktop-only">${outCnt}</strong></span></span>`,
+    `<span class="lg-item"><span class="lg-dot-below"></span><span>Lower<span class="lg-desktop-only"> rated</span> <strong class="lg-num lg-desktop-only">${lowCnt}</strong></span></span>`,
+  ];
+
+  if (savedInViewCount > 0) {
+    const hasContentFilter =
+      appState.styleId !== "all" ||
+      appState.selectedCountries.size > 0 ||
+      appState.selectedRegions.size > 0 ||
+      appState.selectedGrapes.size > 0;
+    const typePlurals = {
+      red: "Saved reds",
+      white: "Saved whites",
+      rose: "Saved rosés",
+      sparkling: "Saved sparkling",
+    };
+    const savedScope = hasContentFilter
+      ? "Saved in view"
+      : typePlurals[appState.wineType] || "Saved in view";
+    legendItems.push(
+      `<span class="lg-item"><span class="lg-heart" aria-hidden="true">${HEART_ICON_SVG}</span><span class="lg-desktop-only">${escapeHtml(savedScope)} <strong class="lg-num">${savedInViewCount.toLocaleString("en-US")}</strong></span><span class="lg-mobile-only">Saved</span></span>`
+    );
+    if (savedCheaperInViewCount > 0) {
+      legendItems.push(
+        `<span class="lg-item lg-desktop-only"><span class="lg-heart lg-heart-bonus" aria-hidden="true">${HEART_ICON_SVG}</span><span>Saved cheaper <strong class="lg-num">${savedCheaperInViewCount.toLocaleString("en-US")}</strong></span></span>`
+      );
+    }
+  }
+
+  legend.innerHTML = legendItems.join("");
 
   const availableIds = appState.catalog.availableStores;
   const allShopsSelected =
@@ -872,63 +965,117 @@ function renderSortHeaders() {
 /* ============================================================
    Typed row/price model builders (rendered by sites/shared/render.js)
    ============================================================ */
-function winePriceModel(w) {
-  const pct = w.price_was_eur ? Math.round((1 - w.price_eur / w.price_was_eur) * 100) : null;
+function formatCardOfferNote(w, cardPrice) {
+  if (w?.promo_eligibility === "GALL_CARD") {
+    return w.store === "ah"
+      ? `€${cardPrice.toFixed(2)} online at AH with linked Gall & Gall Premium card`
+      : `€${cardPrice.toFixed(2)} with Gall & Gall Premium card`;
+  }
+  return `€${cardPrice.toFixed(2)} with loyalty card`;
+}
+
+function formatCardOfferBadge(w, cardPrice) {
+  if (w?.promo_eligibility === "GALL_CARD") {
+    return `€${cardPrice.toFixed(2)} Gall card`;
+  }
+  return `€${cardPrice.toFixed(2)} card`;
+}
+
+function winePriceModel(
+  w,
+  { useCheckoutPrice = false, dropFromPrice = null, compactDrawer = false } = {}
+) {
+  const price = useCheckoutPrice ? (w.checkout_price_eur ?? w.price_eur) : w.price_eur;
+  const promoWas = useCheckoutPrice ? (w.checkout_price_was_eur ?? null) : (w.price_was_eur ?? null);
+  const priceWas = dropFromPrice != null ? dropFromPrice : promoWas;
+  const cardPrice = useCheckoutPrice
+    ? (w.checkout_card_price_eur ?? null)
+    : (w.card_price_eur ?? null);
+  const multibuyEff = useCheckoutPrice
+    ? (w.checkout_multibuy_effective_unit_eur ?? null)
+    : (w.multibuy_effective_unit_eur ?? null);
+  const upcomingPrice = w.upcoming_bonus
+    ? useCheckoutPrice
+      ? (w.upcoming_bonus.checkout_price_eur ?? w.upcoming_bonus.price_eur)
+      : w.upcoming_bonus.price_eur
+    : null;
+  const pct = promoWas ? Math.round((1 - price / promoWas) * 100) : null;
+  const sizeNote =
+    !compactDrawer && w.is_non_standard_size
+      ? useCheckoutPrice
+        ? `${w.size_badge} (€${w.price_eur.toFixed(2)}/750 ml)`
+        : `€${w.checkout_price_eur.toFixed(2)} for ${w.size_badge}`
+      : null;
+
   return {
     currency: "€",
-    price: w.price_eur,
-    priceWas: w.price_was_eur ?? null,
-    unitSuffix: w.is_non_standard_size ? "/750 ml" : "",
+    price,
+    priceWas,
+    unitSuffix: !useCheckoutPrice && w.is_non_standard_size ? "/750 ml" : "",
     pillText: pct != null ? `Bonus −${pct}%` : null,
-    extraNote:
-      w.price_was_eur && w.is_next_week_preview && w.upcoming_bonus?.start_date
+    extraNote: compactDrawer
+      ? null
+      : promoWas && w.is_next_week_preview && w.upcoming_bonus?.start_date
         ? `From ${formatShortWeekday(w.upcoming_bonus.start_date)}`
-        : w.price_was_eur && w.is_online_only_offer
+        : promoWas && w.is_online_only_offer
           ? "Online only"
           : null,
-    multibuyDesc: !w.price_was_eur && w.is_multibuy && w.multibuy_desc ? w.multibuy_desc : null,
+    multibuyDesc: !promoWas && w.is_multibuy && w.multibuy_desc ? w.multibuy_desc : null,
     multibuyEffNote:
-      !w.price_was_eur &&
+      !compactDrawer &&
+      !promoWas &&
       w.is_multibuy &&
-      w.multibuy_effective_unit_eur &&
+      multibuyEff &&
       !String(w.multibuy_desc || "").includes("€")
-        ? `€${w.multibuy_effective_unit_eur.toFixed(2)} each`
+        ? `€${multibuyEff.toFixed(2)} each`
+        : null,
+    cardTag:
+      dropFromPrice == null && !promoWas && !w.is_multibuy && cardPrice
+        ? compactDrawer
+          ? formatCardOfferBadge(w, cardPrice)
+          : formatCardOfferNote(w, cardPrice)
         : null,
     subNote:
-      !w.price_was_eur && !w.is_multibuy
-        ? w.card_price_eur
-          ? `€${w.card_price_eur.toFixed(2)} with Gall card`
-          : w.upcoming_bonus
-            ? `€${w.upcoming_bonus.price_eur.toFixed(2)} from ${formatShortWeekday(w.upcoming_bonus.start_date)}`
-            : null
+      dropFromPrice == null &&
+      !promoWas &&
+      !w.is_multibuy &&
+      !cardPrice &&
+      w.upcoming_bonus &&
+      upcomingPrice != null
+        ? `€${upcomingPrice.toFixed(2)} from ${formatShortWeekday(w.upcoming_bonus.start_date)}`
         : null,
-    sizeNote: w.is_non_standard_size ? `€${w.checkout_price_eur.toFixed(2)} for ${w.size_badge}` : null,
+    sizeNote,
   };
 }
 
 function wineOtherStores(w) {
   return (w.otherStores || []).map((o) => ({
-    shortLabel: getStoreMeta(o.store).shortLabel,
+    shortLabel: getDisplayStoreMeta(o).shortLabel,
     price: o.price_eur,
   }));
 }
 
-function buyCellHtml(w) {
-  const sm = getStoreMeta(w.store);
+function buyCellHtml(w, { includeHeart = true, includeBasket = true, tableSlots = false } = {}) {
+  const sm = getDisplayStoreMeta(w);
   const href = safeHttpUrl(w.buy_url);
   const isHamersma = Boolean(href && href.includes("degrotehamersma.nl"));
-  const label = isHamersma
-    ? "Review ↗"
-    : w.store === "gall" && w.ah_sku
-      ? "AH ↗"
-      : sm.buyLabel;
+  const label = isHamersma ? "Hamersma review ↗" : sm.buyLabel;
   const link = href
     ? `<a class="buy-link${isHamersma ? " buy-link-muted" : ""}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`
     : `<span class="cell-muted">${escapeHtml(sm.shortLabel)}</span>`;
-  if (!w.ah_sku || w.is_next_week_preview) return `<div class="buy-cell">${link}</div>`;
-  const inBasket = appState.basket.has(w.ah_sku);
-  const btn = `<button type="button" class="basket-add-btn${inBasket ? " in-basket" : ""}" data-ah-sku="${w.ah_sku}" aria-label="${inBasket ? "Remove from AH basket" : "Add to AH basket"}" title="${inBasket ? "Remove from AH basket" : "Add to AH basket"}">${inBasket ? "✓" : "+"}</button>`;
-  return `<div class="buy-cell">${link}${btn}</div>`;
+  const savedKey = getListingKey(w);
+  const isSaved = isWineSaved(w, appState.savedWines, appState.catalog);
+  const heart = includeHeart && savedKey
+    ? buildHeartBtnHtml({ saved: isSaved, savedKey, title: w.title })
+    : "";
+  const canBasket = includeBasket && canAddToAhBasket(w);
+  const inBasket = canBasket && appState.basket.has(w.ah_sku);
+  const basketSlot = canBasket
+    ? `<button type="button" class="basket-add-btn${inBasket ? " in-basket" : ""}" data-ah-sku="${w.ah_sku}" aria-label="${inBasket ? "Remove from AH basket" : "Add to AH basket"}" title="${inBasket ? "Remove from AH basket" : "Add to AH basket"}">${inBasket ? "✓" : "+"}</button>`
+    : tableSlots
+      ? `<span class="basket-slot-spacer" aria-hidden="true"></span>`
+      : "";
+  return `<div class="buy-cell${tableSlots ? " buy-cell-slots" : ""}">${link}${basketSlot}${heart}</div>`;
 }
 
 /* ============================================================
@@ -952,6 +1099,7 @@ function renderTableAndMobile(vm) {
     const hasContentFilters =
       appState.styleId !== "all" ||
       appState.selectedCountries.size > 0 ||
+      appState.selectedRegions.size > 0 ||
       appState.selectedGrapes.size > 0;
     if (!vm.universe.length && hasContentFilters) {
       resetBtn.dataset.action = "clear_filters";
@@ -977,18 +1125,19 @@ function renderTableAndMobile(vm) {
 
   for (const w of vm.tableRows) {
     const originParts = wineOriginParts(w);
-    const sm = getStoreMeta(w.store);
-    const skuStr = String(w.sku);
-    const isSel = appState.detailBottleKey === skuStr;
-    const isHov = currentHoverKey === skuStr;
+    const sm = getDisplayStoreMeta(w);
+    const detailKey = getListingKey(w);
+    const isSel = appState.detailBottleKey === detailKey;
+    const isHov = currentHoverKey === detailKey;
     const priceModel = winePriceModel(w);
     const otherStores = wineOtherStores(w);
-    const buyHtml = buyCellHtml(w);
+    const desktopBuyHtml = buyCellHtml(w, { tableSlots: true });
+    const mobileBuyHtml = buyCellHtml(w);
 
     const tr = document.createElement("tr");
     if (isSel) tr.classList.add("is-selected");
     else if (isHov) tr.classList.add("is-highlighted");
-    tr.dataset.sku = skuStr;
+    tr.dataset.sku = detailKey;
     tr.innerHTML = buildDesktopRowInnerHtml({
       imageUrl: w.image_url,
       title: w.title,
@@ -1001,7 +1150,7 @@ function renderTableAndMobile(vm) {
       ratingText: w.rating.toFixed(1),
       reviewsText: formatReviews(w.ratings_count),
       priceModel,
-      buyHtml,
+      buyHtml: desktopBuyHtml,
     });
 
     const styleEl = tr.querySelector(".style-hint");
@@ -1022,14 +1171,18 @@ function renderTableAndMobile(vm) {
       e.stopPropagation();
       dispatch({ type: "TOGGLE_BASKET", wine: w });
     });
-    tr.addEventListener("pointerenter", () => setHoverKey(skuStr));
+    tr.querySelector(".heart-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      dispatch({ type: "TOGGLE_SAVED", wine: w });
+    });
+    tr.addEventListener("pointerenter", () => setHoverKey(detailKey));
     tr.addEventListener("pointerleave", () => setHoverKey(null));
-    tr.addEventListener("click", () => openDetail(skuStr, tr));
+    tr.addEventListener("click", () => openDetail(detailKey, tr));
     tbody.appendChild(tr);
 
     const mr = document.createElement("article");
     mr.className = `m-row${isSel ? " is-selected" : ""}`;
-    mr.dataset.sku = skuStr;
+    mr.dataset.sku = detailKey;
     mr.innerHTML = buildMobileCardInnerHtml({
       imageUrl: w.image_url,
       title: w.title,
@@ -1041,14 +1194,18 @@ function renderTableAndMobile(vm) {
       ratingText: w.rating.toFixed(1),
       reviewsShortText: `${formatReviewsShort(w.ratings_count)} reviews`,
       priceModel,
-      buyHtml,
+      buyHtml: mobileBuyHtml,
     });
     mr.querySelector(".buy-link")?.addEventListener("click", (e) => e.stopPropagation());
     mr.querySelector(".basket-add-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
       dispatch({ type: "TOGGLE_BASKET", wine: w });
     });
-    mr.addEventListener("click", () => openDetail(skuStr, mr));
+    mr.querySelector(".heart-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      dispatch({ type: "TOGGLE_SAVED", wine: w });
+    });
+    mr.addEventListener("click", () => openDetail(detailKey, mr));
     mlist.appendChild(mr);
   }
 }
@@ -1070,8 +1227,16 @@ function renderClusterSheet() {
     return;
   }
   const lead = activeClusterBottles[0];
+  const samePrice = activeClusterBottles.every(
+    (b) => Math.abs(b.price_eur - lead.price_eur) <= 0.05
+  );
+  const sameRating = activeClusterBottles.every(
+    (b) => b.rating.toFixed(1) === lead.rating.toFixed(1)
+  );
   $("cluster-sheet-title").textContent =
-    `${activeClusterBottles.length} wines at €${lead.price_eur.toFixed(2)} (${lead.rating.toFixed(1)}★)`;
+    samePrice && sameRating
+      ? `${activeClusterBottles.length} wines at €${lead.price_eur.toFixed(2)} (${lead.rating.toFixed(1)}★)`
+      : `${activeClusterBottles.length} wines near €${lead.price_eur.toFixed(2)}`;
   const list = $("cluster-sheet-list");
   list.innerHTML = "";
   for (const w of activeClusterBottles) {
@@ -1081,6 +1246,7 @@ function renderClusterSheet() {
     const pillText = w.price_was_eur
       ? `Bonus −${Math.round((1 - w.price_eur / w.price_was_eur) * 100)}%`
       : null;
+    const isSaved = isWineSaved(w, appState.savedWines, appState.catalog);
     btn.innerHTML = buildClusterItemInnerHtml({
       imageUrl: w.image_url,
       title: w.title,
@@ -1088,10 +1254,11 @@ function renderClusterSheet() {
       ratingSummary: `${w.rating.toFixed(1)}★ (${formatReviewsShort(w.ratings_count)})`,
       priceText: `€${w.price_eur.toFixed(2)}`,
       pillText,
+      saved: isSaved,
     });
     btn.addEventListener("click", () => {
       activeClusterBottles = null;
-      openDetail(String(w.sku));
+      openDetail(getListingKey(w));
     });
     list.appendChild(btn);
   }
@@ -1188,7 +1355,7 @@ function renderDesktopSearchResults() {
   const { count } = buildSearchItemsDom(listWrap, q, (rawW) => {
     box.hidden = true;
     input.blur();
-    openDetail(String(rawW.sku), input);
+    openDetail(getListingKey(rawW), input);
   });
 
   box.innerHTML = "";
@@ -1225,7 +1392,7 @@ function renderMobileSearchResults() {
 
   const { count } = buildSearchItemsDom(list, q, (rawW) => {
     input.blur();
-    openDetail(String(rawW.sku), mobileBtn);
+    openDetail(getListingKey(rawW), mobileBtn);
   });
   meta.textContent = count === 0 ? "No bottles found" : `${count} ${count === 1 ? "result" : "results"}`;
 }
@@ -1258,8 +1425,8 @@ function renderDetailDrawer(vm) {
   }
   chart?.hideTooltip();
 
-  const vmPoint = vm.universe.find((u) => String(u.sku) === appState.detailBottleKey);
-  const rawBase = appState.catalog.bySku.get(appState.detailBottleKey);
+  const vmPoint = vm.universe.find((u) => getListingKey(u) === appState.detailBottleKey);
+  const rawBase = appState.catalog.byListingId?.get(appState.detailBottleKey);
   const w = vmPoint || (rawBase ? resolveActivePricing(rawBase, undefined, appState.bonusMode) : null);
   if (!w) {
     drawer.hidden = true;
@@ -1307,6 +1474,7 @@ function renderDetailDrawer(vm) {
   } else if (
     appState.styleId !== "all" ||
     appState.selectedCountries.size > 0 ||
+    appState.selectedRegions.size > 0 ||
     appState.selectedGrapes.size > 0
   ) {
     valueNote = "Hidden by active filters";
@@ -1320,32 +1488,38 @@ function renderDetailDrawer(vm) {
       ? {
           isCheaper: altBottle.price_eur < vmPoint.price_eur,
           title: altBottle.title,
-          storeShort: getStoreMeta(altBottle.store).shortLabel,
+          storeShort: getDisplayStoreMeta(altBottle).shortLabel,
           priceText: `€${altBottle.price_eur.toFixed(2)}`,
           ratingText: `${altBottle.rating.toFixed(1)}★`,
-          onOpen: () => dispatch({ type: "OPEN_DETAIL", key: String(altBottle.sku) }),
+          onOpen: () => dispatch({ type: "OPEN_DETAIL", key: getListingKey(altBottle) }),
         }
       : null
   );
 
-  const sizeEquiv = w.is_non_standard_size
-    ? ` (€${w.checkout_price_eur.toFixed(2)} for ${w.size_badge})`
+  const tillPrice = w.checkout_price_eur ?? w.price_eur;
+  const tillWas = w.checkout_price_was_eur ?? w.price_was_eur;
+  const tillCard = w.checkout_card_price_eur ?? w.card_price_eur;
+  const tillMbEff = w.checkout_multibuy_effective_unit_eur ?? w.multibuy_effective_unit_eur;
+  const tillUp = w.upcoming_bonus
+    ? (w.upcoming_bonus.checkout_price_eur ?? w.upcoming_bonus.price_eur)
+    : null;
+  const per750Note = w.is_non_standard_size
+    ? ` for ${w.size_badge} (€${w.price_eur.toFixed(2)}/750 ml)`
     : "";
   const priceNote =
-    (w.is_next_week_preview && w.price_was_eur && w.upcoming_bonus
-      ? `€${w.price_eur.toFixed(2)} Bonus from ${formatShortWeekday(w.upcoming_bonus.start_date)} (regular €${w.price_was_eur.toFixed(2)})`
-      : w.price_was_eur
+    (w.is_next_week_preview && tillWas && w.upcoming_bonus
+      ? `€${tillPrice.toFixed(2)} Bonus from ${formatShortWeekday(w.upcoming_bonus.start_date)} (regular €${tillWas.toFixed(2)})`
+      : tillWas
         ? w.is_online_only_offer
-          ? `€${w.price_eur.toFixed(2)} Bonus (was €${w.price_was_eur.toFixed(2)}, online only)`
-          : `€${w.price_eur.toFixed(2)} Bonus (was €${w.price_was_eur.toFixed(2)})`
+          ? `€${tillPrice.toFixed(2)} Bonus (was €${tillWas.toFixed(2)}, online only)`
+          : `€${tillPrice.toFixed(2)} Bonus (was €${tillWas.toFixed(2)})`
         : w.is_multibuy && w.multibuy_desc
-          ? `€${w.price_eur.toFixed(2)} single (${w.multibuy_desc}${w.multibuy_effective_unit_eur && !String(w.multibuy_desc).includes("€") ? `, €${w.multibuy_effective_unit_eur.toFixed(2)} each` : ""})`
-          : w.card_price_eur
-            ? `€${w.price_eur.toFixed(2)} (€${w.card_price_eur.toFixed(2)} with Gall card)`
-            : w.upcoming_bonus
-              ? `€${w.price_eur.toFixed(2)} (€${w.upcoming_bonus.price_eur.toFixed(2)} from ${formatShortWeekday(w.upcoming_bonus.start_date)})`
-              : `€${w.price_eur.toFixed(2)}`) +
-    (w.is_non_standard_size ? ` per 750 ml${sizeEquiv}` : "");
+          ? `€${tillPrice.toFixed(2)} single (${w.multibuy_desc}${tillMbEff && !String(w.multibuy_desc).includes("€") ? `, €${tillMbEff.toFixed(2)} each` : ""})`
+          : tillCard
+            ? `€${tillPrice.toFixed(2)} (${formatCardOfferNote(w, tillCard)})`
+            : w.upcoming_bonus && tillUp != null
+              ? `€${tillPrice.toFixed(2)} (€${tillUp.toFixed(2)} from ${formatShortWeekday(w.upcoming_bonus.start_date)})`
+              : `€${tillPrice.toFixed(2)}`) + per750Note;
 
   const cleanSize = formatVolume(w.volume_ml, isBoxContainer(w), w.size);
   const kvRows = [
@@ -1357,7 +1531,18 @@ function renderDetailDrawer(vm) {
   if (w.otherStores && w.otherStores.length) {
     kvRows.push([
       "Also at",
-      w.otherStores.map((o) => `${getStoreMeta(o.store).label} €${o.price_eur.toFixed(2)}`).join(", "),
+      w.otherStores
+        .map((o) => {
+          const p = o.checkout_price_eur ?? o.price_eur;
+          const cp = o.checkout_card_price_eur ?? o.card_price_eur;
+          const base = `${getDisplayStoreMeta(o).label} €${p.toFixed(2)}`;
+          if (o.is_multibuy && o.multibuy_desc) return `${base} (${o.multibuy_desc})`;
+          if (cp) {
+            return `${base} (${formatCardOfferNote(o, cp)})`;
+          }
+          return base;
+        })
+        .join(", "),
     ]);
   }
   kvRows.push(["Bottle size", cleanSize]);
@@ -1400,7 +1585,7 @@ function renderDetailDrawer(vm) {
   }
 
   const basketBtn = $("drawer-basket-btn");
-  if (w.ah_sku && !w.is_next_week_preview) {
+  if (canAddToAhBasket(w)) {
     const inBasket = appState.basket.has(w.ah_sku);
     basketBtn.hidden = false;
     basketBtn.classList.toggle("in-basket", inBasket);
@@ -1412,7 +1597,7 @@ function renderDetailDrawer(vm) {
   }
 
   const buyLink = $("drawer-buy-link");
-  const sm = getStoreMeta(w.store);
+  const sm = getDisplayStoreMeta(w);
   const safeBuy = safeHttpUrl(w.buy_url);
   const isHamersma = Boolean(safeBuy && safeBuy.includes("degrotehamersma.nl"));
   buyLink.href = safeBuy || "#";
@@ -1420,9 +1605,7 @@ function renderDetailDrawer(vm) {
     ? "Read review on Hamersma ↗"
     : w.app_only
       ? `Open in ${sm.label} app ↗`
-      : w.store === "gall" && w.ah_sku
-        ? "Open on Albert Heijn ↗"
-        : `Open on ${sm.label} ↗`;
+      : `Open on ${sm.label} ↗`;
   buyLink.hidden = !safeBuy;
 
   const vivLink = $("drawer-vivino-link");
@@ -1431,6 +1614,217 @@ function renderDetailDrawer(vm) {
   );
   vivLink.href = safeViv || "#";
   vivLink.hidden = !safeViv;
+
+  const saveBtn = $("drawer-save-btn");
+  const saveLabel = $("drawer-save-label");
+  const savedKey = getListingKey(w);
+  const isSaved = isWineSaved(w, appState.savedWines, appState.catalog);
+  if (saveBtn && savedKey) {
+    saveBtn.hidden = false;
+    saveBtn.classList.toggle("is-saved", isSaved);
+    saveBtn.setAttribute("aria-pressed", String(isSaved));
+    if (saveLabel) saveLabel.textContent = isSaved ? "Saved" : "Save";
+    saveBtn.onclick = () => dispatch({ type: "TOGGLE_SAVED", wine: w });
+  } else if (saveBtn) {
+    saveBtn.hidden = true;
+    saveBtn.onclick = null;
+  }
+
+  drawer.hidden = false;
+}
+
+/* ============================================================
+   Saved wines topbar button & slide-over drawer / bottom sheet
+   ============================================================ */
+function renderSavedNavAndDrawer(savedSummary) {
+  const total = savedSummary.totalCount;
+  const cheaperNow = savedSummary.cheaperNowCount;
+  const isOpen = appState.savedDrawerOpen;
+
+  const ariaSummary =
+    total === 0
+      ? "Saved wines"
+      : cheaperNow > 0
+        ? `${total} saved wines, ${cheaperNow} cheaper now`
+        : `${total} saved wines`;
+
+  const dBtn = $("saved-nav-btn-desktop");
+  const dLabel = $("saved-nav-label-desktop");
+  const dCount = $("saved-nav-count-desktop");
+  const dDeal = $("saved-nav-deal-desktop");
+  if (dBtn) {
+    dBtn.classList.toggle("has-saved", total > 0);
+    dBtn.classList.toggle("is-active", isOpen);
+    dBtn.setAttribute("aria-expanded", String(isOpen));
+    dBtn.setAttribute("aria-label", ariaSummary);
+    if (dLabel) dLabel.hidden = total > 0;
+    if (dCount) {
+      dCount.hidden = total === 0;
+      dCount.textContent = `${total} saved`;
+    }
+    if (dDeal) {
+      dDeal.hidden = cheaperNow === 0;
+      dDeal.textContent = `${cheaperNow} cheaper`;
+    }
+  }
+
+  const mBtn = $("saved-nav-btn-mobile");
+  const mLabel = $("saved-nav-label-mobile");
+  const mCount = $("saved-nav-count-mobile");
+  const mDeal = $("saved-nav-deal-mobile");
+  if (mBtn) {
+    mBtn.classList.toggle("has-saved", total > 0);
+    mBtn.classList.toggle("is-active", isOpen);
+    mBtn.setAttribute("aria-expanded", String(isOpen));
+    mBtn.setAttribute("aria-label", ariaSummary);
+    if (mLabel) mLabel.hidden = total > 0;
+    if (mCount) {
+      mCount.hidden = total === 0;
+      mCount.textContent = cheaperNow > 0 ? `${total}` : `${total} saved`;
+    }
+    if (mDeal) {
+      mDeal.hidden = cheaperNow === 0;
+      mDeal.textContent = `${cheaperNow} cheaper`;
+    }
+  }
+
+  const drawer = $("saved-drawer");
+  if (!drawer) return;
+  if (!isOpen) {
+    drawer.hidden = true;
+    return;
+  }
+
+  const bodyEl = $("saved-drawer-body");
+  bodyEl.innerHTML = "";
+
+  if (total === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = "<p>Tap the heart on any wine to save it.</p>";
+    bodyEl.appendChild(empty);
+    drawer.hidden = false;
+    return;
+  }
+
+  const sections = [
+    {
+      title: "Cheaper now",
+      showCount: true,
+      isBonus: true,
+      items: savedSummary.items.filter((it) => it.dealKind === "cheaper_now"),
+    },
+    {
+      title: "Saved",
+      showCount: false,
+      isBonus: false,
+      items: savedSummary.items.filter((it) => it.dealKind !== "cheaper_now"),
+    },
+  ];
+
+  for (const sec of sections) {
+    if (!sec.items.length) continue;
+    const secEl = document.createElement("section");
+    const headingText = sec.showCount ? `${sec.title} (${sec.items.length})` : sec.title;
+    secEl.innerHTML = `<div class="saved-group-head"><span class="saved-group-title${sec.isBonus ? " is-bonus" : ""}">${escapeHtml(headingText)}</span></div>`;
+    for (const item of sec.items) {
+      const w = item.wine;
+      const row = document.createElement("article");
+      row.className = "saved-item";
+      const title = w?.title || item.meta?.title || item.key;
+      const sizeLabel = w?.is_non_standard_size && w.size_badge ? w.size_badge : "";
+      const priceModel =
+        w && item.inSelectedStores
+          ? winePriceModel(w, {
+              useCheckoutPrice: true,
+              dropFromPrice: item.priceDrop ? item.priceDrop.fromPrice : null,
+              compactDrawer: true,
+            })
+          : null;
+      const missingShop = item.meta?.store ? getStoreMeta(item.meta.store) : null;
+      const missingShopLoaded =
+        !missingShop ||
+        (missingShop.group === "supermarket" ? appState.catalog.superLoaded : appState.catalog.extraLoaded);
+      const statusNote =
+        !item.inSelectedStores && w
+          ? `€${(w.checkout_price_eur ?? w.price_eur).toFixed(2)} at ${formatStore(w)} (unchecked in Shops)`
+          : !w
+            ? missingShop
+              ? missingShopLoaded
+                ? `No longer listed at ${missingShop.label}`
+                : `Not loaded yet (${missingShop.label})`
+              : "No longer listed"
+            : "";
+      const heartHtml = buildHeartBtnHtml({ saved: true, savedKey: item.key, title });
+      const buyHtml =
+        w && item.inSelectedStores
+          ? buyCellHtml(w, { includeHeart: true, includeBasket: true })
+          : `<div class="buy-cell">${heartHtml}</div>`;
+
+      row.innerHTML = buildSavedDrawerItemInnerHtml({
+        imageUrl: w?.image_url || null,
+        title,
+        sizeLabel,
+        priceModel,
+        buyHtml,
+        statusNote,
+      });
+
+      row.querySelector(".buy-link")?.addEventListener("click", (e) => e.stopPropagation());
+      row.querySelector(".basket-add-btn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (w) dispatch({ type: "TOGGLE_BASKET", wine: w });
+      });
+      row.querySelector(".heart-btn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        dispatch({ type: "TOGGLE_SAVED", key: item.key, wine: w });
+      });
+      if (w) {
+        row.addEventListener("click", () => openDetail(getListingKey(w), row));
+      }
+      secEl.appendChild(row);
+    }
+    bodyEl.appendChild(secEl);
+  }
+
+  const removeRow = document.createElement("div");
+  removeRow.className = "saved-remove-row";
+  if (!confirmingClearSaved) {
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "saved-remove-link";
+    removeBtn.id = "saved-clear-btn";
+    removeBtn.textContent = "Remove all";
+    removeBtn.addEventListener("click", () => {
+      confirmingClearSaved = true;
+      renderSavedNavAndDrawer(lastSavedSummary || getCachedSavedSummary(appState));
+    });
+    removeRow.appendChild(removeBtn);
+  } else {
+    const label = document.createElement("span");
+    label.className = "saved-confirm-label";
+    label.textContent = `Remove all ${total} saved?`;
+    const yesBtn = document.createElement("button");
+    yesBtn.type = "button";
+    yesBtn.className = "btn-quiet btn-danger-quiet";
+    yesBtn.id = "saved-clear-yes";
+    yesBtn.textContent = "Remove all";
+    yesBtn.addEventListener("click", () => {
+      confirmingClearSaved = false;
+      dispatch({ type: "CLEAR_SAVED" });
+    });
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "btn-quiet";
+    cancelBtn.id = "saved-clear-cancel";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.addEventListener("click", () => {
+      confirmingClearSaved = false;
+      renderSavedNavAndDrawer(lastSavedSummary || getCachedSavedSummary(appState));
+    });
+    removeRow.append(label, yesBtn, cancelBtn);
+  }
+  bodyEl.appendChild(removeRow);
 
   drawer.hidden = false;
 }
@@ -1441,6 +1835,7 @@ function renderDetailDrawer(vm) {
 function renderBackdropAndScrollLock() {
   const showScrim =
     Boolean(appState.detailBottleKey) ||
+    Boolean(appState.savedDrawerOpen) ||
     Boolean(activeClusterBottles && activeClusterBottles.length) ||
     (Boolean(appState.openDropdown) && isMobileViewport());
   const lockScroll = showScrim || appState.searchOverlay.open;
@@ -1455,8 +1850,10 @@ function render() {
   document.body.dataset.wineType = appState.wineType;
   const vm = getCachedViewModel(appState);
   lastVm = vm;
+  lastSavedSummary = getCachedSavedSummary(appState);
 
   renderTypeNav(vm);
+  renderSavedNavAndDrawer(lastSavedSummary);
   renderFlavourPicker(vm);
   renderCountryPicker(vm);
   renderGrapePicker(vm);
@@ -1484,6 +1881,7 @@ function render() {
 function getActiveModalEl() {
   if (appState.searchOverlay.open) return $("search-overlay");
   if (appState.detailBottleKey) return $("detail-drawer");
+  if (appState.savedDrawerOpen) return $("saved-drawer");
   if (activeClusterBottles?.length) return $("cluster-sheet-panel");
   if (appState.openDropdown && isMobileViewport()) {
     const panelIds = {
@@ -1534,6 +1932,12 @@ function wireEvents() {
       closeTransientPopovers();
       lastTriggerEl = $(btnId);
       const next = appState.openDropdown === which ? null : which;
+      if (next === "country") {
+        for (const rk of appState.selectedRegions) {
+          const parsed = parseRegionKey(rk);
+          if (parsed) expandedCountries.add(parsed.country);
+        }
+      }
       if (next !== "country") countrySearch = "";
       if (next !== "grape") grapeSearch = "";
       dispatch({ type: "SET_OPEN_DROPDOWN", which: next });
@@ -1547,6 +1951,17 @@ function wireEvents() {
   $("cluster-sheet-close").addEventListener("click", () => closeActiveModalAndRestoreFocus());
   $("sheet-scrim").addEventListener("click", () => closeActiveModalAndRestoreFocus());
   $("drawer-close").addEventListener("click", () => closeActiveModalAndRestoreFocus());
+  $("saved-drawer-close")?.addEventListener("click", () => closeActiveModalAndRestoreFocus());
+  for (const id of ["saved-nav-btn-desktop", "saved-nav-btn-mobile"]) {
+    $(id)?.addEventListener("click", () => {
+      lastTriggerEl = $(id);
+      closeTransientPopovers();
+      dispatch({ type: "SET_SAVED_DRAWER_OPEN", open: !appState.savedDrawerOpen });
+      if (appState.savedDrawerOpen) {
+        requestAnimationFrame(() => $("saved-drawer-close")?.focus());
+      }
+    });
+  }
   $("extra-retry-btn").addEventListener("click", () => ensureExtraWinesLoaded());
 
   // Inline handle pill editor
@@ -1687,8 +2102,11 @@ async function init() {
     onSelectCluster: (bottles) => openClusterSheet(bottles),
     onEditHandlePill: (which, box) => openInlineHandleEdit(which, box),
     options: {
+      getKey: (w) => getListingKey(w),
       formatStoreShort,
       getStoreShortLabel: (storeId) => getStoreMeta(storeId).shortLabel,
+      isSaved: (w) => isWineSaved(w, appState.savedWines, appState.catalog),
+      isSavedBonus: (w) => isSavedWineCheaperNow(w, appState.savedWines, appState.catalog),
     },
   });
   wireEvents();

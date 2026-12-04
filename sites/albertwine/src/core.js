@@ -306,9 +306,38 @@ export function getWineMainGrape(w) {
   return null;
 }
 
+export function makeRegionKey(country, region) {
+  const c = String(country || "").trim();
+  const r = String(region || "").trim();
+  if (!c || !r || c.toLowerCase() === r.toLowerCase()) return null;
+  return `${c}::${r}`;
+}
+
+export function parseRegionKey(key) {
+  const str = String(key || "");
+  const idx = str.indexOf("::");
+  if (idx <= 0) return null;
+  const country = str.slice(0, idx).trim();
+  const region = str.slice(idx + 2).trim();
+  if (!country || !region) return null;
+  return { country, region };
+}
+
 export function matchesWineCountry(w, selectedCountries) {
   if (!selectedCountries || selectedCountries.size === 0) return true;
   return Boolean(w.country && selectedCountries.has(w.country));
+}
+
+export function matchesWineLocation(w, selectedCountries, selectedRegions) {
+  const hasCountries = Boolean(selectedCountries && selectedCountries.size > 0);
+  const hasRegions = Boolean(selectedRegions && selectedRegions.size > 0);
+  if (!hasCountries && !hasRegions) return true;
+  if (hasCountries && w.country && selectedCountries.has(w.country)) return true;
+  if (hasRegions && w.country && w.region) {
+    const rk = makeRegionKey(w.country, w.region);
+    if (rk && selectedRegions.has(rk)) return true;
+  }
+  return false;
 }
 
 export function matchesWineGrape(w, selectedGrapes) {
@@ -337,12 +366,34 @@ export function getStoreMeta(storeId) {
   return STORE_MAP[storeId] || STORE_MAP.ah;
 }
 
+export function isAhProductUrl(w) {
+  const raw = w?.buy_url || w?.product_url || w?.ah_url || "";
+  if (!raw || typeof raw !== "string") return false;
+  try {
+    const host = new URL(raw, "https://albertwine.jjpcodes.com").hostname.toLowerCase();
+    return host === "ah.nl" || host.endsWith(".ah.nl");
+  } catch {
+    return false;
+  }
+}
+
+export function getDisplayStoreMeta(w) {
+  if (isAhProductUrl(w)) return STORE_MAP.ah;
+  return getStoreMeta(w?.store);
+}
+
+export function canAddToAhBasket(w) {
+  if (!w || !w.ah_sku || w.is_next_week_preview) return false;
+  if (w.store && w.store !== "ah") return isAhProductUrl(w);
+  return true;
+}
+
 export function formatStore(w) {
-  return getStoreMeta(w.store).label;
+  return getDisplayStoreMeta(w).label;
 }
 
 export function formatStoreShort(w) {
-  return getStoreMeta(w.store).shortLabel;
+  return getDisplayStoreMeta(w).shortLabel;
 }
 
 export function formatReviews(n) {
@@ -360,7 +411,12 @@ export function formatReviewsShort(n) {
 }
 
 export function getWineTypeMeta(id) {
-  return WINE_TYPES.find((t) => t.id === id) || WINE_TYPES[0];
+  const found = WINE_TYPES.find((t) => t.id === id);
+  if (found) return found;
+  if (id === "dessert") return { id: "dessert", label: "Dessert", plural: "dessert wines", dotClass: "tab-dot-white" };
+  if (id === "fortified") return { id: "fortified", label: "Fortified", plural: "fortified wines", dotClass: "tab-dot-red" };
+  if (id === "other") return { id: "other", label: "Other", plural: "wines", dotClass: "tab-dot-sparkling" };
+  return WINE_TYPES[0];
 }
 
 export function getAmsterdamToday() {
@@ -509,6 +565,7 @@ export function resolveActivePricing(w, todayNl = getAmsterdamToday(), bonusMode
     price_was_eur: normalized_was_eur,
     checkout_price_was_eur,
     card_price_eur: normalized_card_eur,
+    checkout_card_price_eur: card_price_eur,
     is_non_standard_size: isNonStd,
     size_badge: formatSizeBadge(w),
     is_offer,
@@ -516,6 +573,7 @@ export function resolveActivePricing(w, todayNl = getAmsterdamToday(), bonusMode
     is_multibuy,
     multibuy_desc,
     multibuy_effective_unit_eur: norm(multibuy_effective_unit_eur),
+    checkout_multibuy_effective_unit_eur: multibuy_effective_unit_eur,
     upcoming_bonus: normalized_upcoming,
     is_next_week_preview,
     has_this_week_deal,
@@ -523,10 +581,275 @@ export function resolveActivePricing(w, todayNl = getAmsterdamToday(), bonusMode
   };
 }
 
+export function getListingKey(w) {
+  if (!w || w.sku == null) return null;
+  return w.store ? `${w.store}:${w.sku}` : String(w.sku);
+}
+
 export function getWineGroupKey(w) {
   if (!w.vivino_wine_id) return null;
   const volKey = w.is_standard_75cl ? 750 : w.volume_ml || "alt";
   return `${w.wine_type}:${w.vivino_wine_id}:${volKey}`;
+}
+
+export function getListingUrlKey(store, url) {
+  if (!store || !url) return null;
+  const clean = String(url).trim();
+  return clean ? `${store}|${clean}` : null;
+}
+
+export function getSavedTillPrice(w) {
+  if (!w) return null;
+  if (typeof w.checkout_price_eur === "number" && w.checkout_price_eur > 0) {
+    return w.checkout_price_eur;
+  }
+  if (typeof w.price_eur === "number" && w.price_eur > 0) {
+    return w.price_eur;
+  }
+  return null;
+}
+
+/**
+ * Resolve a saved favourite without substitution:
+ * 1. Exact shop + SKU in catalog.byListingId
+ * 2. Exact shop + stable retailer product_url in catalog.byStoreUrl (e.g. Picnic SKU renumbering)
+ * Otherwise returns null (no longer listed at that shop).
+ */
+export function resolveSavedListingRaw(key, meta, catalog) {
+  if (!catalog) return null;
+  const byListingId = catalog.byListingId;
+  const store = meta?.store || null;
+  const sku = meta?.sku != null ? String(meta.sku) : null;
+  const lid = store && sku ? `${store}:${sku}` : key;
+  if (lid && byListingId?.has(lid)) {
+    return byListingId.get(lid);
+  }
+  const urlKey = getListingUrlKey(store, meta?.product_url);
+  if (urlKey && catalog.byStoreUrl?.has(urlKey)) {
+    return catalog.byStoreUrl.get(urlKey);
+  }
+  return null;
+}
+
+// Cached resolved listingId -> savedKey lookup so chart/table heart checks stay O(1)
+let savedMatchMapRef = null;
+let savedMatchCatVer = -1;
+let savedMatchCatRef = null;
+let savedMatchCache = null;
+
+function getSavedMatchLookup(savedMap, catalog) {
+  const wines = catalog?.wines || [];
+  const version = catalog?.version ?? -1;
+  if (
+    savedMatchCache &&
+    savedMatchMapRef === savedMap &&
+    savedMatchCatVer === version &&
+    savedMatchCatRef === wines
+  ) {
+    return savedMatchCache;
+  }
+  const listingToSavedKey = new Map();
+  if (savedMap && savedMap.size > 0) {
+    for (const [key, meta] of savedMap.entries()) {
+      listingToSavedKey.set(key, key);
+      const resolved = resolveSavedListingRaw(key, meta, catalog);
+      if (resolved) {
+        const rlid = getListingKey(resolved);
+        if (rlid && !listingToSavedKey.has(rlid)) {
+          listingToSavedKey.set(rlid, key);
+        }
+      }
+    }
+  }
+  savedMatchMapRef = savedMap;
+  savedMatchCatVer = version;
+  savedMatchCatRef = wines;
+  savedMatchCache = listingToSavedKey;
+  return savedMatchCache;
+}
+
+export function findSavedKeyForWine(w, savedMap, catalog = null) {
+  if (!w || !savedMap || savedMap.size === 0) return null;
+  const lid = getListingKey(w);
+  if (lid && savedMap.has(lid)) return lid;
+  if (catalog && lid) {
+    const lookup = getSavedMatchLookup(savedMap, catalog);
+    if (lookup.has(lid)) return lookup.get(lid);
+  }
+  return null;
+}
+
+export function isWineSaved(w, savedMap, catalog = null) {
+  return Boolean(findSavedKeyForWine(w, savedMap, catalog));
+}
+
+/**
+ * Shared "cheaper today" rule for the Saved drawer top group, header chip,
+ * chart heart colour, and chart legend: true when the saved listing is either
+ * on an active single-bottle promotion or priced below what was saved.
+ */
+export function isSavedWineCheaperNow(w, savedMap, catalog = null) {
+  if (!w) return false;
+  const currentTill = getSavedTillPrice(w);
+  const wasTill = w.checkout_price_was_eur ?? w.price_was_eur ?? null;
+  if (wasTill != null && currentTill != null && currentTill < wasTill - 0.001) {
+    return true;
+  }
+  const key = findSavedKeyForWine(w, savedMap, catalog);
+  if (!key) return false;
+  const meta = savedMap.get(key);
+  const savedPrice =
+    typeof meta?.saved_price_eur === "number" && meta.saved_price_eur > 0
+      ? meta.saved_price_eur
+      : null;
+  return savedPrice != null && currentTill != null && currentTill < savedPrice - 0.005;
+}
+
+export function computeSavedSummary(state, todayNl = getAmsterdamToday()) {
+  const savedMap = state.savedWines;
+  if (!savedMap || savedMap.size === 0) {
+    return {
+      items: [],
+      totalCount: 0,
+      cheaperNowCount: 0,
+    };
+  }
+
+  const selectedStores = state.selectedStores || new Set();
+
+  const DEAL_RANK = {
+    cheaper_now: 0,
+    bonus_next: 1,
+    multibuy: 2,
+    card_only: 3,
+    regular: 4,
+    other_shop: 5,
+    missing: 6,
+  };
+
+  const items = [];
+  let cheaperNowCount = 0;
+
+  for (const [key, meta] of savedMap.entries()) {
+    const raw = resolveSavedListingRaw(key, meta, state.catalog);
+    const wNow = raw ? resolveActivePricing(raw, todayNl, "current") : null;
+    const wNext = raw ? resolveActivePricing(raw, todayNl, "next_week") : null;
+
+    const inSelectedStores = Boolean(wNow && selectedStores.has(wNow.store));
+
+    let dealKind = "missing";
+    let pctOff = 0;
+    let priceDrop = null;
+    let hasBonusNow = false;
+    let hasNextWeekBonus = false;
+
+    if (wNow && inSelectedStores) {
+      const currentTill = wNow.checkout_price_eur;
+      const savedPrice =
+        typeof meta?.saved_price_eur === "number" && meta.saved_price_eur > 0
+          ? meta.saved_price_eur
+          : null;
+
+      // 1. Real price drop: strictly this saved listing's till price below what was saved
+      if (savedPrice != null && typeof currentTill === "number" && currentTill < savedPrice - 0.005) {
+        const dropPct = Math.round((1 - currentTill / savedPrice) * 100);
+        priceDrop = {
+          fromPrice: savedPrice,
+          toPrice: currentTill,
+          savedAt: meta.saved_at || null,
+          deltaEur: +(savedPrice - currentTill).toFixed(2),
+          pctOff: dropPct,
+        };
+      }
+
+      // 2. Retailer promo state on this saved listing today (anchored to today, never next week)
+      hasBonusNow = Boolean(
+        wNow.checkout_price_was_eur != null && currentTill < wNow.checkout_price_was_eur - 0.001
+      );
+      hasNextWeekBonus = Boolean(
+        wNext &&
+          wNext.checkout_price_was_eur != null &&
+          wNext.checkout_price_eur < wNext.checkout_price_was_eur - 0.001
+      );
+      const hasMultibuy = Boolean(wNow.is_multibuy && wNow.multibuy_desc);
+      const hasCardDeal = Boolean(
+        wNow.checkout_card_price_eur != null && wNow.checkout_card_price_eur < currentTill - 0.001
+      );
+
+      if (priceDrop || hasBonusNow) {
+        dealKind = "cheaper_now";
+        pctOff = priceDrop
+          ? priceDrop.pctOff
+          : Math.round((1 - currentTill / wNow.checkout_price_was_eur) * 100);
+        cheaperNowCount += 1;
+      } else if (hasNextWeekBonus) {
+        dealKind = "bonus_next";
+        pctOff = Math.round((1 - wNext.checkout_price_eur / wNext.checkout_price_was_eur) * 100);
+      } else if (hasMultibuy) {
+        dealKind = "multibuy";
+      } else if (hasCardDeal) {
+        dealKind = "card_only";
+      } else {
+        dealKind = "regular";
+      }
+    } else if (wNow) {
+      dealKind = "other_shop";
+    }
+
+    items.push({
+      key,
+      meta,
+      wine: wNow,
+      inSelectedStores,
+      dealKind,
+      pctOff,
+      priceDrop,
+      hasBonusNow,
+      hasNextWeekBonus,
+    });
+  }
+
+  items.sort((a, b) => {
+    const rankDiff = (DEAL_RANK[a.dealKind] ?? 9) - (DEAL_RANK[b.dealKind] ?? 9);
+    if (rankDiff !== 0) return rankDiff;
+    if (a.dealKind === "cheaper_now" || a.dealKind === "bonus_next") {
+      if (b.pctOff !== a.pctOff) return b.pctOff - a.pctOff;
+    }
+    const rDiff = (b.wine?.rating || 0) - (a.wine?.rating || 0);
+    if (rDiff !== 0) return rDiff;
+    return (a.wine?.checkout_price_eur || 999) - (b.wine?.checkout_price_eur || 999);
+  });
+
+  return {
+    items,
+    totalCount: items.length,
+    cheaperNowCount,
+  };
+}
+
+// Single-entry memoised cache for computeSavedSummary
+let savedSumCacheKey = "";
+let savedSumMapRef = null;
+let savedSumValue = null;
+
+export function getCachedSavedSummary(state, todayNl = getAmsterdamToday()) {
+  const storesKey = [...(state.selectedStores || [])].sort().join(",");
+  const cacheKey = `${state.catalog.version}|${todayNl}|${storesKey}`;
+  if (savedSumValue && savedSumCacheKey === cacheKey && savedSumMapRef === state.savedWines) {
+    return savedSumValue;
+  }
+  const value = computeSavedSummary(state, todayNl);
+  savedSumCacheKey = cacheKey;
+  savedSumMapRef = state.savedWines;
+  savedSumValue = value;
+  return value;
+}
+
+export function clearSavedSummaryCache() {
+  savedSumCacheKey = "";
+  savedSumMapRef = null;
+  savedSumValue = null;
+  savedMatchCache = null;
 }
 
 /**
@@ -579,34 +902,55 @@ export function deduplicateByVivino(rows) {
       }
     }
 
-    // Step 2: Order distinct stores by cheapest price, in-store before online-only, then store priority
-    const sorted = [...perStore.values()].sort(
-      (a, b) =>
-        a.price_eur - b.price_eur ||
-        (a.is_online_only_offer ? 1 : 0) - (b.is_online_only_offer ? 1 : 0) ||
-        getStoreMeta(a.store).priority - getStoreMeta(b.store).priority
-    );
+    // Step 2: Order distinct stores by cheapest single-bottle price, then active offer,
+    // in-store before online-only, multibuy (best unit price), card deal, and store priority.
+    const sorted = [...perStore.values()].sort((a, b) => {
+      const pDiff = a.price_eur - b.price_eur;
+      if (Math.abs(pDiff) > 0.005) return pDiff;
+      const aOffer = a.is_offer || a.is_next_week_preview ? 1 : 0;
+      const bOffer = b.is_offer || b.is_next_week_preview ? 1 : 0;
+      if (bOffer !== aOffer) return bOffer - aOffer;
+      const onlineDiff = (a.is_online_only_offer ? 1 : 0) - (b.is_online_only_offer ? 1 : 0);
+      if (onlineDiff !== 0) return onlineDiff;
+      const aMb = a.is_multibuy ? 1 : 0;
+      const bMb = b.is_multibuy ? 1 : 0;
+      if (bMb !== aMb) return bMb - aMb;
+      if (aMb && bMb) {
+        const aEff = a.multibuy_effective_unit_eur ?? a.price_eur;
+        const bEff = b.multibuy_effective_unit_eur ?? b.price_eur;
+        if (Math.abs(aEff - bEff) > 0.005) return aEff - bEff;
+      }
+      const aCard = a.card_price_eur != null ? 1 : 0;
+      const bCard = b.card_price_eur != null ? 1 : 0;
+      if (bCard !== aCard) return bCard - aCard;
+      return getStoreMeta(a.store).priority - getStoreMeta(b.store).priority;
+    });
 
     const winner = { ...sorted[0] };
-    // Preserve ah_sku if another AH/Gall entry in this group has the same winning price
-    if (!winner.ah_sku) {
-      const samePriceAh = sorted.find(
-        (o) => o.ah_sku && Math.abs(o.price_eur - winner.price_eur) <= 0.005
-      );
-      if (samePriceAh) {
-        winner.ah_sku = samePriceAh.ah_sku;
-      }
-    }
 
     const others = sorted.slice(1).map((o) => ({
       sku: o.sku,
       ah_sku: o.ah_sku,
       store: o.store,
+      title: o.title,
+      volume_ml: o.volume_ml,
+      is_standard_75cl: o.is_standard_75cl,
       price_eur: o.price_eur,
       checkout_price_eur: o.checkout_price_eur,
+      regular_price_eur: o.regular_price_eur,
+      price_was_eur: o.price_was_eur,
+      card_price_eur: o.card_price_eur,
+      checkout_card_price_eur: o.checkout_card_price_eur,
+      promo_eligibility: o.promo_eligibility || null,
       is_offer: o.is_offer,
+      is_online_only_offer: o.is_online_only_offer,
+      bonus_start_date: o.bonus_start_date || null,
+      bonus_end_date: o.bonus_end_date || null,
       is_multibuy: o.is_multibuy,
       multibuy_desc: o.multibuy_desc,
+      multibuy_effective_unit_eur: o.multibuy_effective_unit_eur,
+      checkout_multibuy_effective_unit_eur: o.checkout_multibuy_effective_unit_eur,
+      upcoming_bonus: o.upcoming_bonus,
       buy_url: o.buy_url,
       app_only: o.app_only,
     }));
@@ -628,7 +972,12 @@ let vmCacheValue = null;
 export function getViewModelCacheKey(state, todayNl = getAmsterdamToday()) {
   const storesKey = [...state.selectedStores].sort().join(",");
   const countriesKey = [...(state.selectedCountries || [])].sort().join(",");
+  const regionsKey = [...(state.selectedRegions || [])].sort().join(",");
   const grapesKey = [...(state.selectedGrapes || [])].sort().join(",");
+  const savedKey =
+    state.savedWines && state.savedWines.size > 0
+      ? [...state.savedWines.keys()].sort().join(",")
+      : "";
   return [
     state.catalog.version,
     todayNl,
@@ -641,7 +990,9 @@ export function getViewModelCacheKey(state, todayNl = getAmsterdamToday()) {
     state.sortBy,
     storesKey,
     countriesKey,
+    regionsKey,
     grapesKey,
+    savedKey,
   ].join("|");
 }
 
@@ -679,6 +1030,7 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
   const bonusMode = state.bonusMode || "all";
   const selectedStores = state.selectedStores;
   const selectedCountries = state.selectedCountries || new Set();
+  const selectedRegions = state.selectedRegions || new Set();
   const selectedGrapes = state.selectedGrapes || new Set();
 
   const hasExtraStores = [...selectedStores].some((id) => getStoreMeta(id).group !== "supermarket");
@@ -687,14 +1039,14 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
   const styleDefs = STYLE_FILTERS[state.wineType] || STYLE_FILTERS.red;
   const activeStyleDef = styleDefs.find((d) => d.id === state.styleId) || styleDefs[0];
 
-  // Deduplicated counts per store for the active wine type + active flavour/country/grape filters
+  // Deduplicated counts per store for the active wine type + active flavour/country/region/grape filters
   const storeCounts = Object.fromEntries(ALL_STORE_IDS.map((id) => [id, 0]));
   const storeSeenKeys = Object.fromEntries(ALL_STORE_IDS.map((id) => [id, new Set()]));
   for (const w of resolvedAll) {
     if (!isChartEligible(w)) continue;
     if (w.wine_type !== state.wineType) continue;
     if (!activeStyleDef.match(w)) continue;
-    if (!matchesWineCountry(w, selectedCountries)) continue;
+    if (!matchesWineLocation(w, selectedCountries, selectedRegions)) continue;
     if (!matchesWineGrape(w, selectedGrapes)) continue;
     if (storeCounts[w.store] === undefined) continue;
     const dedupKey = getWineGroupKey(w) || String(w.sku);
@@ -707,36 +1059,73 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
   const storeScoped = resolvedAll.filter((w) => isChartEligible(w) && selectedStores.has(w.store));
   const dedupedAllTypes = deduplicateByVivino(storeScoped);
 
-  // Tab counts reflect selected shops + country + grape (not per-type flavour or price)
+  // Tab counts reflect selected shops + country/region + grape (not per-type flavour or price)
   const countsByType = { red: 0, white: 0, rose: 0, sparkling: 0 };
   for (const w of dedupedAllTypes) {
-    if (!matchesWineCountry(w, selectedCountries) || !matchesWineGrape(w, selectedGrapes)) continue;
+    if (
+      !matchesWineLocation(w, selectedCountries, selectedRegions) ||
+      !matchesWineGrape(w, selectedGrapes)
+    ) {
+      continue;
+    }
     if (countsByType[w.wine_type] !== undefined) countsByType[w.wine_type] += 1;
   }
 
   const typePool = dedupedAllTypes.filter((w) => w.wine_type === state.wineType);
 
-  // Faceted Flavour counts: scoped by type + shops + country + grape
+  // Faceted Flavour counts: scoped by type + shops + country/region + grape
   const stylePool = typePool.filter(
-    (w) => matchesWineCountry(w, selectedCountries) && matchesWineGrape(w, selectedGrapes)
+    (w) =>
+      matchesWineLocation(w, selectedCountries, selectedRegions) &&
+      matchesWineGrape(w, selectedGrapes)
   );
   const styleCounts = {};
   for (const def of styleDefs) {
     styleCounts[def.id] = stylePool.filter((w) => def.match(w)).length;
   }
 
-  // Faceted Country counts: scoped by type + shops + flavour + grape (excluding country itself)
+  // Faceted Country & Region counts: scoped by type + shops + flavour + grape (excluding location itself)
   const countryCounts = {};
+  const regionCountsByCountry = {};
   for (const w of typePool) {
     if (!activeStyleDef.match(w) || !matchesWineGrape(w, selectedGrapes)) continue;
-    if (w.country) countryCounts[w.country] = (countryCounts[w.country] || 0) + 1;
+    if (!w.country) continue;
+    countryCounts[w.country] = (countryCounts[w.country] || 0) + 1;
+    const rk = makeRegionKey(w.country, w.region);
+    if (rk) {
+      if (!regionCountsByCountry[w.country]) regionCountsByCountry[w.country] = {};
+      regionCountsByCountry[w.country][w.region] =
+        (regionCountsByCountry[w.country][w.region] || 0) + 1;
+    }
   }
-  const countryOptions = buildSortedFacetOptions(countryCounts, selectedCountries);
+  const ensureCountries = new Set(selectedCountries);
+  for (const rk of selectedRegions) {
+    const parsed = parseRegionKey(rk);
+    if (!parsed) continue;
+    ensureCountries.add(parsed.country);
+    if (!regionCountsByCountry[parsed.country]) regionCountsByCountry[parsed.country] = {};
+    if (regionCountsByCountry[parsed.country][parsed.region] === undefined) {
+      regionCountsByCountry[parsed.country][parsed.region] = 0;
+    }
+  }
+  const countryOptions = buildSortedFacetOptions(countryCounts, ensureCountries).map((opt) => {
+    const regMap = regionCountsByCountry[opt.value] || {};
+    const regions = Object.entries(regMap)
+      .map(([regName, count]) => ({
+        value: regName,
+        key: makeRegionKey(opt.value, regName),
+        count,
+      }))
+      .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+    return { ...opt, regions };
+  });
 
-  // Faceted Grape counts: scoped by type + shops + flavour + country (excluding grape itself)
+  // Faceted Grape counts: scoped by type + shops + flavour + country/region (excluding grape itself)
   const grapeCounts = {};
   for (const w of typePool) {
-    if (!activeStyleDef.match(w) || !matchesWineCountry(w, selectedCountries)) continue;
+    if (!activeStyleDef.match(w) || !matchesWineLocation(w, selectedCountries, selectedRegions)) {
+      continue;
+    }
     const mg = getWineMainGrape(w);
     if (mg) grapeCounts[mg] = (grapeCounts[mg] || 0) + 1;
   }
@@ -747,7 +1136,7 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
     .filter(
       (w) =>
         activeStyleDef.match(w) &&
-        matchesWineCountry(w, selectedCountries) &&
+        matchesWineLocation(w, selectedCountries, selectedRegions) &&
         matchesWineGrape(w, selectedGrapes)
     )
     .sort(
@@ -819,7 +1208,7 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
     (w) =>
       w.wine_type === state.wineType &&
       activeStyleDef.match(w) &&
-      matchesWineCountry(w, selectedCountries) &&
+      matchesWineLocation(w, selectedCountries, selectedRegions) &&
       matchesWineGrape(w, selectedGrapes) &&
       w.has_this_week_deal
   );
@@ -827,7 +1216,7 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
     (w) =>
       w.wine_type === state.wineType &&
       activeStyleDef.match(w) &&
-      matchesWineCountry(w, selectedCountries) &&
+      matchesWineLocation(w, selectedCountries, selectedRegions) &&
       matchesWineGrape(w, selectedGrapes) &&
       Boolean(
         w.upcoming_bonus &&
@@ -897,14 +1286,55 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
     });
 
   const bandPoints = points.filter((p) => p.inBand);
-  const listedKeys = new Set(tableRows.map((r) => String(r.sku)));
-  const inBandKeys = new Set(bandPoints.map((r) => String(r.sku)));
+  const listedKeys = new Set(tableRows.map((r) => getListingKey(r)));
+  const inBandKeys = new Set(bandPoints.map((r) => getListingKey(r)));
   const inBudgetTotal = points.filter((p) => p.inPriceWindow).length;
   const listedBonusCount = tableRows.filter(
     (r) => Boolean(r.price_was_eur || r.is_multibuy || r.is_next_week_preview)
   ).length;
-  const outsideBudgetBandCount = bandPoints.filter((p) => !listedKeys.has(String(p.sku))).length;
+  const outsideBudgetBandCount = bandPoints.filter((p) => !listedKeys.has(getListingKey(p))).length;
   const lowerRatedCount = points.length - bandPoints.length;
+
+  // Plot every chart-eligible saved listing at its own price even when deduplication
+  // chose a different listing (e.g. AH €19.99 Faustino or Gall €319 Faustino 1970).
+  const plottedPoints = [...points];
+  if (state.savedWines && state.savedWines.size > 0) {
+    const plottedKeys = new Set(points.map(getListingKey));
+    for (const [key, meta] of state.savedWines.entries()) {
+      const raw = resolveSavedListingRaw(key, meta, state.catalog);
+      if (!raw || !selectedStores.has(raw.store)) continue;
+      const lid = getListingKey(raw);
+      if (!lid || plottedKeys.has(lid)) continue;
+      const resolved = resolveActivePricing(raw, todayNl, bonusMode);
+      if (!isChartEligible(resolved) || resolved.wine_type !== state.wineType) continue;
+      if (
+        !activeStyleDef.match(resolved) ||
+        !matchesWineLocation(resolved, selectedCountries, selectedRegions) ||
+        !matchesWineGrape(resolved, selectedGrapes)
+      ) {
+        continue;
+      }
+      plottedKeys.add(lid);
+      const top = frontierAt(resolved.price_eur);
+      const gap = +(Math.max(0, top - resolved.rating)).toFixed(2);
+      const inBand = resolved.rating >= MIN_TOP_PICK_RATING && top > 0 && gap <= BAND_EPS + 1e-9;
+      const inPriceWindow =
+        (isUnboundedMin || resolved.price_eur >= effMin - 1e-9) &&
+        (isUnboundedMax || resolved.price_eur <= effMax + 1e-9);
+      plottedPoints.push({
+        ...resolved,
+        otherStores: [],
+        frontierRating: top,
+        gap,
+        inBand,
+        inPriceWindow,
+        matchesDeal: true,
+        inSelection: false,
+        is_saved_extra: true,
+        styleInfo: getBottleStyle(resolved),
+      });
+    }
+  }
 
   let dominatedBy = null;
   if (!tableRows.length && frontier.length && !isUnboundedMin) {
@@ -923,10 +1353,11 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
     styleCounts,
     activeStyleDef,
     countryCounts,
+    regionCountsByCountry,
     countryOptions,
     grapeCounts,
     grapeOptions,
-    universe: points,
+    universe: plottedPoints,
     frontier,
     frontierAt,
     bandPoints,
@@ -955,10 +1386,11 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
 
 export function findBetterAlternative(bottle, vm) {
   if (!bottle || !vm.bandPoints.length) return null;
+  const bottleKey = getListingKey(bottle);
   const cheaperBetter = vm.bandPoints
     .filter(
       (b) =>
-        String(b.sku) !== String(bottle.sku) &&
+        getListingKey(b) !== bottleKey &&
         b.price_eur <= bottle.price_eur + 0.01 &&
         b.rating > bottle.rating
     )
@@ -968,7 +1400,7 @@ export function findBetterAlternative(bottle, vm) {
   const cheaperSame = vm.bandPoints
     .filter(
       (b) =>
-        String(b.sku) !== String(bottle.sku) &&
+        getListingKey(b) !== bottleKey &&
         b.price_eur < bottle.price_eur &&
         b.rating >= bottle.rating
     )
@@ -1006,7 +1438,7 @@ export function searchAllWines(allWines, query, selectedStores = null) {
   const seen = new Set();
   for (const item of scored) {
     const w = item.w;
-    const key = `${w.store}:${w.vivino_wine_id || foldText(w.title).trim()}:${w.volume_ml || ""}`;
+    const key = getListingKey(w) || `${w.store}:${foldText(w.title).trim()}:${w.volume_ml || ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
     deduped.push(w);

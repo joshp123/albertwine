@@ -33,6 +33,21 @@
           </div>
           <button
             type="button"
+            class="saved-nav-btn saved-nav-btn-mobile"
+            id="saved-nav-btn-mobile"
+            aria-label="Saved wines"
+            aria-expanded="false"
+            aria-controls="saved-drawer"
+          >
+            <svg class="heart-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+              <path d="M10 17.2l-1.25-1.14C4.3 12.02 1.5 9.48 1.5 6.38 1.5 3.84 3.48 1.9 6 1.9c1.42 0 2.78.66 3.68 1.7L10 4l.32-.4C11.22 2.56 12.58 1.9 14 1.9c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L10 17.2z" />
+            </svg>
+            <span class="saved-nav-label" id="saved-nav-label-mobile">Saved</span>
+            <span id="saved-nav-count-mobile" hidden>0</span>
+            <span class="saved-nav-deal" id="saved-nav-deal-mobile" hidden></span>
+          </button>
+          <button
+            type="button"
             class="mobile-search-btn"
             id="mobile-search-btn"
             aria-label="Search for a bottle"
@@ -54,6 +69,20 @@
           <span class="site-switch-active" aria-current="page">Wine</span>
           <a class="site-switch-link" href="https://beerculator.jjpcodes.com" title="Open beer prices">Beer</a>
         </div>
+        <button
+          type="button"
+          class="saved-nav-btn"
+          id="saved-nav-btn-desktop"
+          aria-expanded="false"
+          aria-controls="saved-drawer"
+        >
+          <svg class="heart-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+            <path d="M10 17.2l-1.25-1.14C4.3 12.02 1.5 9.48 1.5 6.38 1.5 3.84 3.48 1.9 6 1.9c1.42 0 2.78.66 3.68 1.7L10 4l.32-.4C11.22 2.56 12.58 1.9 14 1.9c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L10 17.2z" />
+          </svg>
+          <span class="saved-nav-label" id="saved-nav-label-desktop">Saved</span>
+          <span id="saved-nav-count-desktop" hidden>0</span>
+          <span class="saved-nav-deal" id="saved-nav-deal-desktop" hidden></span>
+        </button>
         <div class="search-wrap" id="desktop-search-wrap">
           <svg class="search-icon" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="9" cy="9" r="6" />
@@ -111,7 +140,7 @@
           </span>
           <span class="picker-caret" aria-hidden="true">▾</span>
         </button>
-        <div class="store-dropdown-panel fx-panel-left" id="country-dropdown-panel" role="dialog" aria-modal="false" aria-label="Choose country" hidden></div>
+        <div class="store-dropdown-panel fx-panel-left" id="country-dropdown-panel" role="dialog" aria-modal="false" aria-label="Choose country or region" hidden></div>
       </div>
 
       <div class="fx-picker" id="grape-picker">
@@ -313,7 +342,15 @@
           <div class="wine-origin" id="drawer-sub"></div>
         </div>
       </div>
-      <button type="button" class="btn-quiet" id="drawer-close" aria-label="Close details">Close</button>
+      <div class="drawer-head-actions">
+        <button type="button" class="heart-btn heart-btn-labeled" id="drawer-save-btn" aria-pressed="false">
+          <svg class="heart-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+            <path d="M10 17.2l-1.25-1.14C4.3 12.02 1.5 9.48 1.5 6.38 1.5 3.84 3.48 1.9 6 1.9c1.42 0 2.78.66 3.68 1.7L10 4l.32-.4C11.22 2.56 12.58 1.9 14 1.9c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L10 17.2z" />
+          </svg>
+          <span id="drawer-save-label">Save</span>
+        </button>
+        <button type="button" class="btn-quiet" id="drawer-close" aria-label="Close details">Close</button>
+      </div>
     </div>
 
     <div class="drawer-alt" id="drawer-alt" hidden></div>
@@ -327,6 +364,15 @@
         <a class="btn-secondary" id="drawer-vivino-link" href="#" target="_blank" rel="noopener noreferrer">View on Vivino ↗</a>
       </div>
     </div>
+  </div>
+
+  <!-- Saved wines slide-over drawer (desktop) / bottom sheet (mobile) -->
+  <div class="drawer saved-drawer" id="saved-drawer" role="dialog" aria-modal="true" aria-labelledby="saved-drawer-title" hidden>
+    <div class="drawer-head">
+      <h2 class="drawer-title" id="saved-drawer-title">Saved wines</h2>
+      <button type="button" class="btn-quiet" id="saved-drawer-close" aria-label="Close saved wines">Close</button>
+    </div>
+    <div class="saved-drawer-body" id="saved-drawer-body"></div>
   </div>
 
   <script type="module" src="./src/app.js"></script>
