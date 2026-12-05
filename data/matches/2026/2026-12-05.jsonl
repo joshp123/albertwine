@@ -4,18 +4,24 @@
 {"store":"asda_uk","drink":"beer_gb","seen":487}
 {"store":"beerrepublic","drink":"beer","seen":1261}
 {"store":"bovino","drink":"wine","seen":9941}
+{"store":"colaris","drink":"wine","seen":1334}
 {"store":"drankdozijn","drink":"beer","seen":250}
 {"store":"gall","drink":"wine","seen":2275}
+{"store":"gall_ah","drink":"wine","seen":236}
 {"store":"hanos","drink":"beer","seen":1211}
-{"store":"jumbo","drink":"beer","seen":468}
+{"store":"hanos","drink":"wine","seen":3887}
+{"store":"jumbo","drink":"beer","seen":473}
 {"store":"jumbo","drink":"wine","seen":515}
+{"store":"lidl","drink":"beer","seen":38}
 {"store":"ocado_uk","drink":"beer_gb","seen":803}
 {"store":"picnic","drink":"beer","seen":247}
 {"store":"picnic","drink":"wine","seen":660}
 {"store":"plus","drink":"wine","seen":427}
 {"store":"tesco_uk","drink":"beer_gb","seen":615}
+{"store":"valkwijn","drink":"wine","seen":1590}
 {"store":"waitrose_uk","drink":"beer_gb","seen":383}
 {"store":"wijnbeurs","drink":"wine","seen":405}
+{"store":"wijnvoordeel","drink":"wine","seen":345}
 {"store":"ah","drink":"beer","sku":"386099","rating":2.7,"ratings_count":15719}
 {"store":"ah","drink":"beer","sku":"386188","rating":2.7,"ratings_count":15719}
 {"store":"ah","drink":"beer","sku":"491770","rating":2.7,"ratings_count":15719}
@@ -105,13 +111,22 @@
 {"store":"beerrepublic","drink":"beer","sku":"11356354183506","rating":4.44,"ratings_count":549}
 {"store":"beerrepublic","drink":"beer","sku":"11356437709138","rating":3.96,"ratings_count":581}
 {"store":"beerrepublic","drink":"beer","sku":"6755861168300","brewery_id":208038,"confidence":1.27,"listing_hash":"64f3f694bcc17b9b","ratings_count":19996,"reason":"src=1.00 name=0.00 brew=0.30 ex=0.22 ed=0.00 st=0.00 pop=0.12"}
+{"store":"bovino","drink":"wine","sku":"146229","vivino_grapes":["Shiraz/Syrah","Grenache","Mourvedre"]}
+{"store":"bovino","drink":"wine","sku":"149008","vivino_grapes":["Grenache","Shiraz/Syrah"]}
 {"store":"bovino","drink":"wine","sku":"45445","vivino_grapes":["Grenache","Shiraz/Syrah"]}
+{"store":"bovino","drink":"wine","sku":"45791","vivino_grapes":["Malvasia Nera","Sangiovese","Montepulciano","Primitivo","Negroamaro"]}
 {"store":"bovino","drink":"wine","sku":"63150","vivino_grapes":["Touriga Nacional","Touriga Franca","Tempranillo","Tinto Cao","Tinta Francisca"]}
+{"store":"colaris","drink":"wine","sku":"K209065","listing_hash":"d07ade8fc2895f5e","sellable_wine":true,"color":"red","volume_ml":1500,"own_label":false,"vivino_wine_id":1235009,"vivino_winery":"Domaine de la Vougeraie","vivino_name":"Clos de Vougeot Grand Cru","vivino_country":"France","vivino_region":"Clos Vougeot Grand Cru","vivino_grapes":["Pinot Noir"],"main_grape":"Pinot Noir","vivino_rating":4.4,"vivino_ratings_count":1513,"style":"Rich & fruity","taste_note":"Silky red cherry and forest floor, elegant with long finish.","confidence":"high","reason":"Magnum single bottle matches Vougeraie Clos de Vougeot."}
+{"store":"colaris","drink":"wine","sku":"K213569","listing_hash":"f8f84152255b6129","sellable_wine":true,"color":"fortified","volume_ml":750,"own_label":false,"vivino_wine_id":2139376,"vivino_winery":"Quinta do Vallado","vivino_name":"Adelaide Vintage Port","vivino_country":"Portugal","vivino_region":"Porto","vivino_grapes":["Touriga Nacional"],"main_grape":"Touriga Nacional","vivino_rating":4.4,"vivino_ratings_count":506,"promo_english":"11% off","taste_note":"Sweet dark berries, spice and caramel with warm finish.","confidence":"medium","reason":"Adelaide Vintage Port match; OWC3 notation ambiguous."}
 {"store":"drankdozijn","drink":"beer","sku":"55717","rating":3.87,"ratings_count":169325}
 {"store":"drankdozijn","drink":"beer","sku":"66513","rating":3.49,"ratings_count":427}
 {"store":"drankdozijn","drink":"beer","sku":"67626","rating":3.6,"ratings_count":3619}
 {"store":"drankdozijn","drink":"beer","sku":"69792","match_status":"matched","confidence":1.09,"reason":"src=1.00 name=0.80 brew=0.30 ex=0.00 ed=0.00 st=0.00 pop=0.06","bid":6851885,"beer_name":"Gouverneur Exquise Whisky Infused Blond","brewery_name":"Lindeboom","type_name":"Belgian Blonde","beer_abv":7.1,"beer_ibu":28,"is_non_alcoholic":false,"rating":3.64,"ratings_count":1553,"beer_slug":"lindeboom-gouverneur-exquise-whisky-infused-blond","beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-6851885_c2fad_hd.jpeg","brewery_id":2235,"country":"Netherlands","listing_hash":"526125140d174629"}
+{"store":"gall","drink":"wine","sku":"100803","vivino_grapes":["Nero d'Avola","Merlot","Sangiovese","Montepulciano","Primitivo"]}
+{"store":"gall","drink":"wine","sku":"154032","vivino_grapes":["Nero d'Avola","Merlot","Sangiovese","Montepulciano","Primitivo"]}
 {"store":"gall","drink":"wine","sku":"163759","vivino_grapes":["Shiraz/Syrah","Grenache","Merlot","Cinsault"]}
+{"store":"gall","drink":"wine","sku":"405353","vivino_grapes":["Nero d'Avola","Merlot","Sangiovese","Montepulciano","Primitivo"]}
+{"store":"gall_ah","drink":"wine","sku":"409371","vivino_grapes":["Nero d'Avola","Merlot","Sangiovese","Montepulciano","Primitivo"]}
 {"store":"hanos","drink":"beer","sku":"1105600","rating":3.6,"ratings_count":43}
 {"store":"hanos","drink":"beer","sku":"1110520","rating":2.95,"ratings_count":14105}
 {"store":"hanos","drink":"beer","sku":"1199019","rating":2.95,"ratings_count":14105}
@@ -119,12 +134,20 @@
 {"store":"hanos","drink":"beer","sku":"1302790","rating":3.07,"ratings_count":9937}
 {"store":"hanos","drink":"beer","sku":"1400148","rating":3.19,"ratings_count":72}
 {"store":"hanos","drink":"beer","sku":"1402620","rating":2.76,"ratings_count":357}
+{"store":"hanos","drink":"wine","sku":"9004190","listing_hash":"214cd57360767685","reason":"Cinzano 1757 Rosso vermouth, 1L bottle.","taste_note":"Bittersweet herbal vermouth with caramel, orange peel and spice."}
+{"store":"hanos","drink":"wine","sku":"9108200","listing_hash":"7e270fdc90c585bc","reason":"Sparkling verjus, alcohol-free grape juice not wine."}
+{"store":"jumbo","drink":"beer","sku":"110172FLS","match_status":"matched","confidence":1.5,"reason":"src=1.00 name=1.00 brew=0.30 ex=0.22 ed=0.00 st=0.00 pop=0.18","bid":9319,"beer_name":"Grand Prestige","brewery_name":"Hertog Jan","type_name":"Barleywine - Other","beer_abv":10.0,"beer_ibu":25,"is_non_alcoholic":false,"rating":3.8,"ratings_count":121377,"beer_slug":"hertog-jan-grand-prestige","beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-9319_348f9_hd.jpeg","brewery_id":1953,"country":"Netherlands","listing_hash":"4d5f630f31917c0e"}
+{"store":"jumbo","drink":"beer","sku":"392607FLS","match_status":"matched","confidence":1.5,"reason":"src=1.00 name=1.00 brew=0.30 ex=0.22 ed=0.00 st=0.00 pop=0.18","bid":4713,"beer_name":"Brugse Zot","brewery_name":"Brouwerij De Halve Maan","type_name":"Belgian Blonde","beer_abv":6.0,"beer_ibu":23,"is_non_alcoholic":false,"rating":3.67,"ratings_count":294788,"beer_slug":"brouwerij-de-halve-maan-brugse-zot","beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-4713_a4a0a_hd.jpeg","brewery_id":430,"country":"Belgium","listing_hash":"1bb42650678b5209"}
 {"store":"jumbo","drink":"beer","sku":"775623BLK","rating":3.63,"ratings_count":4074}
 {"store":"jumbo","drink":"beer","sku":"780525TRA","rating":2.76,"ratings_count":357}
+{"store":"jumbo","drink":"beer","sku":"780736FLS","match_status":"matched","confidence":1.08,"reason":"src=1.00 name=0.60 brew=0.30 ex=0.00 ed=0.00 st=0.00 pop=0.12","bid":6476000,"beer_name":"Karmeliet Grand Cru: Barrel Aged Edition · Mizunara Oak · Tripel Distilled","brewery_name":"Brouwerij Bosteels","type_name":"Belgian Tripel","beer_abv":10.0,"is_non_alcoholic":false,"rating":4.12,"ratings_count":9002,"beer_slug":"brouwerij-bosteels-karmeliet-grand-cru-barrel-aged-edition-mizunara-oak-tripel-distilled","beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-6476000_f18b8_hd.jpeg","brewery_id":269,"country":"Belgium","listing_hash":"bc15d70ef7aa8b98"}
+{"store":"jumbo","drink":"beer","sku":"781366FLS","match_status":"matched","confidence":1.0,"reason":"src=0.67 name=0.80 brew=0.30 ex=0.00 ed=0.00 st=0.00 pop=0.12","bid":6526045,"beer_name":"Gouden Carolus Whisky Infused Blond","brewery_name":"Brouwerij Het Anker","type_name":"Belgian Strong Golden Ale","beer_abv":10.7,"beer_ibu":17,"is_non_alcoholic":false,"rating":3.91,"ratings_count":16883,"beer_slug":"brouwerij-het-anker-gouden-carolus-whisky-infused-blond","beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-6526045_99fd5_hd.jpeg","brewery_id":284,"country":"Belgium","listing_hash":"94a2ff1049565634"}
+{"store":"jumbo","drink":"beer","sku":"781367FLS","match_status":"matched","confidence":0.967,"reason":"src=0.50 name=0.75 brew=0.30 ex=0.00 ed=0.00 st=0.00 pop=0.18","bid":2055873,"beer_name":"Gouden Carolus Whisky Infused","brewery_name":"Brouwerij Het Anker","type_name":"Belgian Strong Dark Ale","beer_abv":11.7,"beer_ibu":15,"is_non_alcoholic":false,"rating":3.97,"ratings_count":142611,"beer_slug":"brouwerij-het-anker-gouden-carolus-whisky-infused","beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-2055873_b3eac_hd.jpeg","brewery_id":284,"country":"Belgium","listing_hash":"7ec66aecb8990c83"}
 {"store":"jumbo","drink":"beer","sku":"781618FLS","rating":3.56,"ratings_count":12241}
 {"store":"jumbo","drink":"beer","sku":"796136FLS","rating":4.07,"ratings_count":198}
 {"store":"jumbo","drink":"wine","sku":"570107FLS","vivino_grapes":["Shiraz/Syrah","Grenache","Mourvedre"]}
 {"store":"jumbo","drink":"wine","sku":"578315FLS","vivino_grapes":["Cabernet Sauvignon","Pinotage"]}
+{"store":"lidl","drink":"beer","sku":"11341004","listing_hash":"c85ba5fe6ef160a9"}
 {"store":"ocado_uk","drink":"beer_gb","sku":"675429011","rating":3.2,"ratings_count":1004}
 {"store":"ocado_uk","drink":"beer_gb","sku":"684005011","rating":3.42,"ratings_count":257}
 {"store":"ocado_uk","drink":"beer_gb","sku":"700710011","rating":3.52,"ratings_count":5341}
@@ -145,7 +168,13 @@
 {"store":"tesco_uk","drink":"beer_gb","sku":"301840870","rating":3.66,"ratings_count":117}
 {"store":"tesco_uk","drink":"beer_gb","sku":"323651714","rating":3.11,"ratings_count":270}
 {"store":"tesco_uk","drink":"beer_gb","sku":"340567823","match_status":"unmatched","reason":"no_distinctive_overlap","listing_hash":"c58f20c71c3b1638"}
+{"store":"valkwijn","drink":"wine","sku":"14011","vivino_grapes":["Merlot","Cabernet Sauvignon","Malbec"]}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"328682","rating":3.73,"ratings_count":43}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"981869","rating":3.98,"ratings_count":1279}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"998952","rating":3.2,"ratings_count":1004}
 {"store":"wijnbeurs","drink":"wine","sku":"K212446","vivino_grapes":["Cabernet Sauvignon","Merlot"]}
+{"store":"wijnvoordeel","drink":"wine","sku":"K213648","listing_hash":"df732bce5dff4fdc","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"vivino_wine_id":8786717,"vivino_winery":"Oro Italiano","vivino_name":"Pinot Grigio Terre Siciliane","vivino_country":"Italy","vivino_region":"Terre Siciliane","vivino_grapes":["Pinot Gris/Grigio"],"main_grape":"Pinot Gris/Grigio","vivino_rating":3.8,"vivino_ratings_count":666,"style":"Crisp & dry","taste_note":"Light and crisp with green apple, pear and lemon.","confidence":"high","reason":"Exact Oro Italiano Pinot Grigio match, single bottle."}
+{"store":"wijnvoordeel","drink":"wine","sku":"K213649","listing_hash":"1548e4db431a8aa0","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":11746883,"vivino_winery":"Bodegas Olarra","vivino_name":"El Real Tinto","vivino_country":"Spain","vivino_region":"La Mancha","vivino_grapes":["Tempranillo","Shiraz/Syrah"],"main_grape":"Tempranillo","vivino_rating":3.9,"vivino_ratings_count":96,"style":"Smooth & easy","taste_note":"Juicy red berries with soft tannins, easy and smooth.","confidence":"low","reason":"Two El Real Tinto candidates; chose La Mancha Olarra."}
+{"store":"wijnvoordeel","drink":"wine","sku":"K213652","listing_hash":"3e8be9f7a50ccfc0","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":9096275,"vivino_winery":"Oro Italiano","vivino_name":"Governo All’Uso Toscano","vivino_country":"Italy","vivino_region":"Toscana","vivino_grapes":["Merlot","Sangiovese"],"main_grape":"Sangiovese","vivino_rating":4.1,"vivino_ratings_count":3100,"style":"Rich & fruity","taste_note":"Ripe cherry and plum with soft spice, smooth finish.","confidence":"medium","reason":"Oro Italiano Governo All'Uso Toscano match, single bottle."}
+{"store":"wijnvoordeel","drink":"wine","sku":"K213657","listing_hash":"585bb6446e1e79c8","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":1166012,"vivino_winery":"Morello","vivino_name":"Barolo","vivino_country":"Italy","vivino_region":"Barolo","vivino_grapes":["Nebbiolo"],"main_grape":"Nebbiolo","vivino_rating":3.9,"vivino_ratings_count":1908,"style":"Bold & dry","taste_note":"Rose, tar and firm tannins, dry with long finish.","confidence":"high","reason":"Exact Morello Barolo match, single bottle."}
+{"store":"wijnvoordeel","drink":"wine","sku":"K213660","listing_hash":"b1d68945791a0dbb","sellable_wine":true,"color":"sparkling","volume_ml":750,"own_label":false,"vivino_wine_id":2790785,"vivino_winery":"Casa Safra","vivino_name":"Cava Brut","vivino_country":"Spain","vivino_region":"Cava","vivino_grapes":["Macabeo","Xarel-lo","Parellada"],"main_grape":"Macabeo","vivino_rating":3.6,"vivino_ratings_count":419,"style":"Dry","taste_note":"Fresh green apple and citrus with fine, dry bubbles.","confidence":"high","reason":"Exact Casa Safra Cava Brut match, single bottle."}
