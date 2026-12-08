@@ -1,0 +1,13 @@
+# Beerculator
+
+> Every beer sold by Dutch and UK supermarkets and beer shops, matched to its Untappd rating, so you can find the best beer for the money. Prices refresh daily. Everything is static JSON; no API key, no MCP needed. Fetch the files directly.
+
+## Data
+
+- [beers.json](https://beerculator.jjpcodes.com/data/beers.json): Dutch shops, prices in euros.
+- [gb/beers.json](https://beerculator.jjpcodes.com/data/gb/beers.json): UK shops, prices in pounds.
+- [summary.json](https://beerculator.jjpcodes.com/data/summary.json) and [gb/summary.json](https://beerculator.jjpcodes.com/data/gb/summary.json): counts per shop and when each shop was last collected.
+
+Each file is `{"generated_at": ..., "beers": [...]}`. One row is one beer, with `name`, `brewery`, `style`, `abv`, `rating` and `ratings_count` (Untappd) and `untappd_url`. Its `packs` list holds every pack on sale: `store`, `url`, `pack_label`, `price_eur` (what you pay at the till, in the file's currency), `eur_per_litre` (for comparing packs), `regular_price_eur`, `is_bonus`, `bonus_start_date`, `bonus_end_date`, `multibuy`.
+
+Source code: https://github.com/joshp123/albertwine

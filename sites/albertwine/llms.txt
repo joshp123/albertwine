@@ -1,0 +1,14 @@
+# Albert Wine
+
+> Every wine sold by Dutch supermarkets, wholesalers and wine merchants, matched to its Vivino rating, so you can find the best wine for the money. Prices refresh daily. Everything is static JSON; no API key, no MCP needed. Fetch the files directly.
+
+## Data
+
+- [wines-supermarkets.json](https://albertwine.jjpcodes.com/data/wines-supermarkets.json): every supermarket listing (AH, Jumbo, Lidl, HEMA and the rest), including this week's and next week's offers.
+- [wines-extra.json](https://albertwine.jjpcodes.com/data/wines-extra.json): wholesalers (HANOS, Makro) and specialist wine merchants.
+- [wines-frontier.json](https://albertwine.jjpcodes.com/data/wines-frontier.json): the best-value wines only, the ones on the chart's frontier.
+- [summary.json](https://albertwine.jjpcodes.com/data/summary.json): counts per shop and when each shop was last collected.
+
+Each file is `{"generated_at": ..., "wines": [...]}`. One row is one listing at one shop. Useful fields: `title`, `store`, `product_url`, `price_eur` (what you pay at the till), `price_per_75cl_eur` (for comparing sizes), `regular_price_eur`, `is_bonus`, `bonus_start_date`, `bonus_end_date`, `min_qualifying_qty` (multibuys), `rating` and `ratings_count` (Vivino), `vivino_wine_id`, `wine_type`, `country`, `region`, `main_grape`, `volume_ml`.
+
+Source code: https://github.com/joshp123/albertwine
