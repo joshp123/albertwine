@@ -11,7 +11,7 @@ from albertwine.export_wine import build_wine_site
 from albertwine.ratings import vivino
 
 
-def test_wine_export_keeps_unclassified_and_merges_gall_ah(tmp_path: Path) -> None:
+def test_wine_export_drops_unrated_and_keeps_gall_ah_separate(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     out_dir = tmp_path / "out_wine"
 
@@ -128,7 +128,7 @@ def test_wine_export_keeps_unclassified_and_merges_gall_ah(tmp_path: Path) -> No
     assert gall_row["region"] == "Castilla-La Mancha"
     assert gall_row["main_grape"] == "Tempranillo"
     assert gall_row["grapes"][0] == "Tempranillo"
-    assert by_pair[("ah", 5001)]["match_status"] == "unmatched"
+    assert ("ah", 5001) not in by_pair  # no Vivino rating, so nothing to compare it with
 
 
 def test_wine_export_keeps_card_only_discount_separate_from_shelf_price_and_preserves_multibuy(tmp_path: Path) -> None:

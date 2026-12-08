@@ -324,8 +324,10 @@ def build_wine_site(
             and is_valid_volume(w.get("volume_ml"), w.get("title", ""))
         )
 
-    sup_rows = [w for w in raw_rows if w["store"] in SUPERMARKETS]
-    ext_rows = [w for w in raw_rows if w["store"] not in SUPERMARKETS]
+    # A wine without a Vivino rating can't be compared, so the site never shows it.
+    rated_rows = [w for w in raw_rows if w.get("match_status") == "matched" and (w.get("rating") or 0) > 0]
+    sup_rows = [w for w in rated_rows if w["store"] in SUPERMARKETS]
+    ext_rows = [w for w in rated_rows if w["store"] not in SUPERMARKETS]
 
     frontier_keys: set[tuple[str, Any]] = set()
     for wt in VALID_CHART_TYPES:
