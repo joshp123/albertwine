@@ -9,7 +9,7 @@
 {"store":"dirckiii","drink":"wine","seen":267}
 {"store":"dirk","drink":"beer","seen":262}
 {"store":"drankdozijn","drink":"beer","seen":250}
-{"store":"gall","drink":"wine","seen":2275}
+{"store":"gall","drink":"wine","seen":2286}
 {"store":"gall_ah","drink":"wine","seen":236}
 {"store":"hanos","drink":"beer","seen":1212}
 {"store":"hanos","drink":"wine","seen":3892}
@@ -17,7 +17,7 @@
 {"store":"jumbo","drink":"beer","seen":473}
 {"store":"jumbo","drink":"wine","seen":516}
 {"store":"makro","drink":"wine","seen":671}
-{"store":"mitra","drink":"wine","seen":491}
+{"store":"mitra","drink":"wine","seen":492}
 {"store":"ms_uk","drink":"beer_gb","seen":92}
 {"store":"ocado_uk","drink":"beer_gb","seen":806}
 {"store":"okhuysen","drink":"wine","seen":1458}
@@ -273,15 +273,23 @@
 {"store":"drankdozijn","drink":"beer","sku":"55712","rating":3.39,"ratings_count":46}
 {"store":"drankdozijn","drink":"beer","sku":"60086","rating":3.64}
 {"store":"drankdozijn","drink":"beer","sku":"69792","rating":3.64,"ratings_count":1658}
+{"store":"gall","drink":"wine","sku":"100307","listing_hash":"551afbea9d3d0843","sellable_wine":true,"color":"sparkling","volume_ml":750,"own_label":false,"vivino_wine_id":1143613,"vivino_winery":"Taittinger","vivino_name":"Cuvée Prestige Brut Champagne","vivino_country":"France","vivino_region":"Champagne","vivino_grapes":["Chardonnay"],"main_grape":"Chardonnay","vivino_rating":4.1,"vivino_ratings_count":12341,"style":"Dry","taste_note":"Crisp, elegant Champagne with citrus and brioche notes.","confidence":"high","reason":"Exact Taittinger Prestige Brut match."}
+{"store":"gall","drink":"wine","sku":"100374","listing_hash":"3b815c89ed0d6992","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":5007190,"vivino_winery":"Catena Zapata","vivino_name":"Adrianna Vineyard Fortuna Terrae Malbec","vivino_country":"Argentina","vivino_region":"Gualtallary","vivino_grapes":["Malbec"],"main_grape":"Malbec","vivino_rating":4.5,"vivino_ratings_count":4103,"style":"Rich & fruity","taste_note":"Intense dark fruit, violet, and structured tannins.","confidence":"high","reason":"Exact Adrianna Fortuna Terrae Malbec match."}
 {"store":"gall","drink":"wine","sku":"109835","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"110957","listing_hash":"d485696465602d76","sellable_wine":true,"color":"sparkling","volume_ml":750,"own_label":false,"vivino_wine_id":1163849,"vivino_winery":"Kuehn","vivino_name":"Crémant d'Alsace Cuvée Prestige Brut","vivino_country":"France","vivino_region":"Crémant d'Alsace","vivino_grapes":["Pinot Blanc"],"main_grape":"Pinot Blanc","vivino_rating":3.7,"vivino_ratings_count":453,"style":"Dry","taste_note":"Fresh sparkling with apple, citrus and a crisp finish.","confidence":"high","reason":"Exact Kuehn Cuvée Prestige match."}
 {"store":"gall","drink":"wine","sku":"113182","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
 {"store":"gall","drink":"wine","sku":"117358","vivino_rating":3.3,"vivino_ratings_count":142}
+{"store":"gall","drink":"wine","sku":"118486","listing_hash":"902aab4c7661088e","sellable_wine":true,"color":"rose","volume_ml":750,"own_label":false,"vivino_wine_id":3775117,"vivino_winery":"Mathilde Chapoutier","vivino_name":"Duché d'Uzès Rosé","vivino_country":"France","vivino_region":"Duché-d'Uzès","vivino_grapes":["Shiraz/Syrah","Grenache"],"main_grape":"Shiraz/Syrah","vivino_rating":3.6,"vivino_ratings_count":357,"style":"Dry","taste_note":"Bright, dry rosé with red berries and fresh acidity.","confidence":"high","reason":"Exact Mathilde Chapoutier Duché d'Uzès Rosé."}
 {"store":"gall","drink":"wine","sku":"122262","vivino_grapes":["Corvina","Rondinella","Molinara","Negrara Trentino"]}
+{"store":"gall","drink":"wine","sku":"123080","listing_hash":"99bbe647b8d4eedb","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"vivino_wine_id":1742954,"vivino_winery":"La Chablisienne","vivino_name":"Chablis 1er Cru 'Beauroy'","vivino_country":"France","vivino_region":"Chablis 1er Cru 'Beauroy'","vivino_grapes":["Chardonnay"],"main_grape":"Chardonnay","vivino_rating":4.0,"vivino_ratings_count":1010,"style":"Crisp & dry","taste_note":"Dry Chardonnay with citrus, minerality and a chalky finish.","confidence":"high","reason":"Exact Chablis 1er Cru Beauroy match."}
 {"store":"gall","drink":"wine","sku":"124990","vivino_grapes":["Barbera","Cabernet Sauvignon","Merlot"]}
 {"store":"gall","drink":"wine","sku":"132764","vivino_grapes":["Merlot","Cabernet Franc"]}
 {"store":"gall","drink":"wine","sku":"132861","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"gall","drink":"wine","sku":"139831","listing_hash":"0d9ecb6f0a9f964e","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":1922476,"vivino_winery":"M. Chapoutier","vivino_name":"Côtes-du-Rhône Villages Signargues","vivino_country":"France","vivino_region":"Côtes-du-Rhône-Villages","vivino_grapes":["Grenache","Shiraz/Syrah"],"main_grape":"Grenache","vivino_rating":3.6,"vivino_ratings_count":1089,"style":"Rich & fruity","taste_note":"Ripe dark berries with herbal notes and gentle tannins.","confidence":"high","reason":"Exact Signargues Côtes-du-Rhône Villages match."}
+{"store":"gall","drink":"wine","sku":"139912","listing_hash":"d637f909306dbce8","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"vivino_wine_id":8148683,"vivino_winery":"M. Chapoutier","vivino_name":"Luberon Blanc","vivino_country":"France","vivino_region":"Luberon","vivino_grapes":["Viognier","Roussanne","Grenache Blanc","Vermentino"],"main_grape":"Viognier","vivino_rating":3.6,"vivino_ratings_count":74,"style":"Full & rich","taste_note":"Soft, aromatic white with peach, citrus and gentle richness.","confidence":"high","reason":"Matches M. Chapoutier Luberon Blanc, not La Ciboise."}
 {"store":"gall","drink":"wine","sku":"139939","vivino_grapes":["Verdejo","Chardonnay","Sauvignon Blanc"]}
 {"store":"gall","drink":"wine","sku":"148504","vivino_grapes":["Sémillon","Chenin Blanc"]}
+{"store":"gall","drink":"wine","sku":"162035","listing_hash":"4cec5dea2f6ff7db","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"vivino_wine_id":10860142,"vivino_winery":"Fritz Waßmer","vivino_name":"Reserve Grauer Burgunder","vivino_country":"Germany","vivino_region":"Baden","vivino_grapes":["Pinot Gris/Grigio"],"main_grape":"Pinot Gris/Grigio","vivino_rating":0.0,"vivino_ratings_count":19,"style":"Full & rich","taste_note":"Rich, dry white with pear, spice and smoky depth.","confidence":"high","reason":"Exact Fritz Waßmer Reserve Grauer Burgunder."}
 {"store":"gall","drink":"wine","sku":"165506","vivino_grapes":["Verdejo","Chardonnay","Sauvignon Blanc"]}
 {"store":"gall","drink":"wine","sku":"195219","vivino_grapes":["Vermentino","Grenache","Cinsault"]}
 {"store":"gall","drink":"wine","sku":"195227","vivino_grapes":["Vermentino","Grenache","Cinsault"]}
@@ -289,6 +297,7 @@
 {"store":"gall","drink":"wine","sku":"195375","vivino_grapes":["Vermentino","Grenache","Cinsault"]}
 {"store":"gall","drink":"wine","sku":"309346","vivino_grapes":["Mazuelo","Grenache"]}
 {"store":"gall","drink":"wine","sku":"388831","vivino_grapes":["Cabernet Sauvignon","Malbec"]}
+{"store":"gall","drink":"wine","sku":"405167","listing_hash":"3642f24a218e22ea","sellable_wine":true,"color":"white","volume_ml":1500,"own_label":false,"vivino_wine_id":74359,"vivino_winery":"de Ladoucette","vivino_name":"Pouilly-Fumé","vivino_country":"France","vivino_region":"Pouilly-Fumé","vivino_grapes":["Sauvignon Blanc"],"main_grape":"Sauvignon Blanc","vivino_rating":4.1,"vivino_ratings_count":22086,"style":"Crisp & dry","taste_note":"Crisp Sauvignon Blanc with citrus, flint and mineral notes.","confidence":"high","reason":"Exact de Ladoucette Pouilly-Fumé; magnum."}
 {"store":"gall","drink":"wine","sku":"408794","vivino_grapes":["Verdejo","Chardonnay","Sauvignon Blanc"]}
 {"store":"gall","drink":"wine","sku":"410179","vivino_grapes":["Chardonnay","Pinot Noir","Pinot Meunier"]}
 {"store":"gall","drink":"wine","sku":"438154","vivino_grapes":["Merlot","Petit Verdot","Cabernet Franc"]}
@@ -298,6 +307,9 @@
 {"store":"gall","drink":"wine","sku":"465992","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
 {"store":"gall","drink":"wine","sku":"480460","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Malbec","Merlot"]}
 {"store":"gall","drink":"wine","sku":"484474","vivino_grapes":["Shiraz/Syrah","Grenache","Petite Sirah"]}
+{"store":"gall","drink":"wine","sku":"484946","listing_hash":"abd42abce25b7f47","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"vivino_wine_id":14143436,"vivino_winery":"Familia Torres","vivino_name":"Locos Del Vino Verdejo","vivino_country":"Spain","vivino_region":"Rueda","vivino_grapes":["Verdejo"],"main_grape":"Verdejo","vivino_rating":0.0,"vivino_ratings_count":2,"style":"Crisp & dry","taste_note":"Fresh white with citrus, green apple and herbal notes.","confidence":"high","reason":"Exact Torres Locos Del Vino Verdejo match."}
+{"store":"gall","drink":"wine","sku":"487902","confidence":"high","listing_hash":"98f15537c069bd2f","main_grape_checked":null,"reason":"Dom Pérignon gift box; no matching candidate.","taste_note":"Prestigious Champagne with citrus, brioche and creamy bubbles.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"gall","drink":"wine","sku":"487961","listing_hash":"8eeb745b9446bf8a","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":1265933,"vivino_winery":"Vignobles Meyre","vivino_name":"Château Bibian Haut-Médoc","vivino_country":"France","vivino_region":"Haut-Médoc","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"],"main_grape":"Cabernet Sauvignon","vivino_rating":3.7,"vivino_ratings_count":2586,"style":"Bold & dry","taste_note":"Dry Bordeaux with blackcurrant, cedar and firm tannins.","confidence":"medium","reason":"Best match Château Bibian Haut-Médoc; AOC omitted."}
 {"store":"gall_ah","drink":"wine","sku":"178176","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
 {"store":"gall_ah","drink":"wine","sku":"460315","vivino_grapes":["Verdejo","Chardonnay","Sauvignon Blanc"]}
 {"store":"hanos","drink":"beer","sku":"1101588","rating":4.22,"ratings_count":342}
@@ -1026,6 +1038,7 @@
 {"store":"mitra","drink":"wine","sku":"11257","listing_hash":"08666ec1abb97f54","sellable_wine":true,"color":"red","volume_ml":750,"own_label":true,"style":"Bold & dry","taste_note":"Dry red with plum, blackcurrant and soft earthy notes.","confidence":"medium","reason":"Likely Colruyt private label; avoid other Trinité cuvées."}
 {"store":"mitra","drink":"wine","sku":"11273","listing_hash":"c40d6d503c8d9477","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":9939238,"vivino_winery":"Château Canteloup","vivino_name":"Bordeaux Supérieur","vivino_country":"France","vivino_region":"Bordeaux Supérieur","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"],"main_grape":"Merlot","vivino_rating":3.8,"vivino_ratings_count":28,"style":"Bold & dry","taste_note":"Dry, structured red with blackcurrant, plum and earthy spice.","confidence":"high","reason":"Exact Château Canteloup Bordeaux Supérieur match."}
 {"store":"mitra","drink":"wine","sku":"11385","listing_hash":"cda2166eea1d153c","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"style":"Bold & dry","taste_note":"Dry, structured red with blackcurrant, cedar and firm tannins.","confidence":"high","reason":"No Chantemerle candidate; avoid other Médoc wines."}
+{"store":"mitra","drink":"wine","sku":"11393","listing_hash":"92c0787261167f9d","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":1601978,"vivino_winery":"Château Macquin","vivino_name":"Château Grand Moulin Montagne Saint-Émilion","vivino_country":"France","vivino_region":"Montagne-Saint-Émilion","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"],"main_grape":"Merlot","vivino_rating":3.8,"vivino_ratings_count":1449,"style":"Rich & fruity","taste_note":"Ripe plum and blackberry with soft tannins and spice.","confidence":"high","reason":"Matches Château Macquin Grand Moulin Montagne Saint-Émilion."}
 {"store":"mitra","drink":"wine","sku":"17254","vivino_grapes":["Vermentino","Grenache","Cinsault"]}
 {"store":"mitra","drink":"wine","sku":"90279","vivino_grapes":["Chardonnay","Pinot Noir","Pinot Meunier"]}
 {"store":"mitra","drink":"wine","sku":"90291","vivino_grapes":["Cabernet Franc","Merlot"]}
