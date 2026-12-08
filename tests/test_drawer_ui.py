@@ -31,16 +31,17 @@ def _serve_sites() -> tuple[http.server.ThreadingHTTPServer, str]:
 @pytest.fixture(scope="module")
 def browser_and_server():
     sync_api = pytest.importorskip("playwright.sync_api")
-    if not (BEERCULATOR_DATA.exists() and ALBERTWINE_DATA.exists()):
-        pytest.skip("Built site data not present; run `albertwine build --site all` first.")
 
     srv, base_url = _serve_sites()
     try:
         with sync_api.sync_playwright() as p:
             try:
                 browser = p.chromium.launch(headless=True)
-            except Exception as exc:
-                pytest.skip(f"Headless Chromium unavailable: {exc}")
+            except Exception:
+                try:
+                    browser = p.chromium.launch(headless=True, channel="chrome")
+                except Exception as exc:
+                    pytest.skip(f"Headless Chromium unavailable: {exc}")
             try:
                 yield browser, base_url
             finally:
@@ -57,7 +58,84 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
 
+    fixed_beers = {
+        "generated_at": "2026-12-04T17:59:00Z",
+        "today_nl": "2026-12-04",
+        "beers": [
+            {
+                "bid": 5860,
+                "tab": "beer",
+                "style_group": "pils_lager",
+                "name": "Heineken",
+                "brewery": "Heineken",
+                "country": "Netherlands",
+                "display_name": "Heineken",
+                "style": "Lager - Pale",
+                "abv": 5.0,
+                "ibu": 19,
+                "rating": 3.6,
+                "ratings_count": 734210,
+                "untappd_url": "https://untappd.com/b/heineken-heineken/5860",
+                "image_url": "",
+                "stores": ["ah"],
+                "packs": [
+                    {
+                        "store": "ah",
+                        "sku": "wi1001",
+                        "pack_label": "24 × 300 ml",
+                        "pack_count": 24,
+                        "unit_ml": 300,
+                        "pack_bucket": "crate",
+                        "volume_l": 7.2,
+                        "price_eur": 14.99,
+                        "regular_price_eur": 19.99,
+                        "price_was_eur": 19.99,
+                        "is_bonus": True,
+                        "is_online_only": False,
+                        "bonus_start_date": "2026-12-01",
+                        "bonus_end_date": "2026-12-06",
+                        "multibuy": None,
+                        "upcoming_bonus": None,
+                        "eur_per_litre": 2.08,
+                        "eur_per_unit": 0.416,
+                        "url": "https://www.ah.nl/producten/product/wi1001",
+                    },
+                    {
+                        "store": "ah",
+                        "sku": "wi1002",
+                        "pack_label": "6 × 500 ml",
+                        "pack_count": 6,
+                        "unit_ml": 500,
+                        "pack_bucket": "multipack",
+                        "volume_l": 3.0,
+                        "price_eur": 9.99,
+                        "regular_price_eur": 9.99,
+                        "price_was_eur": None,
+                        "is_bonus": False,
+                        "is_online_only": False,
+                        "bonus_start_date": None,
+                        "bonus_end_date": None,
+                        "multibuy": None,
+                        "upcoming_bonus": {
+                            "price_eur": 7.49,
+                            "start_date": "2026-12-07",
+                            "end_date": "2026-12-13",
+                            "desc": "25% korting",
+                        },
+                        "eur_per_litre": 3.33,
+                        "eur_per_unit": 0.666,
+                        "url": "https://www.ah.nl/producten/product/wi1002",
+                    },
+                ],
+            }
+        ],
+    }
+
     try:
+        page.clock.set_fixed_time("2026-12-04T17:59:00Z")
+        page.route("**/data/beers.json", lambda route: route.fulfill(json=fixed_beers))
+        page.route("**/data/beers-gb.json", lambda route: route.fulfill(json={"beers": []}))
+        page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/beerculator/", wait_until="networkidle")
         page.wait_for_selector("#beer-tbody tr")
 
@@ -149,8 +227,49 @@ def test_albertwine_detail_drawer_saves_and_removes_other_shops_independently(br
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
 
+    fixed_wines = {
+        "wines": [
+            {
+                "store": "ah",
+                "sku": 100001,
+                "vivino_wine_id": 990001,
+                "title": "Faustino I Gran Reserva",
+                "wine_type": "red",
+                "country": "Spain",
+                "main_grape": "Tempranillo",
+                "volume_ml": 750,
+                "is_standard_75cl": True,
+                "match_status": "matched",
+                "rating": 4.1,
+                "ratings_count": 12000,
+                "price_eur": 9.99,
+                "regular_price_eur": 9.99,
+            },
+            {
+                "store": "jumbo",
+                "sku": "j-100001",
+                "vivino_wine_id": 990001,
+                "title": "Faustino I Gran Reserva",
+                "wine_type": "red",
+                "country": "Spain",
+                "main_grape": "Tempranillo",
+                "volume_ml": 750,
+                "is_standard_75cl": True,
+                "match_status": "matched",
+                "rating": 4.1,
+                "ratings_count": 12000,
+                "price_eur": 11.49,
+                "regular_price_eur": 11.49,
+            },
+        ]
+    }
+
     try:
+        page.clock.set_fixed_time("2026-12-04T17:59:00Z")
+        page.route("**/data/wines*.json", lambda route: route.fulfill(json=fixed_wines))
+        page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/albertwine/", wait_until="networkidle")
+        page.locator("[data-preset-id=all]").click()
         page.wait_for_selector("#wine-tbody tr")
 
         # Open a multi-shop wine that has "also at" in the browse table (e.g. Faustino I Gran Reserva)

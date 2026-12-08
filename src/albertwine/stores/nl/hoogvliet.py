@@ -64,18 +64,42 @@ def normalize(item):
 
 def fetch_hoogvliet_wines() -> list[dict]:
     first = fetch_page(1)
-    items = list(first["items"])
+    pages_data: dict[int, dict] = {1: first}
     total_pages = int(first["totalPages"])
     if total_pages > 1:
         pages = list(range(2, total_pages + 1))
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(pages))) as pool:
-            for data in pool.map(fetch_page, pages):
-                if data["total_count"] != first["total_count"]:
-                    raise ValueError("Catalogue count changed during fetch")
-                items.extend(data["items"])
-    records = [normalize(item) for item in items]
-    if len(records) != first["total_count"] or len({r["sku"] for r in records}) != len(records):
-        raise ValueError("Incomplete or duplicate catalogue; refusing to write")
+            for pg, data in zip(pages, pool.map(fetch_page, pages)):
+                pages_data[pg] = data
+
+    # If a later CDN-cached page reports a newly added tail page, fetch it too.
+    max_pages = max(int(d["totalPages"]) for d in pages_data.values())
+    for pg in range(total_pages + 1, max_pages + 1):
+        pages_data[pg] = fetch_page(pg)
+
+    totals_seen = [int(d["total_count"]) for d in pages_data.values()]
+    min_total = min(totals_seen)
+    max_total = max(totals_seen)
+
+    # Deduplicate by SKU: Hoogvliet CDN caches each `/q/page/N` URL independently,
+    # so a product added/removed between cache revalidations can shift 1-2 SKUs across a page boundary.
+    records_by_sku: dict[str, dict] = {}
+    for pg in sorted(pages_data):
+        page_items = pages_data[pg].get("items") or []
+        if not page_items:
+            raise ValueError(f"Empty Hoogvliet page {pg}; refusing partial catalogue")
+        for item in page_items:
+            rec = normalize(item)
+            records_by_sku[rec["sku"]] = rec
+
+    records = list(records_by_sku.values())
+    tol = max(5, int(min_total * 0.02))
+    if max_total - min_total > max(5, int(max_total * 0.05)):
+        raise ValueError(f"Catalogue count swung too widely during fetch ({min_total}..{max_total})")
+    if len(records) < min_total - tol or len(records) > max_total + tol:
+        raise ValueError(
+            f"Incomplete catalogue: expected {min_total}..{max_total} products, received {len(records)}"
+        )
     return records
 
 

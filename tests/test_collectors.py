@@ -715,6 +715,89 @@ def test_xvfb_display_allocates_distinct_numbers_and_lidl_bbox_sanitizes_control
     assert 9.5 <= spans[0][2] <= 10.5
 
 
+def test_gall_collect_handles_injected_promo_tiles_and_rejects_truncation(monkeypatch: Any) -> None:
+    import pytest
+
+    from albertwine.stores.nl import gall
+
+    def _make_card(sku: str) -> dict[str, Any]:
+        return {"product": {"id": sku, "name": f"Wine {sku}", "category": "Wijn/Rood", "price": 9.99}}
+
+    # Simulate /mousserende-wijn/: total=335, page 0 has 13 injected editorial tiles (35 products),
+    # chunks 48..288 have 48 products each (288), and chunk 336 has the final 12 products -> 335 exact.
+    def fake_fetch_ok(path: str, start: int, page_size: int, *, allow_empty: bool = False):
+        if path == "/mousserende-wijn/":
+            if start == 0:
+                return ([_make_card(f"m-{i}") for i in range(35)], 335)
+            if start in (48, 96, 144, 192, 240, 288):
+                return ([_make_card(f"m-{start + i}") for i in range(48)], 335)
+            if start == 336:
+                return ([_make_card(f"m-{start + i}") for i in range(12)], 335)
+            return ([], 335)
+        if path == "/wijn/":
+            # Simulate 2-SKU mid-fetch churn (total 100 -> 98 received at real tail)
+            if start == 0:
+                return ([_make_card(f"w-{i}") for i in range(36)], 100)
+            if start == 48:
+                return ([_make_card(f"w-{48 + i}") for i in range(48)], 100)
+            if start == 96:
+                return ([_make_card(f"w-{96 + i}") for i in range(14)], 98)
+            return ([], 98)
+        return ([_make_card(f"p-{i}") for i in range(20)], 20)
+
+    monkeypatch.setattr(gall, "_fetch_chunk", fake_fetch_ok)
+    cards = gall.collect(page_size=48, workers=4)
+    assert len(cards) == 335 + 98 + 20
+
+    # Real truncation (missing final chunk -> 323 of 335) must still fail loudly
+    def fake_fetch_truncated(path: str, start: int, page_size: int, *, allow_empty: bool = False):
+        if path == "/mousserende-wijn/" and start >= 336:
+            return ([], 335)
+        return fake_fetch_ok(path, start, page_size, allow_empty=allow_empty)
+
+    monkeypatch.setattr(gall, "_fetch_chunk", fake_fetch_truncated)
+    with pytest.raises(ValueError, match="/mousserende-wijn/"):
+        gall.collect(page_size=48, workers=4)
+
+
+def test_hoogvliet_tolerates_cdn_count_drift_and_rejects_truncation(monkeypatch: Any) -> None:
+    import pytest
+
+    from albertwine.stores.nl import hoogvliet
+
+    def _hv_item(sku: str) -> dict[str, Any]:
+        return {
+            "sku": sku,
+            "display_name": f"Hoogvliet Wine {sku}",
+            "categories": [{"name": "Rood", "url_path": "bier-wijn-sterke-drank/wijn/rood"}],
+            "sub_title_attributes": {"volume": "750", "unit": "ml"},
+            "metadata": "{}",
+            "price_range": {"minimum_price": {"regular_price": {"value": 6.99}, "final_price": {"value": 6.99}}},
+            "stock_status": "IN_STOCK",
+            "product_information": [],
+            "product_link": f"/product/{sku}",
+        }
+
+    # Page 1 cached at total_count=41 (2 pages), page 2 revalidated to total_count=42 (3 pages) with 1 boundary dup
+    pages_drift = {
+        1: {"page": 1, "total_count": 41, "totalPages": 2, "items": [_hv_item(f"h-{i}") for i in range(20)]},
+        2: {"page": 2, "total_count": 42, "totalPages": 3, "items": [_hv_item("h-19")] + [_hv_item(f"h-{20 + i}") for i in range(19)]},
+        3: {"page": 3, "total_count": 42, "totalPages": 3, "items": [_hv_item("h-39"), _hv_item("h-40")]},
+    }
+    monkeypatch.setattr(hoogvliet, "fetch_page", lambda pg: pages_drift[pg])
+    recs = hoogvliet.fetch_hoogvliet_wines()
+    assert len(recs) == 41
+
+    # Missing a whole page (21 of 42) must still fail loudly
+    pages_trunc = {
+        1: {"page": 1, "total_count": 42, "totalPages": 2, "items": [_hv_item(f"h-{i}") for i in range(20)]},
+        2: {"page": 2, "total_count": 42, "totalPages": 2, "items": [_hv_item("h-20")]},
+    }
+    monkeypatch.setattr(hoogvliet, "fetch_page", lambda pg: pages_trunc[pg])
+    with pytest.raises(ValueError, match="Incomplete catalogue"):
+        hoogvliet.fetch_hoogvliet_wines()
+
+
 def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
     from albertwine.stores.nl import collect_nl_wine, makro
 

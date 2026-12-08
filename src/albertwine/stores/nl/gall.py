@@ -151,7 +151,13 @@ class _GallPageParser(HTMLParser):
             self._capture_stack.clear()
 
 
-def _fetch_chunk(path: str, start: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
+def _fetch_chunk(
+    path: str,
+    start: int,
+    page_size: int,
+    *,
+    allow_empty: bool = False,
+) -> tuple[list[dict[str, Any]], int]:
     url = f"{BASE}{path}?start={start}&sz={page_size}"
     html = http_request(url, timeout=25).decode("utf-8", errors="replace")
     m_tot = re.search(r"([\d.]+)\s+producten", html, re.I)
@@ -165,13 +171,14 @@ def _fetch_chunk(path: str, start: int, page_size: int) -> tuple[list[dict[str, 
     grid_html = html[s_idx:e_idx] if e_idx != -1 else html[s_idx:]
     parser = _GallPageParser()
     parser.feed(grid_html)
-    if not parser.cards or not total:
+    if not total or (not parser.cards and not allow_empty):
         raise RuntimeError(f"No catalogue on {url}; possible challenge")
     return parser.cards, total
 
 
 def collect(*, page_size: int = 48, workers: int = 16) -> list[dict[str, Any]]:
-    # Fetch page 0 of all three categories concurrently to learn each category's exact total
+    # Fetch page 0 of all three categories concurrently to learn each category's total
+    # and how many editorial/promo tiles occupy grid slots on page 0.
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(PATHS)) as pool:
         first_by_path = dict(
             zip(PATHS, pool.map(lambda p: _fetch_chunk(p, 0, page_size), PATHS))
@@ -179,13 +186,17 @@ def collect(*, page_size: int = 48, workers: int = 16) -> list[dict[str, Any]]:
 
     tasks: list[tuple[str, int]] = []
     cards_by_path: dict[str, dict[int, list[dict[str, Any]]]] = {}
-    totals: dict[str, int] = {}
+    totals_by_path: dict[str, list[int]] = {}
 
     for path in PATHS:
         cards, total = first_by_path[path]
-        totals[path] = total
+        totals_by_path[path] = [total]
         cards_by_path[path] = {0: cards}
-        for start in range(page_size, total, page_size):
+        # SFCC's `start=` parameter counts grid slots (products + injected editorial/promo tiles).
+        # Page 0 frequently contains 12-13 non-product promo tiles, shifting the last product past `total`.
+        injected_slots = max(0, page_size - len(cards)) if total >= page_size else 0
+        est_slots = total + injected_slots
+        for start in range(page_size, est_slots, page_size):
             tasks.append((path, start))
 
     if tasks:
@@ -196,14 +207,46 @@ def collect(*, page_size: int = 48, workers: int = 16) -> list[dict[str, Any]]:
             }
             for fut in concurrent.futures.as_completed(futs):
                 path, start = futs[fut]
-                cards, _ = fut.result()
+                cards, chunk_total = fut.result()
                 cards_by_path[path][start] = cards
+                totals_by_path[path].append(chunk_total)
 
     result: list[dict[str, Any]] = []
     for path in PATHS:
-        ordered = [c for st in sorted(cards_by_path[path]) for c in cards_by_path[path][st]]
-        if len(ordered) != totals[path]:
-            raise ValueError(f"{path}: expected {totals[path]} products, received {len(ordered)}")
+        pmap = cards_by_path[path]
+        last_start = max(pmap)
+        # If additional mid-catalogue editorial tiles pushed products past `est_slots`,
+        # keep stepping forward until we observe a short/empty tail chunk.
+        tail_steps = 0
+        while len(pmap[last_start]) >= page_size and tail_steps < 6:
+            next_start = last_start + page_size
+            tail_cards, tail_total = _fetch_chunk(path, next_start, page_size, allow_empty=True)
+            pmap[next_start] = tail_cards
+            totals_by_path[path].append(tail_total)
+            last_start = next_start
+            tail_steps += 1
+
+        if len(pmap[last_start]) >= page_size:
+            raise ValueError(f"{path}: pagination did not reach end of catalogue at start={last_start}")
+
+        ordered: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for st in sorted(pmap):
+            for c in pmap[st]:
+                sku = str(c["product"]["id"])
+                if sku not in seen_ids:
+                    seen_ids.add(sku)
+                    ordered.append(c)
+
+        min_total = min(totals_by_path[path])
+        max_total = max(totals_by_path[path])
+        # Allow tiny live catalogue churn (1-5 products or <=1%) once the true tail is reached,
+        # while still refusing any missing chunk or truncated catalogue.
+        tol = max(5, int(min_total * 0.01))
+        if len(ordered) < min_total - tol or len(ordered) > max_total + tol:
+            raise ValueError(
+                f"{path}: expected {min_total}..{max_total} products, received {len(ordered)}"
+            )
         result.extend(ordered)
     return result
 
