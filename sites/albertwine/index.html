@@ -8,6 +8,17 @@
   <link rel="stylesheet" href="./styles/fonts.css" />
   <link rel="stylesheet" href="./shared/base.css" />
   <link rel="stylesheet" href="./styles/tokens.css" />
+  <!-- Fetch every module and the first data together. Otherwise each waits for the file that asks for it. -->
+  <link rel="modulepreload" href="./src/app.js" />
+  <link rel="modulepreload" href="./src/core.js" />
+  <link rel="modulepreload" href="./src/state.js" />
+  <link rel="modulepreload" href="./shared/catalogue.js" />
+  <link rel="modulepreload" href="./shared/chart.js" />
+  <link rel="modulepreload" href="./shared/picker.js" />
+  <link rel="modulepreload" href="./shared/render.js" />
+  <link rel="modulepreload" href="./shared/saved.js" />
+  <link rel="preload" as="fetch" crossorigin href="./data/wines-frontier.json" />
+  <link rel="preload" as="fetch" crossorigin href="./data/summary.json" />
 </head>
 <body data-wine-type="red">
 
