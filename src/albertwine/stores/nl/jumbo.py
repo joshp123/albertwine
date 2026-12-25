@@ -5,7 +5,7 @@ the JUMBO_WEB-search Apollo client headers (no login required) to pull:
   - All wines across Witte wijn, Rode wijn, Rosé wijn, Bubbels, and Port/Sherry/Vermouth
   - Exact sub-category & alcohol-free membership via Jumbo's category sub-tiles
   - Active single-bottle promos (price.promoPrice), multi-buy offers (1+1 gratis,
-    2e halve prijs, volumeDiscounts), promo start/end dates, and upcoming promos
+    2e halve prijs, volumeDiscounts), and promo start/end dates
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from albertwine.stores.common import (
     detect_alcohol_free,
     http_request,
     parse_dutch_day_month,
-    parse_iso_date,
     parse_multibuy_mechanic,
     parse_volume_ml,
 )
@@ -225,139 +224,66 @@ def extract_promo_info(
     regular_price: float,
     today_nl: str,
 ) -> dict[str, Any]:
-    """Classify Jumbo price.promoPrice and promotions[] into honest active/multibuy/upcoming fields."""
-    price_block = p.get("price") or {}
-    promo_cents = price_block.get("promoPrice")
-    raw_promo_eur = round(int(promo_cents) / 100.0, 2) if promo_cents is not None else None
-    has_direct_drop = raw_promo_eur is not None and raw_promo_eur < regular_price
+    """Turn Jumbo's price.promoPrice and promotions[] into today's offer or multibuy."""
+    promo_cents = (p.get("price") or {}).get("promoPrice")
+    promo_eur = round(int(promo_cents) / 100.0, 2) if promo_cents is not None else None
+    has_direct_drop = promo_eur is not None and promo_eur < regular_price
 
-    # Ignore delivery-fee promos (GeenBestelkosten / bezorgkorting) for bottle pricing
-    promos = [
-        pr
-        for pr in (p.get("promotions") or [])
-        if (pr.get("group") or "").lower() != "geenbestelkosten"
-    ]
+    direct: dict[str, Any] = {}
+    multibuy: dict[str, Any] = {}
+    if has_direct_drop:
+        direct = {"discount_desc": f"voor €{promo_eur:.2f}"}
 
-    active_direct: dict[str, Any] | None = None
-    active_multibuy: dict[str, Any] | None = None
-    upcoming_bonus: dict[str, Any] | None = None
-    highlight_note: str | None = None
-
-    for pr in promos:
-        tags = [t.get("text", "").strip() for t in (pr.get("tags") or []) if t.get("text")]
-        primary_tags = [t.get("text", "").strip() for t in (pr.get("tags") or []) if t.get("text") and not t.get("inverse")]
-        label = ", ".join(tags) if tags else None
-        primary_label = ", ".join(primary_tags) if primary_tags else label
-
-        st = pr.get("start") or {}
-        en = pr.get("end") or {}
-        start_d = parse_iso_date(st.get("iso")) or parse_dutch_day_month(st.get("date"), st.get("monthShort"))
-        end_d = parse_iso_date(en.get("iso")) or parse_dutch_day_month(en.get("date"), en.get("monthShort"))
-        if start_d and end_d and start_d > end_d:
-            # Annual/long-running promo where start month rolled into next year relative to end_d
-            sy = int(start_d[:4]) - 1
-            start_d = f"{sy:04d}{start_d[4:]}"
-        is_future = bool(start_d and start_d > today_nl)
-        is_expired = bool(end_d and end_d < today_nl)
-        if is_expired:
+    for pr in p.get("promotions") or []:
+        # Ignore delivery-fee promos (GeenBestelkosten / bezorgkorting) for bottle pricing
+        if (pr.get("group") or "").lower() == "geenbestelkosten":
+            continue
+        tags = [t for t in (pr.get("tags") or []) if t.get("text")]
+        label = ", ".join(t["text"].strip() for t in tags) or None
+        primary_label = ", ".join(t["text"].strip() for t in tags if not t.get("inverse")) or label
+        start, end = pr.get("start") or {}, pr.get("end") or {}
+        start_d = parse_dutch_day_month(start.get("date"), start.get("monthShort"))
+        end_d = parse_dutch_day_month(end.get("date"), end.get("monthShort"))
+        if end_d and end_d < today_nl:
             continue
 
-        is_mb, min_qty, eff_unit = parse_multibuy_mechanic(
-            primary_label,
-            regular_price,
-            pr.get("volumeDiscounts") or [],
-        )
-
-        if is_future:
-            upcoming_bonus = {
-                "price_eur": raw_promo_eur if has_direct_drop and not is_mb else None,
-                "start_date": start_d,
-                "end_date": end_d,
-                "discount_desc": label,
-                "is_multibuy": is_mb,
-                "min_qualifying_qty": min_qty,
-                "multibuy_effective_unit_eur": eff_unit,
-                "promotion_id": pr.get("id"),
-            }
+        is_mb, min_qty, eff_unit = parse_multibuy_mechanic(primary_label, regular_price, pr.get("volumeDiscounts") or [])
+        # Jumbo leaves out the year. A promotion whose price already applies, or that seems to
+        # start after it ends, started last year.
+        if start_d and ((has_direct_drop and not is_mb and start_d > today_nl) or (end_d and start_d > end_d)):
+            start_d = f"{int(start_d[:4]) - 1:04d}{start_d[4:]}"
+        if start_d and start_d > today_nl:
             continue
 
+        dates = {"bonus_start_date": start_d, "bonus_end_date": end_d}
         if is_mb:
-            active_multibuy = {
-                "desc": label,
-                "min_qty": min_qty,
-                "eff_unit": eff_unit,
-                "start_date": start_d,
-                "end_date": end_d,
+            multibuy = {
+                "is_multibuy": True,
+                "min_qualifying_qty": min_qty,
+                "multibuy_desc": label,
+                "multibuy_effective_unit_eur": eff_unit,
+                "discount_desc": label,
+                **dates,
             }
         elif has_direct_drop:
-            active_direct = {
-                "price_eur": raw_promo_eur,
-                "desc": label or f"voor €{raw_promo_eur:.2f}",
-                "start_date": start_d,
-                "end_date": end_d,
-            }
-        else:
-            # Folder highlight without a price drop on this SKU (e.g. "Vanaf 4,99 · OP=OP")
-            highlight_note = label
+            direct = {"discount_desc": label or direct["discount_desc"], **dates}
 
-    if active_direct:
-        return {
-            "price_eur": active_direct["price_eur"],
-            "price_was_eur": regular_price,
-            "is_offer": True,
-            "is_multibuy": False,
-            "min_qualifying_qty": 1,
-            "multibuy_desc": None,
-            "multibuy_effective_unit_eur": None,
-            "discount_desc": active_direct["desc"],
-            "bonus_start_date": active_direct["start_date"],
-            "bonus_end_date": active_direct["end_date"],
-            "upcoming_bonus": upcoming_bonus,
-        }
-
-    if active_multibuy:
-        # Keep 1-bottle shelf price honest; attach multi-buy separately.
-        return {
-            "price_eur": regular_price,
-            "price_was_eur": None,
-            "is_offer": False,
-            "is_multibuy": True,
-            "min_qualifying_qty": active_multibuy["min_qty"],
-            "multibuy_desc": active_multibuy["desc"],
-            "multibuy_effective_unit_eur": active_multibuy["eff_unit"],
-            "discount_desc": active_multibuy["desc"],
-            "bonus_start_date": active_multibuy["start_date"],
-            "bonus_end_date": active_multibuy["end_date"],
-            "upcoming_bonus": upcoming_bonus,
-        }
-
-    if has_direct_drop and not upcoming_bonus:
-        return {
-            "price_eur": raw_promo_eur,
-            "price_was_eur": regular_price,
-            "is_offer": True,
-            "is_multibuy": False,
-            "min_qualifying_qty": 1,
-            "multibuy_desc": None,
-            "multibuy_effective_unit_eur": None,
-            "discount_desc": f"voor €{raw_promo_eur:.2f}",
-            "bonus_start_date": None,
-            "bonus_end_date": None,
-            "upcoming_bonus": None,
-        }
-
+    # A drop that no promotion explains gives way to a multibuy.
+    unexplained_drop = "bonus_end_date" not in direct
+    if direct and not (multibuy and unexplained_drop):
+        price = {"price_eur": promo_eur, "price_was_eur": regular_price, "is_offer": True, **direct}
+    else:
+        # Keep the one-bottle shelf price and attach the multibuy separately.
+        price = {"price_eur": regular_price, "price_was_eur": None, "is_offer": False, **multibuy}
     return {
-        "price_eur": regular_price,
-        "price_was_eur": None,
-        "is_offer": False,
         "is_multibuy": False,
         "min_qualifying_qty": 1,
         "multibuy_desc": None,
         "multibuy_effective_unit_eur": None,
-        "discount_desc": highlight_note,
+        "discount_desc": None,
         "bonus_start_date": None,
         "bonus_end_date": None,
-        "upcoming_bonus": upcoming_bonus,
+        **price,
     }
 
 
@@ -458,7 +384,6 @@ def fetch_jumbo_wines() -> list[dict[str, Any]]:
                 "discount_desc": promo_info["discount_desc"],
                 "bonus_start_date": promo_info["bonus_start_date"],
                 "bonus_end_date": promo_info["bonus_end_date"],
-                "upcoming_bonus": promo_info["upcoming_bonus"],
                 "image_url": p.get("image"),
                 "product_url": product_url,
             }

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from albertwine import classify, cli
-from albertwine.delta import replay_deltas, write_daily_delta
+from albertwine.delta import amsterdam_today, replay_deltas, write_daily_delta
 from albertwine.export_wine import build_wine_site
 from albertwine.stores.gb import asda_ocado_common, common as gb_common, sainsburys, tesco
 from albertwine.stores.nl import beer, collect_nl_wine
@@ -731,6 +731,24 @@ def test_wijnbeurs_discount_is_a_bottle_price_even_when_sold_per_six(monkeypatch
     row, = json.loads((tmp_path / "out" / "wines-extra.json").read_text())["wines"]
     assert (row["promo_price_eur"], row["regular_price_eur"], row["online_min_order_qty"]) == (9.99, 11.99, 6)
     assert "is_multibuy" not in row
+
+
+def test_jumbo_reads_yearless_promotion_dates_and_ignores_slogans() -> None:
+    from albertwine.stores.nl.jumbo import extract_promo_info
+
+    def day(date: int, month: str) -> dict[str, Any]:
+        return {"date": date, "monthShort": month}
+
+    crate = {"price": {"promoPrice": 2399}, "promotions": [
+        {"tags": [{"text": "voor 23,99"}], "start": day(1, "jan"), "end": day(5, "jan")}]}
+    today = amsterdam_today()
+    promo = extract_promo_info(crate, 27.95, today)
+    assert (promo["price_eur"], promo["price_was_eur"], promo["is_offer"]) == (23.99, 27.95, True)
+    assert promo["bonus_start_date"] <= today
+
+    slogan = {"price": {}, "promotions": [{"tags": [{"text": "Vanaf 4,99"}, {"text": "OP=OP"}]}]}
+    promo = extract_promo_info(slogan, 12.99, today)
+    assert (promo["price_eur"], promo["is_offer"], promo["discount_desc"]) == (12.99, False, None)
 
 
 def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):

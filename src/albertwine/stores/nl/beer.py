@@ -393,7 +393,7 @@ def fetch_jumbo_beers() -> list[dict[str, Any]]:
                 "regular_price_eur": regular_price,
                 "price_was_eur": promo["price_was_eur"],
                 "is_offer": promo["is_offer"],
-                "is_online_only": False,
+                "is_online_only": "alleen online" in (promo["discount_desc"] or "").lower(),
                 "is_multibuy": promo["is_multibuy"],
                 "min_qualifying_qty": promo["min_qualifying_qty"],
                 "multibuy_desc": promo["multibuy_desc"],
@@ -401,7 +401,6 @@ def fetch_jumbo_beers() -> list[dict[str, Any]]:
                 "discount_desc": promo["discount_desc"],
                 "bonus_start_date": promo["bonus_start_date"],
                 "bonus_end_date": promo["bonus_end_date"],
-                "upcoming_bonus": promo["upcoming_bonus"],
                 "image_url": p.get("image"),
                 "product_url": product_url,
             }
