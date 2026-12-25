@@ -1,17 +1,19 @@
 """Vomar Voordeelmarkt (vomar.nl) wine catalogue collector.
 
-Fetches Vomar's SSR category page /producten/bier-wijn-sterke-drank/wijnen-port-sherry-s
-which renders the full wine, port, sherry, and vermouth assortment in one request.
-Filters out non-wine ready-to-drink spirit mixes/cocktails (e.g. Bacardi & Cola,
-Jack Daniel's & Cola, Breezer, Stelz, Aperol, Limoncello).
+Fetches Vomar's category page /producten/bier-wijn-sterke-drank/wijnen-port-sherry-s
+and parses the embedded Nuxt 3 `__NUXT_DATA__` payload, which contains the full
+wine, port, sherry, and vermouth assortment in one request.
+Filters out non-wine ready-to-drink spirit mixes/cocktails (sub-group 12 hard seltzers,
+plus Aperol, Limoncello, premixed cocktails, etc.).
 
 Prices include BTW (21% Dutch retail).
 """
 
 from __future__ import annotations
 
-import html as html_mod
+import json
 import re
+import unicodedata
 from typing import Any
 
 from albertwine.stores.common import (
@@ -24,6 +26,18 @@ from albertwine.stores.common import (
 
 VOMAR_BASE = "https://www.vomar.nl"
 VOMAR_WIJN_URL = f"{VOMAR_BASE}/producten/bier-wijn-sterke-drank/wijnen-port-sherry-s"
+VOMAR_IMG_BASE = "https://d3vricquk1sjgf.cloudfront.net"
+
+# Vomar webshop sub-group IDs inside mainGroupWebShopNumber=152 (Wijnen, port & sherry's)
+SUBGROUP_WINE_TYPE: dict[int, str] = {
+    13: "sparkling",
+    14: "fortified",  # Port
+    15: "red",
+    16: "rose",
+    17: "fortified",  # Sherry
+    18: "white",
+}
+NON_WINE_SUBGROUPS = {12}  # Hard seltzers & canned premixes
 
 # Non-wine spirit premixes/liqueurs/hard seltzers Vomar groups into the same aisle
 NON_WINE_PATTERNS = (
@@ -72,72 +86,85 @@ def is_non_wine_item(title: str) -> bool:
     return any(re.search(pat, low) for pat in NON_WINE_PATTERNS)
 
 
-def fetch_vomar_wines() -> list[dict[str, Any]]:
-    page_html = http_request(VOMAR_WIJN_URL).decode("utf-8", errors="replace")
-    cards = re.findall(r'<div class="col-md-4 product"[^>]*>(.*?)</a></div>', page_html, re.S)
+def _slugify(title: str) -> str:
+    ascii_text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-")
 
+
+def _extract_nuxt_products(page_html: str) -> list[dict[str, Any]]:
+    m = re.search(r'<script[^>]*id="__NUXT_DATA__"[^>]*>(.*?)</script>', page_html, re.S)
+    if not m:
+        return []
+    arr = json.loads(m.group(1))
+    if not isinstance(arr, list):
+        return []
+
+    def deref(idx: Any, depth: int = 0) -> Any:
+        if depth > 6 or not isinstance(idx, int) or idx < 0 or idx >= len(arr):
+            return idx
+        v = arr[idx]
+        if isinstance(v, list):
+            if len(v) == 2 and v[0] in ("ShallowReactive", "Reactive", "Ref", "EmptyRef", "Set"):
+                return deref(v[1], depth + 1)
+            return [deref(x, depth + 1) if isinstance(x, int) else x for x in v]
+        if isinstance(v, dict):
+            return {k: deref(val, depth + 1) if isinstance(val, int) else val for k, val in v.items()}
+        return v
+
+    return [
+        deref(i)
+        for i, v in enumerate(arr)
+        if isinstance(v, dict) and "articleNumber" in v and "description" in v and "price" in v
+    ]
+
+
+def parse_vomar_html(page_html: str) -> list[dict[str, Any]]:
     records_by_sku: dict[str, dict[str, Any]] = {}
 
-    for card in cards:
-        m_href = re.search(r'<a\s+href="(/producten/[^"]+)"', card)
-        if not m_href:
+    for prod in _extract_nuxt_products(page_html):
+        art = prod.get("articleNumber")
+        title = str(prod.get("description") or "").strip()
+        if not art or not title:
             continue
-        rel_url = html_mod.unescape(m_href.group(1)).strip()
-        sku = rel_url.rstrip("/").rsplit("/", 1)[-1]
-        product_url = VOMAR_BASE + rel_url
-
-        m_title = re.search(r'<p class="description"[^>]*>(.*?)</p>', card, re.S)
-        if not m_title:
-            continue
-        title = re.sub(r"\s+", " ", html_mod.unescape(re.sub(r"<[^>]+>", "", m_title.group(1)))).strip()
-        if not title:
+        sub = prod.get("subGroupWebShopNumber")
+        if sub in NON_WINE_SUBGROUPS or is_non_wine_item(title):
             continue
 
-        if is_non_wine_item(title):
+        try:
+            price_eur = round(float(prod.get("price") or 0), 2)
+        except (TypeError, ValueError):
             continue
-
-        m_size = re.search(r"</p>\s*<span[^>]*>(.*?)</span>", card, re.S)
-        size = (
-            re.sub(r"\s+", " ", html_mod.unescape(re.sub(r"<[^>]+>", "", m_size.group(1)))).strip()
-            if m_size
-            else None
-        ) or None
-
-        m_large = re.search(r'<span class="large"[^>]*>(.*?)</span>', card, re.S)
-        m_small = re.search(r'<span class="small"[^>]*>(.*?)</span>', card, re.S)
-        if not m_large:
-            continue
-        large_digits = re.sub(r"[^0-9]", "", m_large.group(1))
-        small_digits = re.sub(r"[^0-9]", "", m_small.group(1)) if m_small else "00"
-        if not large_digits:
-            continue
-        price_eur = round(float(f"{large_digits}.{small_digits or '00'}"), 2)
         if price_eur <= 0:
             continue
 
-        # Image URL
-        m_img = re.search(r'<img[^>]+src="([^"]+)"[^>]*class="product-image"', card)
-        if not m_img:
-            m_img = re.search(r'<img[^>]+class="product-image"[^>]*src="([^"]+)"', card)
-        image_url = html_mod.unescape(m_img.group(1)).strip() if m_img else None
+        sku = str(art)
+        contents = str(prod.get("contents") or "").strip()
+        unit = str(prod.get("unit") or "").strip()
+        size = f"{contents} {unit}".strip() or None
 
-        # Labels (e.g. BIO, NIX18)
-        subcats: list[str] = []
-        m_labels = re.search(r'<div class="labels"[^>]*>(.*?)</div>', card, re.S)
-        if m_labels:
-            for alt in re.findall(r'alt="([^"]+)"', m_labels.group(1)):
-                al = html_mod.unescape(alt).strip()
-                if al and al not in subcats:
-                    subcats.append(al)
+        image_url: str | None = None
+        images = prod.get("images")
+        if isinstance(images, list) and images:
+            first_img = images[0]
+            if isinstance(first_img, dict) and first_img.get("fileName"):
+                image_url = f"{VOMAR_IMG_BASE}/{str(first_img['fileName']).lstrip('/')}"
 
+        labels = [str(x).strip() for x in (prod.get("labels") or []) if str(x).strip()]
+        brand = str(prod.get("brand") or "").strip() or None
         vol_ml, is_multipack = parse_volume_ml(size, title)
-        is_af = detect_alcohol_free(title, subcats)
-        wtype = infer_wine_type("Wijn", subcats, title)
+        is_af = detect_alcohol_free(title, labels)
+        wtype = SUBGROUP_WINE_TYPE.get(sub) if isinstance(sub, int) else None
+        if not wtype:
+            wtype = infer_wine_type("Wijn", labels, title)
+
+        slug = _slugify(title)
+        product_url = f"{VOMAR_WIJN_URL}/{slug}/{sku}" if slug else f"{VOMAR_WIJN_URL}/{sku}"
 
         records_by_sku[sku] = {
             "store": "vomar",
             "sku": sku,
             "title": title,
+            "brand": brand,
             "category": "Wijnen, port & sherry's",
             "wine_type": wtype,
             "is_alcohol_free": is_af,
@@ -155,3 +182,8 @@ def fetch_vomar_wines() -> list[dict[str, Any]]:
         }
 
     return [records_by_sku[k] for k in sorted(records_by_sku)]
+
+
+def fetch_vomar_wines() -> list[dict[str, Any]]:
+    page_html = http_request(VOMAR_WIJN_URL).decode("utf-8", errors="replace")
+    return parse_vomar_html(page_html)

@@ -899,3 +899,74 @@ def test_makro_retries_a_server_error_once_but_stops_when_throttled(monkeypatch:
     with pytest.raises(HTTPError):
         makro._get("x")
     assert replies == []
+
+
+def test_vomar_parses_nuxt_data_and_filters_seltzers() -> None:
+    from albertwine.stores.nl.vomar import parse_vomar_html
+
+    nuxt = [
+        {"products": 1},
+        [2, 9],
+        {"articleNumber": 3, "description": 4, "brand": 5, "contents": 6, "unit": 7, "price": 8, "subGroupWebShopNumber": 15, "labels": 16, "images": 17},
+        302097,
+        "2 Familias Merlot Cabernet Sauvignon",
+        "2 Familias",
+        "750",
+        "ml",
+        4.99,
+        {"articleNumber": 10, "description": 11, "brand": 12, "contents": 13, "unit": 7, "price": 14, "subGroupWebShopNumber": 19, "labels": 16, "images": 17},
+        307860,
+        "Stelz Hard Seltzer Mango",
+        "Stelz",
+        "250",
+        2.29,
+        15,
+        [],
+        [18],
+        {"fileName": 20},
+        12,
+        "product-images/merlot.png",
+    ]
+    html = f'<html><script id="__NUXT_DATA__" type="application/json">{json.dumps(nuxt)}</script></html>'
+    [wine] = parse_vomar_html(html)
+    assert wine["sku"] == "302097"
+    assert wine["wine_type"] == "red"
+    assert wine["volume_ml"] == 750
+    assert wine["price_eur"] == 4.99
+    assert wine["image_url"] == "https://d3vricquk1sjgf.cloudfront.net/product-images/merlot.png"
+    assert wine["product_url"].endswith("/2-familias-merlot-cabernet-sauvignon/302097")
+
+
+def test_lidl_beers_filters_out_wines_by_primary_category(monkeypatch: Any) -> None:
+    from albertwine.stores.nl import beer
+
+    payload = {
+        "items": [
+            {
+                "gridbox": {
+                    "data": {
+                        "productId": 1,
+                        "fullTitle": "Champagne Brut",
+                        "price": {"price": 9.99, "packaging": {"text": "0,75 l"}},
+                        "keyfacts": {"wonCategoryPrimary": "Wijn, bier en sterke drank/Champagne"},
+                    }
+                }
+            },
+            {
+                "gridbox": {
+                    "data": {
+                        "productId": 2,
+                        "fullTitle": "KORDAAT Krat Kordaat",
+                        "price": {"price": 12.39, "packaging": {"text": "24 x 0,3 l"}},
+                        "keyfacts": {
+                            "wonCategoryPrimary": "Wijn, bier en sterke drank/Bier & Cider",
+                            "description": "<ul><li>24 x 0,3 l</li><li>Alc. 4,8% vol.</li></ul>",
+                        },
+                    }
+                }
+            },
+        ]
+    }
+    monkeypatch.setattr(beer, "http_request", lambda *_a, **_kw: json.dumps(payload).encode())
+    [row] = beer.fetch_lidl_beers()
+    assert (row["sku"], row["title"], row["abv"], row["pack_count"]) == ("2", "KORDAAT Krat Kordaat", 4.8, 24)

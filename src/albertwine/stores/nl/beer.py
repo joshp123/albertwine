@@ -473,6 +473,11 @@ def fetch_lidl_beers() -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for it in payload.get("items") or []:
         gb = (it.get("gridbox") or {}).get("data") or {}
+        kf = gb.get("keyfacts") or {}
+        won_cat = str(kf.get("wonCategoryPrimary") or "").lower()
+        won_leaf = won_cat.rsplit("/", 1)[-1]
+        if won_leaf and "bier" not in won_leaf and "cider" not in won_leaf:
+            continue
         title = (gb.get("fullTitle") or gb.get("title") or "").strip()
         if not title or is_non_beer_noise(title):
             continue
@@ -486,8 +491,9 @@ def fetch_lidl_beers() -> list[dict[str, Any]]:
         regular_eur = old_eur or price_eur
         is_offer = old_eur is not None
 
+        kf_desc = re.sub(r"<[^>]+>", " ", str(kf.get("description") or ""))
         pkg_text = ((pblock.get("packaging") or {}).get("text") or "").strip()
-        pc, uml, vol_l = parse_beer_pack(pkg_text, title)
+        pc, uml, vol_l = parse_beer_pack(pkg_text or kf_desc, title)
 
         brand_obj = gb.get("brand") or {}
         brand = (brand_obj.get("name") if isinstance(brand_obj, dict) else brand_obj) or None
@@ -509,7 +515,7 @@ def fetch_lidl_beers() -> list[dict[str, Any]]:
                 "unit_ml": uml,
                 "volume_l": vol_l,
                 "size": make_pack_label(pc, uml, pkg_text),
-                "abv": extract_abv_from_text(title),
+                "abv": extract_abv_from_text(title) or extract_abv_from_text(kf_desc),
                 "in_stock": True,
                 "price_eur": price_eur,
                 "regular_price_eur": regular_eur,
@@ -619,27 +625,16 @@ def fetch_beerrepublic_beers(
 ) -> list[dict[str, Any]]:
     prods: list[dict[str, Any]] = []
 
-    def _fetch_shopify_page(pg: int) -> list[dict[str, Any]]:
+    # Fetch Shopify pages sequentially with a polite pause (parallel bursts trigger 403)
+    for pg in range(1, 20):
         raw = http_request(f"https://beerrepublic.eu/products.json?limit=250&page={pg}")
-        return list(json.loads(raw.decode("utf-8")).get("products") or [])
-
-    # Fetch Shopify pages in parallel batches of 6 until a short/empty page is seen
-    batch_size = 6
-    for start in range(1, 20, batch_size):
-        pages = list(range(start, min(20, start + batch_size)))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=len(pages)) as ex:
-            results = list(ex.map(_fetch_shopify_page, pages))
-        done = False
-        for batch in results:
-            if not batch:
-                done = True
-                break
-            prods.extend(batch)
-            if len(batch) < 250:
-                done = True
-                break
-        if done:
+        batch = list(json.loads(raw.decode("utf-8")).get("products") or [])
+        if not batch:
             break
+        prods.extend(batch)
+        if len(batch) < 250:
+            break
+        time.sleep(0.5)
 
     candidates: list[dict[str, Any]] = []
     to_enrich: list[tuple[str, str]] = []
@@ -695,17 +690,11 @@ def fetch_beerrepublic_beers(
     to_enrich = to_enrich[:BR_PRODUCT_PAGES_PER_DAY]
     if to_enrich:
         print(f"  [beerrepublic] politely fetching volume/ABV for {len(to_enrich)} uncached singles...", file=sys.stderr, flush=True)
-
-        def _enrich_one(pair: tuple[str, str]) -> tuple[str, float | None, int | None]:
-            sku, handle = pair
-            time.sleep(0.08)
+        for sku, handle in to_enrich:
+            time.sleep(0.25)
             abv, uml = _fetch_br_meta(handle)
-            return sku, abv, uml
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
-            for sku, abv, uml in ex.map(_enrich_one, to_enrich):
-                prev_abv, prev_uml = enriched.get(sku, (None, None))
-                enriched[sku] = (abv if abv is not None else prev_abv, uml if uml is not None else prev_uml)
+            prev_abv, prev_uml = enriched.get(sku, (None, None))
+            enriched[sku] = (abv if abv is not None else prev_abv, uml if uml is not None else prev_uml)
 
     records: list[dict[str, Any]] = []
     for c in candidates:

@@ -24,10 +24,10 @@ _HTTP_TLS = threading.local()
 def get_http_session(*, fresh: bool = False) -> requests.Session:
     """Return this thread's pooled curl_cffi session (HTTP/2, keep-alive), or a new one."""
     if fresh:
-        return requests.Session(impersonate="chrome131")
+        return requests.Session(impersonate="chrome")
     sess = getattr(_HTTP_TLS, "session", None)
     if sess is None:
-        sess = _HTTP_TLS.session = requests.Session(impersonate="chrome131")
+        sess = _HTTP_TLS.session = requests.Session(impersonate="chrome")
     return sess
 
 
@@ -113,7 +113,6 @@ def http_request(
 ) -> bytes:
     """Return the body, retrying busy and dropped requests. A refusal raises urllib's HTTPError."""
     req_headers = {
-        "User-Agent": USER_AGENT,
         "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
     }
     if headers:
