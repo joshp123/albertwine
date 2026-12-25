@@ -48,11 +48,12 @@ def parse_ga4_items(page_html: str) -> dict[str, dict[str, Any]]:
         unescaped,
     ):
         sku = m.group(1)
-        # Inside the Livewire snapshot the item is JSON within JSON, so \u00e9 arrives as \\u00e9.
+        name, brand, cat = m.group(2), m.group(3), m.group(4)
         try:
-            name, brand, cat = (json.loads('"' + m.group(i).replace("\\\\", "\\") + '"') for i in (2, 3, 4))
-        except json.JSONDecodeError:  # a name with quotes in it
-            name, brand, cat = m.group(2), m.group(3), m.group(4)
+            for _ in range(2 if m.group(0).startswith("{\\") else 1):  # the Livewire snapshot is JSON inside a JSON string
+                name, brand, cat = (json.loads(f'"{text}"') for text in (name, brand, cat))
+        except json.JSONDecodeError:  # inline JavaScript also allows escapes like \'
+            pass
         out[sku] = {
             "item_id": sku,
             "item_name": name,

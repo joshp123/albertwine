@@ -734,6 +734,8 @@ def test_shop_text_is_cleaned_to_what_the_shop_means() -> None:
     nested += r'''\"item_category\":\"Ros\\u00e9 wijn\",\"price\":9.5,\"discount\":0}'''
     item = okhuysen.parse_ga4_items(nested)["1"]
     assert (item["item_brand"], item["item_category"]) == ("Terre de l'Élu", "Rosé wijn")
+    quoted = okhuysen.parse_ga4_items(nested.replace(r"\"X\"", r"\"Maupiti \\\"Rouge\\\"\""))["1"]
+    assert quoted["item_name"] == 'Maupiti "Rouge"'
 
     card = {"product": {"id": 1, "name": "Merlot", "category": "Wijn/Rood", "price": 10.0}, "href": "/1"}
     sticker = gall.normalize({**card, "labels": ["Zacht &\n Fruitig 2e halve prijs Nieuw"]})
@@ -874,3 +876,26 @@ def test_albert_heijn_offer_still_applies_on_its_last_day(monkeypatch: Any) -> N
     monkeypatch.setattr(ah, "_sweep_taxonomies", lambda taxonomies: [(wine, "red")])
     [row] = ah.collect("wine")
     assert (row["price_eur"], row["price_was_eur"], row["is_offer"]) == (5.49, 7.29, True)
+
+
+def test_makro_retries_a_server_error_once_but_stops_when_throttled(monkeypatch: Any) -> None:
+    from urllib.error import HTTPError
+
+    import pytest
+
+    from albertwine.stores.nl import makro
+
+    replies: list[Any] = [HTTPError("u", 500, "", {}, None), b"{}", HTTPError("u", 429, "", {}, None)]  # type: ignore[arg-type]
+
+    def reply(*_a: Any, **_kw: Any) -> bytes:
+        answer = replies.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(makro.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(makro, "http_request", reply)
+    assert makro._get("x") == {}
+    with pytest.raises(HTTPError):
+        makro._get("x")
+    assert replies == []

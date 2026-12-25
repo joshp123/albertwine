@@ -7,12 +7,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
+import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Callable, Iterable, Iterator
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 
 from albertwine.stores.common import AMSTERDAM_TZ, http_request, parse_volume_ml, select_refresh_skus
@@ -29,11 +32,21 @@ GROUP_TYPES = {
 }
 
 
-def _get(path: str, **params: Any) -> dict[str, Any]:
+def _fetch(path: str, **params: Any) -> bytes:
     url = f"{BASE}/{path}"
     if params:
         url += "?" + urlencode(params, doseq=True)
-    return json.loads(http_request(url, max_retries=1))
+    try:
+        return http_request(url, max_retries=1)
+    except HTTPError as exc:
+        if exc.code < 500:
+            raise
+        time.sleep(5)
+        return http_request(url, max_retries=1)
+
+
+def _get(path: str, **params: Any) -> dict[str, Any]:
+    return json.loads(_fetch(path, **params))
 
 
 # Bound both live requests and queued work. On throttling, stop issuing requests
@@ -105,7 +118,7 @@ def _offer(price: dict[str, Any]) -> dict[str, Any]:
     """Keep quantity discounts separate from the price of one sale unit."""
     labels = price.get("promotionLabels") or {}
     was = price.get("grossStrikeThrough")
-    result = {"is_offer": bool(labels or was), "price_was_eur": was,
+    result = {"is_offer": bool(was), "price_was_eur": was,
               "regular_price_eur": was or price["finalPrice"]}
     period = labels.get("promotion") or {}
     for deal in (price.get("dnrInfo") or {}).values():
@@ -132,7 +145,7 @@ def _offer(price: dict[str, Any]) -> dict[str, Any]:
             continue
         if "KIES EN MIX" in deal["name"].upper():
             desc += " (mix and match)"
-        result.update(is_multibuy=True, min_qualifying_qty=qty, multibuy_desc=desc,
+        result.update(is_offer=True, is_multibuy=True, min_qualifying_qty=qty, multibuy_desc=desc,
                       discount_desc=desc, multibuy_effective_unit_eur=float(effective.quantize(CENT, rounding=ROUND_HALF_UP)))
         period = deal
         break
@@ -228,10 +241,10 @@ def _available(bundle: dict) -> bool:
     return status != "UNAVAILABLE"
 
 
-def _price(bundle: dict, branch: str) -> dict:
+def _price(bundle: dict, branch: str) -> dict | None:
     price = bundle["stores"][branch]["sellingPriceInfo"]
     if not price or not price["valid"] or price["currency"] != "EUR" or not price["finalPrice"]:
-        raise ValueError(f"Incomplete Makro shelf price in {branch}")
+        return None
     return price
 
 
@@ -250,6 +263,8 @@ def _offers(branch: str, ids: list[str]) -> tuple[str, dict]:
                 if not _available(pack):
                     raise ValueError(f"Makro stock changed during collection for {sku}")
                 price = _price(pack, branch)
+                if not price:
+                    raise ValueError(f"Missing Makro shelf price for {sku} in {branch}")
                 if not {"dnrInfo", "promotionLabels", "grossStrikeThrough"} <= price.keys():
                     raise ValueError(f"Incomplete Makro offer terms for {sku} in {branch}")
                 bundles[sku + pack_no] = (sku, pack_no, price)
@@ -276,8 +291,7 @@ def _branches() -> dict:
     branches = _get("cia/content/sitecore/storeinformation/NL/nl-NL")["storeInformationMap"]
     # Independent list used by the site's store picker. A partial directory
     # would otherwise produce a perfectly valid search total for fewer stores.
-    script = http_request(f"{BASE}/cia/content/sitecore/storeIdMappingWithOnlineVisibility/NL/nl-NL",
-                          max_retries=1).decode()
+    script = _fetch("cia/content/sitecore/storeIdMappingWithOnlineVisibility/NL/nl-NL").decode()
     _, _, data = script.partition("window.exploreOnlineVisibleStores=")
     visible, _ = json.JSONDecoder().raw_decode(data)
     if not visible or set(visible) != branches.keys():
@@ -341,6 +355,9 @@ def fetch_makro_wines(*, use_cache: bool = True, daily_refresh: bool = True) -> 
             for number, bundle in variant["bundles"].items():
                 if _available(bundle):
                     price = _price(bundle, branch)
+                    if not price:
+                        print(f"  [makro] no shelf price for {sku} in {branch}", file=sys.stderr)
+                        continue
                     rank = (int(bundle["bundleSize"]), price["finalPrice"], branch, sku + number)
                     if sku not in best or rank < best[sku]:
                         best[sku] = rank

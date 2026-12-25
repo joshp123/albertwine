@@ -10,15 +10,13 @@ Prices include BTW (21% Dutch retail).
 
 from __future__ import annotations
 
-import gzip
 import html as html_mod
 import re
-import urllib.request
 from typing import Any
 
 from albertwine.stores.common import (
-    USER_AGENT,
     detect_alcohol_free,
+    http_request,
     infer_wine_type,
     parse_volume_ml,
 )
@@ -69,29 +67,13 @@ NON_WINE_PATTERNS = (
 )
 
 
-def _fetch_html(url: str, timeout: int = 25) -> str:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
-            "Accept-Encoding": "gzip",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = resp.read()
-        if resp.headers.get("Content-Encoding") == "gzip" or raw[:2] == b"\x1f\x8b":
-            raw = gzip.decompress(raw)
-        return raw.decode("utf-8", errors="replace")
-
-
 def is_non_wine_item(title: str) -> bool:
     low = title.lower()
     return any(re.search(pat, low) for pat in NON_WINE_PATTERNS)
 
 
 def fetch_vomar_wines() -> list[dict[str, Any]]:
-    page_html = _fetch_html(VOMAR_WIJN_URL)
+    page_html = http_request(VOMAR_WIJN_URL).decode("utf-8", errors="replace")
     cards = re.findall(r'<div class="col-md-4 product"[^>]*>(.*?)</a></div>', page_html, re.S)
 
     records_by_sku: dict[str, dict[str, Any]] = {}

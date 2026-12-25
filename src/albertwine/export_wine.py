@@ -138,8 +138,7 @@ def build_wine_site(
 
         bonus_start = raw.get("bonus_start_date")
         bonus_end = raw.get("bonus_end_date")
-        min_qty = int(raw.get("min_qualifying_qty") or 1)
-        is_multibuy = bool(raw.get("is_multibuy") or min_qty > 1)
+        is_multibuy = bool(raw.get("is_multibuy"))
         promo_label = clean_text_separators(raw.get("discount_desc") or raw.get("multibuy_desc"))
         upcoming_bonus = raw.get("upcoming_bonus")
 

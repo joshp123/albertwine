@@ -314,7 +314,8 @@ def extract_hanos_image(hit: dict[str, Any]) -> str | None:
 
 
 def extract_hanos_country(hit: dict[str, Any]) -> str | None:
-    countries = (hit.get("features") or {}).get("countryOfOrigin")
+    feats = hit.get("features")
+    countries = feats.get("countryOfOrigin") if isinstance(feats, dict) else None
     return (countries[0] if isinstance(countries, list) and countries else countries) or None
 
 

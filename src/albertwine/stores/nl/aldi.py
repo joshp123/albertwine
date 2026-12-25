@@ -64,17 +64,16 @@ OFFER_WINE_EXCLUDE_RE = re.compile(
 
 
 def extract_next_data(html: str) -> dict[str, Any]:
-    m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.S)
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
     if not m:
         raise RuntimeError("Could not locate __NEXT_DATA__ JSON on aldi.nl page")
     return json.loads(m.group(1))
 
 
 def _ts_to_nl_date(ts: int | float | None) -> str | None:
-    if not ts or ts > 32503680000:  # year 3000, past what fromtimestamp needs to handle
+    if not ts or not 0 < ts < 3786912000:  # 2090-01-01; Aldi uses 2099 for "no end date"
         return None
-    dt = datetime.fromtimestamp(ts, tz=AMSTERDAM_TZ)
-    return None if dt.year >= 2090 else dt.strftime("%Y-%m-%d")  # 2099 means no end date
+    return datetime.fromtimestamp(ts, tz=AMSTERDAM_TZ).strftime("%Y-%m-%d")
 
 
 def _parse_aldi_long_desc(long_desc: str | None) -> dict[str, Any]:

@@ -246,7 +246,7 @@ def collect_nl_wine(
     elif store == "colaris":
         from albertwine.stores.nl.colaris import fetch_colaris_wines
 
-        raw_rows = fetch_colaris_wines(cached_records=cached_records, daily_refresh=daily_refresh)
+        raw_rows = fetch_colaris_wines(cached_records)
     elif store == "okhuysen":
         from albertwine.stores.nl.okhuysen import fetch_okhuysen_wines
 
