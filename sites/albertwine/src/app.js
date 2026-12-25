@@ -2099,9 +2099,13 @@ function wireEvents() {
   });
 
   let resizeTimer;
+  let drawnWidth = window.innerWidth;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
+    // Phones also fire this when the address bar slides away, which changes only the height.
+    if (window.innerWidth === drawnWidth) return;
     resizeTimer = setTimeout(() => {
+      drawnWidth = window.innerWidth;
       lastChartKey = "";
       render();
     }, 120);
