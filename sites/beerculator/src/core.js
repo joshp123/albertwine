@@ -695,22 +695,6 @@ export function resolvePackPricing(pk, abv, todayIso = getAmsterdamToday(), { bo
   };
 }
 
-export function formatReviews(n) {
-  if (n == null) return "";
-  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M reviews`;
-  if (n >= 10000) return `${Math.round(n / 1000)}k reviews`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k reviews`;
-  return `${n} reviews`;
-}
-
-export function formatReviewsShort(n) {
-  if (n == null) return "";
-  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-  if (n >= 10000) return `${Math.round(n / 1000)}k`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return `${n}`;
-}
-
 export function formatShortWeekday(isoDate) {
   if (!isoDate) return "";
   const d = new Date(`${isoDate}T12:00:00Z`);

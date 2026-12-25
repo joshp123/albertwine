@@ -13,8 +13,6 @@ import {
   WINE_TYPES,
   canAddToAhBasket,
   findBetterAlternative,
-  formatReviews,
-  formatReviewsShort,
   formatStore,
   formatStoreShort,
   formatVolume,
@@ -35,7 +33,6 @@ import {
 } from "./core.js";
 import {
   createInitialState,
-  escapeHtml,
   getChartStructureKey,
   loadPersistedSaved,
   loadPersistedStores,
@@ -62,11 +59,14 @@ import {
   buildOriginMetaHtml,
   buildSavedDrawerItemInnerHtml,
   buildSearchItemInnerHtml,
+  escapeHtml,
+  formatReviewsShort,
   getBottlePlaceholder,
   renderBetterAlt,
 } from "../shared/render.js";
 
 const $ = (id) => document.getElementById(id);
+const reviewsText = (n) => `${formatReviewsShort(n)} reviews`;
 
 let appState = createInitialState(loadPersistedStores(), loadPersistedSaved());
 let lastSavedSummary = null;
@@ -1117,7 +1117,7 @@ function renderTableAndMobile(vm) {
       otherStores,
       currency: "€",
       ratingText: w.rating.toFixed(1),
-      reviewsText: formatReviews(w.ratings_count),
+      reviewsText: reviewsText(w.ratings_count),
       priceModel,
       buyHtml: desktopBuyHtml,
     });
@@ -1161,7 +1161,7 @@ function renderTableAndMobile(vm) {
       otherStores,
       currency: "€",
       ratingText: w.rating.toFixed(1),
-      reviewsShortText: `${formatReviewsShort(w.ratings_count)} reviews`,
+      reviewsShortText: reviewsText(w.ratings_count),
       priceModel,
       buyHtml: mobileBuyHtml,
     });
@@ -1498,7 +1498,7 @@ function renderDetailDrawer(vm) {
 
   const cleanSize = formatVolume(w.volume_ml, w.is_box);
   const kvRows = [
-    ["Vivino rating", w.rating ? `${w.rating.toFixed(1)}★ (${formatReviews(w.ratings_count)})` : "Not on Vivino"],
+    ["Vivino rating", w.rating ? `${w.rating.toFixed(1)}★ (${reviewsText(w.ratings_count)})` : "Not on Vivino"],
     ["Price", priceNote],
     ["Value", valueNote],
     ["Shop", formatStore(w)],

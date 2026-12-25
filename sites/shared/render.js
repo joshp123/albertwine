@@ -56,6 +56,13 @@ export function buildChartLegendHtml({
   return items.join("");
 }
 
+export function formatReviewsShort(n) {
+  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+  if (n >= 10000) return `${Math.round(n / 1000)}k`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return `${n}`;
+}
+
 let cachedPlaceholderUri = null;
 
 export function escapeHtml(str) {

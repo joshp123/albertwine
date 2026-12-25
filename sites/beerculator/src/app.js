@@ -14,8 +14,6 @@ import {
   computeSavedBeerSummary,
   computeViewModel,
   findBetterAlternative,
-  formatReviews,
-  formatReviewsShort,
   formatShortWeekday,
   getAllStyleKeysForTabs,
   getAxisMeta,
@@ -51,6 +49,7 @@ import {
   buildSavedDrawerItemInnerHtml,
   buildSearchItemInnerHtml,
   escapeHtml,
+  formatReviewsShort,
   getBottlePlaceholder,
   renderBetterAlt,
 } from "../shared/render.js";
@@ -139,6 +138,7 @@ let countrySearch = "";
 let countryExpanded = false;
 
 const $ = (id) => document.getElementById(id);
+const reviewsText = (n) => `${formatReviewsShort(n)} reviews`;
 
 function isMobileViewport() {
   return window.matchMedia("(max-width: 720px)").matches;
@@ -1089,7 +1089,7 @@ function renderTableAndMobile(vm) {
       otherStores,
       currency: vm.symbol,
       ratingText: b.rating.toFixed(2),
-      reviewsText: formatReviews(b.ratings_count),
+      reviewsText: reviewsText(b.ratings_count),
       priceModel,
       buyHtml: desktopBuyHtml,
     });
@@ -1132,7 +1132,7 @@ function renderTableAndMobile(vm) {
       otherStores,
       currency: vm.symbol,
       ratingText: b.rating.toFixed(2),
-      reviewsShortText: `${formatReviewsShort(b.ratings_count)} reviews`,
+      reviewsShortText: reviewsText(b.ratings_count),
       priceModel,
       buyHtml: mobileBuyHtml,
     });
@@ -1313,7 +1313,7 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
   );
 
   const kvRows = [
-    ["Untappd", `${b.rating.toFixed(2)}★ (${formatReviews(b.ratings_count)})`],
+    ["Untappd", `${b.rating.toFixed(2)}★ (${reviewsText(b.ratings_count)})`],
     ["Price", buildDrawerPriceText(best, vm)],
     ["Value", valueNote],
     ["Shop", bestStore.label],
@@ -2035,7 +2035,6 @@ async function init() {
           max: maxUnbounded ? null : st.maxPrice,
         };
       },
-      getBonusMode: (st) => st?.bonusMode || "current",
       isOffer: (p) => Boolean(p.bp.is_bonus || p.bp.is_next_week_preview),
       formatPrice: (val, _cur, vm) => `${vm.meta.fmt(val)}${vm.meta.suffix}`,
       formatHandleLabel: (val, _cur, vm) => vm.meta.fmtHandle(val),

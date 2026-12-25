@@ -33,19 +33,6 @@ const STORAGE_KEY_STORES = "albertwine_selected_stores_v2";
 const SAVED_COOKIE_PREFIX = "aw_saved_";
 const KNOWN_STORE_SET = new Set(ALL_STORE_IDS);
 
-const HTML_ESCAPE_MAP = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
-export function escapeHtml(value) {
-  if (value == null) return "";
-  return String(value).replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
-}
-
 export function safeHttpUrl(url) {
   if (!url || typeof url !== "string") return null;
   try {

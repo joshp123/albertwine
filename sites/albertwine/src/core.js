@@ -368,20 +368,6 @@ export function formatStoreShort(w) {
   return getDisplayStoreMeta(w).shortLabel;
 }
 
-export function formatReviews(n) {
-  if (n == null) return "";
-  if (n >= 10000) return `${Math.round(n / 1000)}k reviews`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k reviews`;
-  return `${n} reviews`;
-}
-
-export function formatReviewsShort(n) {
-  if (n == null) return "";
-  if (n >= 10000) return `${Math.round(n / 1000)}k`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return `${n}`;
-}
-
 export function getWineTypeMeta(id) {
   const found = WINE_TYPES.find((t) => t.id === id);
   if (found) return found;

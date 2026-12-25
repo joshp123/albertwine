@@ -1,38 +1,12 @@
-/**
- * Shared interactive log-price SVG + HiDPI Canvas band chart
- * for Albert Wine and Beerculator.
- *
- * Strictly zero raw colour / px literals: every colour and typographic token
- * is read via getComputedStyle() from sites/shared/base.css and the site's
- * styles/tokens.css (--accent falls back to --wine).
- *
- * Strictly zero domain filter/band logic: reads `vm.listedKeys`,
- * `vm.inBandKeys`, `vm.frontier`, `vm.axisMinPrice`, `vm.axisMaxPrice`,
- * `vm.axisClamped`, `vm.axisMinRating`, `vm.axisMinClamped`, and
- * `vm.axisMaxRating` directly from the site's view model.
- */
+/** Interactive log-price chart shared by Albert Wine and Beerculator: SVG marks over a canvas cloud. */
+
+import { escapeHtml, formatReviewsShort } from "./render.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 // Centered version of the UI heart icon (bounding box approx -8.5..8.5 x -7.65..7.65)
 const HEART_PATH_D =
   "M0 7.65l-1.25-1.14C-5.7 2.47-8.5-.07-8.5-3.17-8.5-5.71-6.52-7.65-4-7.65c1.42 0 2.78.66 3.68 1.7L0-5.55l.32-.4C1.22-6.99 2.58-7.65 4-7.65c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L0 7.65z";
-
-function escapeHtml(str) {
-  return String(str ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function formatReviewsShort(n) {
-  if (n == null) return "";
-  if (n >= 10000) return `${Math.round(n / 1000)}k`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return `${n}`;
-}
 
 function el(tag, attrs = {}, text = "") {
   const node = document.createElementNS(SVG_NS, tag);
@@ -58,10 +32,8 @@ function readThemeTokens() {
     bonusInk: get("--bonus-ink"),
     cardBg: get("--bg-surface"),
     subtleBg: get("--bg-subtle"),
-    ink: get("--ink"),
     inkMuted: get("--ink-muted"),
     handle: get("--handle"),
-    dotBelow: get("--dot-below"),
     grid: get("--grid"),
     axisLine: get("--axis-line") || get("--line-strong"),
     axisText: get("--axis-text") || get("--ink-secondary"),
@@ -88,22 +60,15 @@ function defaultFormatPrice(val, currency) {
   return `${currency}${val.toFixed(2)}`;
 }
 
-function defaultFormatHandleLabel(val, currency, vm) {
-  const maxP = vm?.axisMaxPrice ?? 100;
-  if (maxP <= 5) return `${currency}${val.toFixed(2)}`;
+function defaultFormatHandleLabel(val, currency) {
   return `${currency}${val % 1 === 0 ? val : val.toFixed(1)}`;
 }
 
-function defaultFormatTickLabel(val, currency, { isEdgeCap, vm }) {
-  const maxP = vm?.axisMaxPrice ?? 100;
-  const formatted =
-    maxP <= 5 ? val.toFixed(2) : val % 1 === 0 ? String(val) : val.toFixed(1);
-  return isEdgeCap ? `${currency}${formatted}+` : `${currency}${formatted}`;
+function defaultFormatTickLabel(val, currency, { isEdgeCap }) {
+  return `${defaultFormatHandleLabel(val, currency)}${isEdgeCap ? "+" : ""}`;
 }
 
-function defaultSnapPrice(raw, vm) {
-  const maxP = vm?.axisMaxPrice ?? 100;
-  if (maxP <= 5) return Math.round(raw * 20) / 20;
+function defaultSnapPrice(raw) {
   return raw < 10 ? Math.round(raw * 2) / 2 : Math.round(raw);
 }
 
@@ -120,44 +85,9 @@ function defaultIsOffer(item) {
 }
 
 /**
- * Create a shared band chart instance.
- *
- * @param {object} config
- * @param {SVGSVGElement} config.svg
- * @param {HTMLCanvasElement|null} [config.canvas]
- * @param {HTMLElement} config.tooltip
- * @param {(min: number|null, max: number|null) => void} config.onWindowLive
- * @param {(key: string|null) => void} config.onHoverKey
- * @param {(key: string) => void} config.onSelectKey
- * @param {(items: object[]) => void} [config.onSelectCluster]
- * @param {(which: "min"|"max", box: {left:number,top:number,width:number,height:number}) => void} [config.onEditHandlePill]
- * @param {object} [config.options]
- * @param {string} [config.options.currency="€"] Fallback currency when vm.currency is absent
- * @param {string|((vm: object) => string)} [config.options.yAxisLabel="Vivino rating ★"]
- * @param {{singular: string, plural: string}} [config.options.itemNoun={singular:"wine",plural:"wines"}]
- * @param {number} [config.options.bandEps=0.15]
- * @param {(item: object) => boolean} [config.options.isOffer]
- * @param {(item: object) => number} [config.options.getPrice]
- * @param {(item: object) => number} [config.options.getRating]
- * @param {(item: object) => string} [config.options.getKey]
- * @param {(f: object) => number} [config.options.getFrontierPrice]
- * @param {(f: object) => number} [config.options.getFrontierRating]
- * @param {(state: object) => string|null} [config.options.getDetailKey]
- * @param {(state: object) => {min:number|null,max:number|null}} [config.options.getPriceWindow]
- * @param {(state: object) => string} [config.options.getBonusMode]
- * @param {(val: number, currency: string, vm: object) => string} [config.options.formatPrice]
- * @param {(val: number, currency: string, vm: object) => string} [config.options.formatHandleLabel]
- * @param {(val: number, currency: string, ctx: {isEdgeCap:boolean,vm:object}) => string} [config.options.formatTickLabel]
- * @param {(currency: string, minP: number, vm: object) => string} [config.options.formatMinUnboundedLabel]
- * @param {(currency: string, maxP: number, axisClamped: boolean, vm: object) => string} [config.options.formatMaxUnboundedLabel]
- * @param {(raw: number, vm: object) => number} [config.options.snapPrice]
- * @param {number|((vm: object) => number)} [config.options.minGap]
- * @param {(vm: object, isMobile: boolean) => number[]} [config.options.getCandidateTicks]
- * @param {(vm: object, isMobile: boolean) => number[]} [config.options.getYTicks]
- * @param {(item: object) => string} [config.options.formatStoreShort]
- * @param {(storeId: string) => string} [config.options.getStoreShortLabel]
- * @param {(cluster: object, ctx: object) => string} [config.options.formatClusterTooltip]
- * @param {(entry: object, ctx: object) => string} [config.options.formatLowerTooltip]
+ * Create a chart. `options` says how to read an item and how to print it; what a site leaves out
+ * falls back to the wine defaults below. getKey, formatStoreShort, getStoreShortLabel, isSaved and
+ * isSavedBonus have no default.
  */
 export function createBandChart({
   svg,
@@ -171,56 +101,38 @@ export function createBandChart({
   options = {},
 }) {
   const opts = {
-    currency: options.currency ?? "€",
-    yAxisLabel: options.yAxisLabel ?? "Vivino rating ★",
-    itemNoun: options.itemNoun ?? { singular: "wine", plural: "wines" },
-    bandEps: options.bandEps ?? 0.15,
-    isOffer: options.isOffer ?? defaultIsOffer,
-    isSaved: options.isSaved ?? null,
-    isSavedBonus:
-      options.isSavedBonus ??
-      ((w) => Boolean(w.price_was_eur != null && w.price_eur < w.price_was_eur - 0.001)),
-    getPrice: options.getPrice ?? ((w) => w.price_eur),
-    getRating: options.getRating ?? ((w) => w.rating),
-    getKey: options.getKey ?? ((w) => String(w.sku)),
-    getFrontierPrice: options.getFrontierPrice ?? ((f) => f.price_eur ?? f.x),
-    getFrontierRating: options.getFrontierRating ?? ((f) => f.rating ?? f.y),
-    getDetailKey:
-      options.getDetailKey ?? ((state) => state?.detailBottleKey ?? state?.detailKey ?? null),
-    getPriceWindow:
-      options.getPriceWindow ?? ((state) => state?.priceWindow || { min: null, max: null }),
-    getBonusMode: options.getBonusMode ?? ((state) => state?.bonusMode || "all"),
-    formatPrice: options.formatPrice ?? defaultFormatPrice,
-    formatHandleLabel: options.formatHandleLabel ?? defaultFormatHandleLabel,
-    formatTickLabel: options.formatTickLabel ?? defaultFormatTickLabel,
-    formatMinUnboundedLabel:
-      options.formatMinUnboundedLabel ?? ((currency) => `${currency}0`),
-    formatMaxUnboundedLabel: options.formatMaxUnboundedLabel ?? null,
-    snapPrice: options.snapPrice ?? defaultSnapPrice,
-    minGap: options.minGap ?? ((vm) => (vm?.axisMaxPrice <= 5 ? 0.08 : 1)),
-    getCandidateTicks: options.getCandidateTicks ?? defaultCandidateTicks,
-    getYTicks: options.getYTicks ?? null,
-    formatStoreShort: options.formatStoreShort ?? ((w) => w.store_short || w.store || ""),
-    getStoreShortLabel: options.getStoreShortLabel ?? ((id) => String(id || "")),
-    formatClusterTooltip: options.formatClusterTooltip ?? null,
-    formatLowerTooltip: options.formatLowerTooltip ?? null,
+    yAxisLabel: "Vivino rating ★",
+    itemNoun: { singular: "wine", plural: "wines" },
+    ratingDecimals: 1,
+    isOffer: defaultIsOffer,
+    getTitle: (w) => w.title,
+    getRating: (w) => w.rating,
+    getRatingsCount: (w) => w.ratings_count,
+    getPrice: (w) => w.price_eur,
+    getPriceWas: (w) => w.price_was_eur,
+    getOtherStores: (w) => w.otherStores,
+    isNextWeekPreview: (w) => w.is_next_week_preview,
+    getMultibuyDesc: (w) => w.multibuy_desc,
+    getOfferWord: () => "Bonus",
+    getFrontierPrice: (f) => f.price_eur,
+    getFrontierRating: (f) => f.rating,
+    getDetailKey: (state) => state.detailBottleKey,
+    getPriceWindow: (state) => state.priceWindow,
+    formatPrice: defaultFormatPrice,
+    formatHandleLabel: defaultFormatHandleLabel,
+    formatTickLabel: defaultFormatTickLabel,
+    formatMinUnboundedLabel: (currency) => `${currency}0`,
+    snapPrice: defaultSnapPrice,
+    minGap: () => 1,
+    getCandidateTicks: defaultCandidateTicks,
+    ...options,
   };
 
   let ctx = null;
   let hoveredKey = null;
 
-  function resolveCurrency(vm) {
-    return vm?.currency || opts.currency || "€";
-  }
-
-  function resolveMinGap(vm) {
-    if (typeof opts.minGap === "function") return opts.minGap(vm);
-    return Number(opts.minGap) || 1;
-  }
-
-  function resolveYAxisLabel(vm) {
-    return typeof opts.yAxisLabel === "function" ? opts.yAxisLabel(vm) : opts.yAxisLabel;
-  }
+  const currencyOf = (vm) => vm.currency ?? "€";
+  const bandEpsOf = (vm) => vm.bandEps ?? 0.15;
 
   function buildForegroundMarks(vm, xOf, dotY, pad, W, plotBottomY) {
     const rawItems = [];
@@ -238,7 +150,6 @@ export function createBandChart({
         skuStr,
         rawCx: xOf(opts.getPrice(w)),
         rawCy: dotY(w),
-        inBand: true,
         isListed,
         isSaved,
         isBonus,
@@ -256,7 +167,6 @@ export function createBandChart({
           skuStr,
           rawCx: xOf(opts.getPrice(w)),
           rawCy: dotY(w),
-          inBand: false,
           isListed: vm.listedKeys.has(skuStr),
           isSaved: true,
           isBonus: opts.isSavedBonus(w),
@@ -336,34 +246,12 @@ export function createBandChart({
     tooltip.hidden = true;
   }
 
-  function buildTooltipHelpers() {
-    const vm = ctx?.currentVm;
-    const state = ctx?.currentState;
-    const currency = resolveCurrency(vm);
-    return {
-      vm,
-      state,
-      currency,
-      bonusMode: opts.getBonusMode(state),
-      itemNoun: opts.itemNoun,
-      escapeHtml,
-      formatReviewsShort,
-      formatPrice: (v) => opts.formatPrice(v, currency, vm),
-      formatStoreShort: opts.formatStoreShort,
-      getStoreShortLabel: opts.getStoreShortLabel,
-      getPrice: opts.getPrice,
-      getRating: opts.getRating,
-      isOffer: opts.isOffer,
-    };
-  }
-
-  function formatGapNote(w, h) {
-    const { itemNoun, vm } = h;
-    const ratingDecimals = opts.ratingDecimals ?? 1;
-    const frontierVal = w.frontierRating ?? w.top ?? 0;
+  function formatGapNote(w, vm) {
+    const { itemNoun, ratingDecimals } = opts;
+    const frontierVal = w.frontierRating ?? w.top;
     const ratingVal = opts.getRating(w);
-    const minTopPick = vm?.minTopPickRating ?? null;
-    const bandEps = vm?.bandEps ?? opts.bandEps;
+    const minTopPick = vm.minTopPickRating ?? null;
+    const bandEps = bandEpsOf(vm);
     const belowFloorNote =
       minTopPick != null &&
       ratingVal < minTopPick &&
@@ -375,22 +263,16 @@ export function createBandChart({
         : `${w.gap.toFixed(ratingDecimals)}★ below best ${itemNoun.singular} at this price (${frontierVal.toFixed(ratingDecimals)}★)`;
   }
 
-  function defaultSpotTooltipHtml(spot, h) {
-    const { items } = spot;
-    const { currency, bonusMode, itemNoun, vm } = h;
-    const ratingDecimals = opts.ratingDecimals ?? 1;
-    const getTitle = opts.getTitle || ((w) => w.title);
-    const getRatingsCount = opts.getRatingsCount || ((w) => w.ratings_count);
-    const getPriceWas = opts.getPriceWas || ((w) => w.price_was_eur);
-    const getOtherStores = opts.getOtherStores || ((w) => w.otherStores);
-    const isNextWeekPreview = opts.isNextWeekPreview || ((w) => Boolean(w.is_next_week_preview));
-    const getMultibuyDesc = opts.getMultibuyDesc || ((w) => w.multibuy_desc);
-    const offerWord = opts.getOfferWord ? opts.getOfferWord(vm) : "Bonus";
+  function spotTooltipHtml(items) {
+    const vm = ctx.currentVm;
+    const currency = currencyOf(vm);
+    const { itemNoun, ratingDecimals } = opts;
+    const offerWord = opts.getOfferWord(vm);
 
     if (items.length === 1) {
       const it = items[0];
       const w = it.w;
-      const others = getOtherStores(w);
+      const others = opts.getOtherStores(w);
       const otherLine =
         others && others.length
           ? `<div class="tt-meta">Also at ${escapeHtml(
@@ -402,23 +284,19 @@ export function createBandChart({
                 .join(", ")
             )}</div>`
           : "";
-      const wasVal = getPriceWas(w);
-      const mbDesc = getMultibuyDesc(w);
+      const wasVal = opts.getPriceWas(w);
+      const mbDesc = opts.getMultibuyDesc(w);
       let status;
-      if (isNextWeekPreview(w) && wasVal != null) {
+      if (opts.isNextWeekPreview(w) && wasVal != null) {
         status = `Next week's ${offerWord} (regular ${opts.formatPrice(wasVal, currency, vm)})`;
       } else if (wasVal != null) {
         status = `${offerWord} deal (was ${opts.formatPrice(wasVal, currency, vm)})`;
-      } else if (!it.inBand) {
-        status = formatGapNote(w, h);
-      } else if (it.isListed) {
-        status = mbDesc ? `Multi-buy: ${mbDesc}` : "Top pick for this price";
+      } else if (!w.inBand) {
+        status = formatGapNote(w, vm);
       } else if (!w.inPriceWindow) {
         status = "Top pick (outside your price filter)";
-      } else if (bonusMode === "this_week") {
-        status = "Top pick (regular price)";
       } else {
-        status = `Top pick (no next-week ${offerWord})`;
+        status = mbDesc ? `Multi-buy: ${mbDesc}` : "Top pick for this price";
       }
       const priceVal = opts.getPrice(w);
       const priceStr = w.is_non_standard_size
@@ -426,11 +304,11 @@ export function createBandChart({
         : opts.formatPrice(priceVal, currency, vm);
       const savedTag = it.isSaved ? `<span class="tt-saved">Saved</span>` : "";
       return `
-        <div class="tt-title">${escapeHtml(getTitle(w))}</div>
+        <div class="tt-title">${escapeHtml(opts.getTitle(w))}</div>
         <div class="tt-meta meta-row">
           <span>${escapeHtml(opts.formatStoreShort(w))}</span>
           <span>${escapeHtml(priceStr)}</span>
-          <span>${opts.getRating(w).toFixed(ratingDecimals)}★ (${escapeHtml(formatReviewsShort(getRatingsCount(w)))})</span>
+          <span>${opts.getRating(w).toFixed(ratingDecimals)}★ (${escapeHtml(formatReviewsShort(opts.getRatingsCount(w)))})</span>
           ${savedTag}
         </div>
         ${otherLine}
@@ -461,7 +339,7 @@ export function createBandChart({
         const bonusSpan = it.isBonus ? `<span class="tt-bonus">${escapeHtml(offerWord)}</span>` : "";
         return `
           <div class="tt-spot-item">
-            <div class="tt-spot-name">${escapeHtml(getTitle(it.w))}</div>
+            <div class="tt-spot-name">${escapeHtml(opts.getTitle(it.w))}</div>
             <div class="tt-meta meta-row">
               <span>${escapeHtml(opts.formatStoreShort(it.w))}</span>
               <span>${escapeHtml(opts.formatPrice(opts.getPrice(it.w), currency, vm))}</span>
@@ -475,9 +353,7 @@ export function createBandChart({
       .join("");
     const moreLine =
       items.length > maxShown ? `<div class="tt-meta">+${items.length - maxShown} more</div>` : "";
-    const pickHint = onSelectCluster
-      ? `<div class="tt-hint">Click to pick a ${escapeHtml(itemNoun.singular)}</div>`
-      : "";
+    const pickHint = `<div class="tt-hint">Click to pick a ${escapeHtml(itemNoun.singular)}</div>`;
     return `
       <div class="tt-title meta-row">${headerHtml}</div>
       <div class="tt-spot-list">${previewLines}</div>
@@ -486,24 +362,22 @@ export function createBandChart({
     `;
   }
 
-  function defaultLowerTooltipHtml(pt, h) {
-    const { w } = pt;
-    const { currency, vm } = h;
-    const ratingDecimals = opts.ratingDecimals ?? 1;
-    const getTitle = opts.getTitle || ((x) => x.title);
-    const getRatingsCount = opts.getRatingsCount || ((x) => x.ratings_count);
+  function lowerTooltipHtml(w) {
+    const vm = ctx.currentVm;
+    const currency = currencyOf(vm);
+    const { ratingDecimals } = opts;
     const ratingVal = opts.getRating(w);
     const priceVal = opts.getPrice(w);
     const priceStr = w.is_non_standard_size
       ? `${opts.formatPrice(priceVal, currency, vm)}/750 ml (${opts.formatPrice(w.checkout_price_eur, currency, vm)} for ${w.size_badge})`
       : opts.formatPrice(priceVal, currency, vm);
-    const gapLine = formatGapNote(w, h);
+    const gapLine = formatGapNote(w, vm);
     return `
-      <div class="tt-title">${escapeHtml(getTitle(w))}</div>
+      <div class="tt-title">${escapeHtml(opts.getTitle(w))}</div>
       <div class="tt-meta meta-row">
         <span>${escapeHtml(opts.formatStoreShort(w))}</span>
         <span>${escapeHtml(priceStr)}</span>
-        <span>${ratingVal.toFixed(ratingDecimals)}★ (${escapeHtml(formatReviewsShort(getRatingsCount(w)))})</span>
+        <span>${ratingVal.toFixed(ratingDecimals)}★ (${escapeHtml(formatReviewsShort(opts.getRatingsCount(w)))})</span>
       </div>
       <div class="tt-meta">${escapeHtml(gapLine)}</div>
     `;
@@ -526,19 +400,13 @@ export function createBandChart({
   }
 
   function showSpotTooltip(spot) {
-    const helpers = buildTooltipHelpers();
-    tooltip.innerHTML = opts.formatClusterTooltip
-      ? opts.formatClusterTooltip(spot, helpers)
-      : defaultSpotTooltipHtml(spot, helpers);
+    tooltip.innerHTML = spotTooltipHtml(spot.items);
     tooltip.hidden = false;
     positionTooltip(spot.cx, spot.cy);
   }
 
   function showLowerTooltip(pt) {
-    const helpers = buildTooltipHelpers();
-    tooltip.innerHTML = opts.formatLowerTooltip
-      ? opts.formatLowerTooltip(pt, helpers)
-      : defaultLowerTooltipHtml(pt, helpers);
+    tooltip.innerHTML = lowerTooltipHtml(pt.w);
     tooltip.hidden = false;
     positionTooltip(pt.cx, pt.cy);
   }
@@ -669,13 +537,7 @@ export function createBandChart({
       g.addEventListener("pointerenter", (e) => {
         if (e.pointerType === "touch") return;
         const spotItems = findSpotItems(item, marks, spotPx);
-        showSpotTooltip({
-          cx: item.cx,
-          cy: item.cy,
-          isListed: item.isListed,
-          hasBonus: spotItems.some((it) => it.isBonus),
-          items: spotItems,
-        });
+        showSpotTooltip({ cx: item.cx, cy: item.cy, items: spotItems });
         onHoverKey(item.skuStr);
       });
       g.addEventListener("pointerleave", () => {
@@ -766,8 +628,8 @@ export function createBandChart({
       tickNodes,
     } = ctx;
 
-    const currency = resolveCurrency(vm);
-    const minGap = resolveMinGap(vm);
+    const currency = currencyOf(vm);
+    const minGap = opts.minGap(vm);
     const priceWindow = opts.getPriceWindow(state);
 
     const rawMin = priceWindow.min == null ? minP : priceWindow.min;
@@ -800,11 +662,9 @@ export function createBandChart({
         : opts.formatHandleLabel(minClamped, currency, vm);
     const maxText =
       priceWindow.max == null
-        ? opts.formatMaxUnboundedLabel
-          ? opts.formatMaxUnboundedLabel(currency, maxP, vm.axisClamped, vm)
-          : vm.axisClamped
-            ? opts.formatTickLabel(maxP, currency, { isEdgeCap: true, vm })
-            : "All"
+        ? vm.axisClamped
+          ? opts.formatTickLabel(maxP, currency, { isEdgeCap: true, vm })
+          : "All"
         : opts.formatHandleLabel(maxClamped, currency, vm);
 
     const pillMinX = Math.max(pad.left + 16, wx1);
@@ -848,9 +708,9 @@ export function createBandChart({
 
   function renderFull(vm, state) {
     const tokens = readThemeTokens();
-    const currency = resolveCurrency(vm);
-    const bandEps = vm.bandEps ?? opts.bandEps;
-    const minGap = resolveMinGap(vm);
+    const currency = currencyOf(vm);
+    const bandEps = bandEpsOf(vm);
+    const minGap = opts.minGap(vm);
     const minEdgeSnap = minGap < 1 ? minGap * 0.25 : 0.1;
     const maxEdgeSnap = minGap < 1 ? minGap * 0.5 : 0.5;
 
@@ -947,17 +807,9 @@ export function createBandChart({
     svg.appendChild(wxMaxEl);
 
     // Data-derived Y-axis ticks
-    let yTicks;
-    if (opts.getYTicks) {
-      yTicks = opts.getYTicks(vm, isMobile);
-    } else {
-      const spanR = maxR - minR;
-      const stepR = isMobile || spanR > 2.05 ? 0.4 : 0.2;
-      yTicks = [];
-      for (let r = minR; r <= maxR + 1e-6; r += stepR) {
-        yTicks.push(Math.round(r * 10) / 10);
-      }
-    }
+    const stepR = isMobile || maxR - minR > 2.05 ? 0.4 : 0.2;
+    const yTicks = [];
+    for (let r = minR; r <= maxR + 1e-6; r += stepR) yTicks.push(Math.round(r * 10) / 10);
 
     const yTickFont = isMobile ? Math.max(9.5, tokens.textXs - 2) : tokens.textXs;
     const yTickOffset = isMobile ? 4 : 7;
@@ -1011,7 +863,7 @@ export function createBandChart({
           "dominant-baseline": "central",
           "pointer-events": "none",
         },
-        resolveYAxisLabel(vm)
+        opts.yAxisLabel
       )
     );
 
