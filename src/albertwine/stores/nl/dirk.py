@@ -250,6 +250,8 @@ def index_upcoming_section_offers(
                 if p_offer <= 0:
                     continue
                 p_norm = float(p.get("normalPrice") or offer.get("minPrice") or offer.get("maxPrice") or 0) or None
+                if p_norm is not None and p_offer >= p_norm:
+                    continue  # the folder also lists products without a price cut
                 is_mb, min_qty, eff_unit = parse_multibuy_mechanic(sign, p_norm)
                 upcoming_by_pid[pid] = {
                     "price_eur": round(p_offer, 2),
@@ -259,7 +261,6 @@ def index_upcoming_section_offers(
                     "is_multibuy": is_mb,
                     "min_qualifying_qty": min_qty,
                     "multibuy_effective_unit_eur": eff_unit,
-                    "offer_id": offer.get("offerId"),
                 }
     return upcoming_by_pid
 

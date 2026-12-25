@@ -48,11 +48,10 @@ def parse_ga4_items(page_html: str) -> dict[str, dict[str, Any]]:
         unescaped,
     ):
         sku = m.group(1)
+        # Inside the Livewire snapshot the item is JSON within JSON, so \u00e9 arrives as \\u00e9.
         try:
-            name = json.loads(f'"{m.group(2)}"')
-            brand = json.loads(f'"{m.group(3)}"')
-            cat = json.loads(f'"{m.group(4)}"')
-        except Exception:
+            name, brand, cat = (json.loads('"' + m.group(i).replace("\\\\", "\\") + '"') for i in (2, 3, 4))
+        except json.JSONDecodeError:  # a name with quotes in it
             name, brand, cat = m.group(2), m.group(3), m.group(4)
         out[sku] = {
             "item_id": sku,
@@ -196,8 +195,6 @@ def parse_okhuysen_page(page_html: str) -> tuple[list[dict[str, Any]], int]:
             vol_ml = vol_ml * unit_bottles
             is_multipack = True
             size = f"{unit_bottles} x {size}" if size else f"{unit_bottles} flessen"
-        elif price_unit_desc and ("pakket" in low_status or "proefdoos" in title.lower() or "wijnpakket" in title.lower()):
-            is_multipack = True
 
         # Category & wine_type from CSS badge + GA4 item_category
         m_type = re.search(r"product-card__type--([a-z0-9_-]+)", chunk)

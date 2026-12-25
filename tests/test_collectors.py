@@ -751,6 +751,20 @@ def test_jumbo_reads_yearless_promotion_dates_and_ignores_slogans() -> None:
     assert (promo["price_eur"], promo["is_offer"], promo["discount_desc"]) == (12.99, False, None)
 
 
+def test_shop_text_is_cleaned_to_what_the_shop_means() -> None:
+    from albertwine.stores.nl import gall, okhuysen
+
+    nested = r'''{\"item_id\":\"1\",\"item_name\":\"X\",\"item_brand\":\"Terre de l'\\u00c9lu\",'''
+    nested += r'''\"item_category\":\"Ros\\u00e9 wijn\",\"price\":9.5,\"discount\":0}'''
+    item = okhuysen.parse_ga4_items(nested)["1"]
+    assert (item["item_brand"], item["item_category"]) == ("Terre de l'Élu", "Rosé wijn")
+
+    card = {"product": {"id": 1, "name": "Merlot", "category": "Wijn/Rood", "price": 10.0}, "href": "/1"}
+    sticker = gall.normalize({**card, "labels": ["Zacht &\n Fruitig 2e halve prijs Nieuw"]})
+    assert (sticker["multibuy_desc"], sticker["multibuy_effective_unit_eur"]) == ("2e halve prijs", 7.5)
+    assert gall.normalize({**card, "labels": ["Wijnbox Gratis verzending"]})["discount_desc"] is None
+
+
 def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
     from albertwine.stores.nl import makro
 

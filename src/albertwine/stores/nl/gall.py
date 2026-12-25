@@ -21,6 +21,10 @@ from albertwine.stores.common import (
 )
 
 BASE = "https://www.gall.nl"
+# The part of a sticker that is an offer. Stickers also carry taste words and "Gratis verzending".
+OFFER_RE = re.compile(
+    r"\d+\s*\+\s*\d+\s*gratis|2e\s+halve\s+prijs|\d+\s+voor\s+€?\s*\d+(?:[.,]\d{1,2})?|\d+%\s*korting", re.I
+)
 PATHS = ("/wijn/", "/mousserende-wijn/", "/port-sherry/")
 VOID_TAGS = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
@@ -242,9 +246,8 @@ def normalize(card: dict[str, Any]) -> dict[str, Any]:
     discount = float(p.get("discount") or 0)
     price = round(regular - discount, 2)
     labels = card.get("labels") or []
-    offer_text = next((x for x in labels if re.search(r'\d\s*(?:\+|voor|e\s)|korting|gratis', x, re.I)), None)
-    if offer_text:
-        offer_text = re.sub(r'\s+', ' ', offer_text).strip()
+    offers = (OFFER_RE.search(re.sub(r"\s+", " ", label)) for label in labels)
+    offer_text = next((m.group(0) for m in offers if m), None)
     multi, qty, effective = parse_multibuy_mechanic(offer_text, regular)
     return {"store": "gall", "sku": sku, "title": title, "brand": p.get("brand"),
             "category": cats[0],

@@ -162,7 +162,7 @@ def fetch_dekamarkt_wines() -> list[dict[str, Any]]:
         for lg in logos:
             if isinstance(lg, dict):
                 desc = (lg.get("description") or "").strip()
-                if desc and desc not in subcats:
+                if desc and desc.lower() != "nix 18" and desc not in subcats:
                     subcats.append(desc)
 
         category = f"{webgroup} / {subcats[0]}" if subcats else webgroup

@@ -47,6 +47,7 @@ IGNORED_CAT_NAMES = {
     "nieuw",
     "sterke drank",
     "kado",
+    "bier",
 }
 
 PRODUCTS_QUERY = """
