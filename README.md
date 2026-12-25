@@ -83,7 +83,7 @@ albertwine build --site all
 ### Optional dependencies & credentials
 
 - **Core (all NL stores, Vivino/Untappd search & refresh, site builder):** Python 3.9+ standard library only.
-- **Picnic NL:** requires `PICNIC_TOKEN` or `PICNIC_TOKEN_FILE` (skipped cleanly if unset).
+- **Picnic NL:** requires `PICNIC_TOKEN_FILE`. Without it Picnic counts as a failed shop.
 - **UK browser-rendered stores (M&S, Waitrose, Sainsbury's, Tesco, Ocado):** `pip install -e ".[uk]"` (Aldi UK, Lidl UK, and Asda UK work with stdlib/optional extras).
 - **Public search credentials:** Vivino's client-side Algolia search key is discovered dynamically from Vivino's web bundle (or set via `VIVINO_ALGOLIA_APP_ID` / `VIVINO_ALGOLIA_API_KEY`). Untappd's public read-only client search key is overridable via `UNTAPPD_ALGOLIA_APP_ID` / `UNTAPPD_ALGOLIA_API_KEY`.
 

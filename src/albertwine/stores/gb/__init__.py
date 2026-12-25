@@ -44,7 +44,7 @@ _GB_KEEP_FIELDS = (
 def normalize_gb_beer_listing(raw: dict[str, Any], default_store: str) -> dict[str, Any] | None:
     if raw.get("in_stock") is False:
         return None
-    sku = str(raw.get("sku") or raw.get("id") or "").strip()
+    sku = str(raw.get("sku") or "").strip()
     if not sku:
         return None
     out: dict[str, Any] = {"store": str(raw.get("store") or default_store), "drink": "beer_gb", "sku": sku}

@@ -16,6 +16,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from albertwine.stores.common import parse_multibuy_mechanic, parse_volume_ml
+
 
 BASE_URL = "https://storefront-prod.nl.picnicinternational.com/api/15"
 IMAGE_CDN = "https://storefront-prod.nl.picnicinternational.com/static/images/{image_id}/medium.png"
@@ -39,14 +41,6 @@ _VAN_VOOR_RE = re.compile(
     re.IGNORECASE,
 )
 _VOL_ML_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(ml|cl|l|liter)\b", re.IGNORECASE)
-_MULTIPACK_RE = re.compile(r"(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(ml|cl|l|liter)\b", re.IGNORECASE)
-_MULTIBUY_PATTERNS = [
-    re.compile(r"\b(\d+)\s*voor\s*€?\s*(\d+(?:[.,]\d+)?)", re.IGNORECASE),
-    re.compile(r"\b2e\s*=?\s*(\d+)%\s*korting\b", re.IGNORECASE),
-    re.compile(r"\b2e\s+halve\s+prijs\b", re.IGNORECASE),
-    re.compile(r"\b(\d+)\s*\+\s*(\d+)\s*gratis\b", re.IGNORECASE),
-    re.compile(r"\bbij\s+(\d+)\b", re.IGNORECASE),
-]
 
 
 def load_token(token_file: Path) -> str:
@@ -78,53 +72,6 @@ def api_get(path: str, token: str) -> dict[str, Any]:
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")[:300]
         raise RuntimeError(f"Picnic HTTP {exc.code} on {path}: {body}") from exc
-
-
-def parse_volume_ml(unit_quantity: str, title: str) -> tuple[int | None, bool]:
-    """Return (volume_ml, is_multipack)."""
-    text = f"{unit_quantity} {title}".strip()
-    m_pack = _MULTIPACK_RE.search(text)
-    if m_pack:
-        count = int(m_pack.group(1))
-        val = float(m_pack.group(2).replace(",", "."))
-        unit = m_pack.group(3).lower()
-        per = val * (1000 if unit in ("l", "liter") else 10 if unit == "cl" else 1)
-        return int(round(count * per)), count > 1
-
-    m = _VOL_ML_RE.search(unit_quantity) or _VOL_ML_RE.search(title)
-    if m:
-        val = float(m.group(1).replace(",", "."))
-        unit = m.group(2).lower()
-        ml = int(round(val * (1000 if unit in ("l", "liter") else 10 if unit == "cl" else 1)))
-        return ml, False
-
-    lower = text.lower()
-    if any(k in lower for k in ("doos", "bag-in-box", "blik", "mini", "piccolo", "magnum")):
-        return None, False
-    return 750, False
-
-
-def parse_multibuy(promo_text: str, single_price: float) -> tuple[int, float | None]:
-    if not promo_text:
-        return 1, None
-    m = re.search(r"\b(\d+)\s*voor\s*€?\s*(\d+(?:[.,]\d+)?)", promo_text, re.IGNORECASE)
-    if m:
-        qty = int(m.group(1))
-        total = float(m.group(2).replace(",", "."))
-        if qty >= 2 and total > 0:
-            return qty, round(total / qty, 2)
-    m = re.search(r"\b2e\s*=?\s*(\d+)%\s*korting\b", promo_text, re.IGNORECASE)
-    if m:
-        pct = int(m.group(1))
-        return 2, round(single_price * (2 - pct / 100.0) / 2.0, 2)
-    if re.search(r"\b2e\s+halve\s+prijs\b", promo_text, re.IGNORECASE):
-        return 2, round(single_price * 0.75, 2)
-    m = re.search(r"\b(\d+)\s*\+\s*(\d+)\s*gratis\b", promo_text, re.IGNORECASE)
-    if m:
-        buy, free = int(m.group(1)), int(m.group(2))
-        if buy + free >= 2:
-            return buy + free, round(single_price * buy / (buy + free), 2)
-    return 1, None
 
 
 def extract_cards(tree: Any) -> list[dict[str, Any]]:
@@ -207,15 +154,15 @@ def parse_card(card: dict[str, Any], wine_type: str, subcat_label: str) -> dict[
 
     discount_desc = ""
     multibuy_desc = ""
+    is_multibuy, min_qty, multibuy_eff = False, 1, None
     for txt in clean_md:
-        if any(p.search(txt) for p in _MULTIBUY_PATTERNS):
-            multibuy_desc = txt
+        found, qty, unit_eur = parse_multibuy_mechanic(txt, regular_price_eur)
+        if found:
+            is_multibuy, min_qty, multibuy_eff, multibuy_desc = True, qty, unit_eur, txt
         elif re.search(r"(\d+%\s*korting|^nu\s*€|\bkorting\b|\bactie\b|\bop=op\b)", txt, re.IGNORECASE):
             if not discount_desc:
                 discount_desc = txt
 
-    min_qty, multibuy_eff = parse_multibuy(multibuy_desc, regular_price_eur)
-    is_multibuy = bool(multibuy_desc and min_qty >= 2)
     if is_offer and not discount_desc and regular_price_eur > price_eur:
         pct = int(round((1 - price_eur / regular_price_eur) * 100))
         discount_desc = f"{pct}% korting" if pct >= 5 else "Aanbieding"
@@ -229,6 +176,8 @@ def parse_card(card: dict[str, Any], wine_type: str, subcat_label: str) -> dict[
     eff_type = "other" if wine_type == "non_alcoholic" else wine_type
 
     vol_ml, is_mp = parse_volume_ml(unit_qty, title)
+    if vol_ml is None and not re.search(r"doos|bag-in-box|blik|mini|piccolo|magnum", f"{unit_qty} {title}", re.I):
+        vol_ml = 750
 
     return {
         "store": "picnic",

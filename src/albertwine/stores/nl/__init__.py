@@ -79,7 +79,6 @@ _WINE_KEEP_FIELDS = (
     "grape",
     "image_url",
     "product_url",
-    "web_path",
     "in_stock",
 )
 
@@ -99,9 +98,6 @@ _BEER_KEEP_FIELDS = (
     "price_eur",
     "regular_price_eur",
     "price_was_eur",
-    "price_now_cents",
-    "price_was_cents",
-    "effective_unit_price_cents",
     "is_offer",
     "is_multibuy",
     "min_qualifying_qty",
@@ -116,27 +112,23 @@ _BEER_KEEP_FIELDS = (
     "ean",
     "image_url",
     "product_url",
-    "web_path",
     "in_stock",
 )
 
 
 def _picnic_token() -> str:
-    token = os.environ.get("PICNIC_TOKEN", "").strip()
-    if token:
-        return token
     token_file = os.environ.get("PICNIC_TOKEN_FILE", "").strip()
     if token_file:
         from albertwine.stores.nl.picnic import load_token
 
         return load_token(Path(token_file).expanduser())
-    raise RuntimeError("Picnic requires PICNIC_TOKEN or PICNIC_TOKEN_FILE")
+    raise RuntimeError("Picnic requires PICNIC_TOKEN_FILE")
 
 
 def normalize_wine_listing(raw: dict[str, Any], default_store: str) -> dict[str, Any] | None:
     if raw.get("in_stock") is False:
         return None
-    sku = str(raw.get("sku") or raw.get("id") or raw.get("product_id") or "").strip()
+    sku = str(raw.get("sku") or "").strip()
     if not sku:
         return None
     store = str(raw.get("store") or default_store)
@@ -144,28 +136,23 @@ def normalize_wine_listing(raw: dict[str, Any], default_store: str) -> dict[str,
         store = "gall_ah"
 
     price = raw.get("price_eur")
-    if price is None and raw.get("price_now_cents") is not None:
-        price = round(float(raw["price_now_cents"]) / 100.0, 2)
     reg = raw.get("regular_price_eur") or raw.get("price_was_eur")
-    if reg is None and raw.get("price_was_cents") is not None:
-        reg = round(float(raw["price_was_cents"]) / 100.0, 2)
 
     out: dict[str, Any] = {
         "store": store,
         "drink": "wine",
         "sku": sku,
-        "title": raw.get("title") or raw.get("name") or "",
-        "brand": raw.get("brand") or raw.get("producer"),
+        "title": raw.get("title") or "",
+        "brand": raw.get("brand"),
         "category": raw.get("category"),
         "wine_type": raw.get("wine_type"),
-        "size": raw.get("size") or raw.get("sales_unit_size"),
+        "size": raw.get("size"),
         "volume_ml": raw.get("volume_ml"),
         "price_eur": round(float(price), 2) if price is not None else None,
         "regular_price_eur": round(float(reg), 2) if reg is not None else None,
         "price_was_eur": round(float(raw["price_was_eur"]), 2) if raw.get("price_was_eur") is not None else None,
-        "image_url": raw.get("image_url") or raw.get("primary_image_url"),
-        "product_url": raw.get("product_url")
-        or (f"https://www.ah.nl{raw['web_path']}" if raw.get("web_path") else None),
+        "image_url": raw.get("image_url"),
+        "product_url": raw.get("product_url"),
     }
     for k in _WINE_KEEP_FIELDS:
         if k not in out and raw.get(k) is not None:
@@ -176,7 +163,7 @@ def normalize_wine_listing(raw: dict[str, Any], default_store: str) -> dict[str,
 def normalize_beer_listing(raw: dict[str, Any], default_store: str) -> dict[str, Any] | None:
     if raw.get("in_stock") is False:
         return None
-    sku = str(raw.get("sku") or raw.get("id") or "").strip()
+    sku = str(raw.get("sku") or "").strip()
     if not sku:
         return None
     store = str(raw.get("store") or default_store)
@@ -187,12 +174,6 @@ def normalize_beer_listing(raw: dict[str, Any], default_store: str) -> dict[str,
         val = raw.get(k)
         if val is not None and val != "":
             out[k] = val
-    if "image_url" not in out and raw.get("primary_image_url"):
-        out["image_url"] = raw["primary_image_url"]
-    if "product_url" not in out and raw.get("web_path"):
-        out["product_url"] = f"https://www.ah.nl{raw['web_path']}"
-    if "price_eur" not in out and out.get("price_now_cents"):
-        out["price_eur"] = round(float(out["price_now_cents"]) / 100.0, 2)
     return out
 
 
