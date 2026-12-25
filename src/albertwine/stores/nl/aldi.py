@@ -4,7 +4,7 @@ Pulls two public, no-login data sources for Aldi NL:
   1. aldi.nl Next.js SSR catalogue (`algoliaState.initialResults`) across all wine
      categories (Rode wijn, Witte wijn, Rosé, Mousserende wijn, Alcoholvrije wijn,
      Bekroonde topwijnen, Feestelijke wijnen) + fortified wines (Port/Sherry/Vermouth)
-     from Mixdranken, aperitieven en likeuren + current & next-week `/aanbiedingen`
+     from Mixdranken, aperitieven en likeuren + current `/aanbiedingen`
      offers (`OFFER_GET` `algoliaDataMap`).
   2. De Grote Hamersma (`_sfm_search_salespoints=Aldi`, both `/wijn` and `/alcoholvrij`):
      enriches matching aldi.nl bottles with exact tasting dates, Hamersma scores &
@@ -54,7 +54,6 @@ ALDI_WINE_PAGES: list[tuple[str, str, str | None]] = [
 
 ALDI_FORTIFIED_PAGE = "/producten/bier-en-likeuren/mixdranken-aperitieven-en-likeuren.html"
 ALDI_OFFERS_CURRENT_PAGE = "/aanbiedingen.html"
-ALDI_OFFERS_NEXT_PAGE = "/aanbiedingen-volgende-week.html"
 
 FORTIFIED_INCLUDE_RE = re.compile(
     r"\b(port|sherry|vermouth|madeira|marsala|vruchtenwijn|gl[uü]hwein|bisschopswijn)\b",
@@ -188,22 +187,20 @@ def _fetch_aldi_category_hits(path: str) -> tuple[list[dict[str, Any]], int]:
     return hits, nb_hits
 
 
-def _fetch_aldi_offer_wines(path: str) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
-    """Parse Aldi's current or next-week offers page and return wine offer entries keyed by objectID."""
-    html = http_request(ALDI_BASE + path, timeout=25).decode("utf-8", errors="replace")
+def _fetch_aldi_offer_wines() -> dict[str, dict[str, Any]]:
+    """Parse Aldi's current offers page and return wine offer entries keyed by objectID."""
+    html = http_request(ALDI_BASE + ALDI_OFFERS_CURRENT_PAGE, timeout=25).decode("utf-8", errors="replace")
     nd = _extract_next_data(html)
     pp = nd.get("props", {}).get("pageProps", {})
     api_raw = pp.get("apiData")
     api_entries = json.loads(api_raw) if isinstance(api_raw, str) else (api_raw or [])
 
     offers: dict[str, dict[str, Any]] = {}
-    window_meta: dict[str, Any] = {"path": path, "total_offers": 0, "wine_offers": 0}
     for entry in api_entries:
         if not isinstance(entry, list) or len(entry) < 2 or entry[0] != "OFFER_GET":
             continue
         res = entry[1].get("res") or {}
         dm = res.get("algoliaDataMap") or {}
-        window_meta["total_offers"] = len(dm)
         # Map category item -> start/end dates
         date_by_oid: dict[str, tuple[str | None, str | None]] = {}
         for cat in res.get("categories") or []:
@@ -229,8 +226,7 @@ def _fetch_aldi_offer_wines(path: str) -> tuple[dict[str, dict[str, Any]], dict[
                     "cat_start_date": c_start,
                     "cat_end_date": c_end,
                 }
-        window_meta["wine_offers"] = len(offers)
-    return offers, window_meta
+    return offers
 
 
 def _normalize_aldi_hit(
@@ -240,7 +236,6 @@ def _normalize_aldi_hit(
     wine_type_hint: str | None,
     today_nl: str,
     offer_override: dict[str, Any] | None = None,
-    upcoming_offer: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     oid = str(hit.get("objectID") or "").strip()
     title = str(hit.get("name") or "").strip()
@@ -304,20 +299,8 @@ def _normalize_aldi_hit(
     upcoming_bonus = None
 
     if is_mb:
-        # For multibuy offers like "2 VOOR €7.98", emit effective per-bottle price cleanly if it's a future offer
         if is_future:
-            upcoming_bonus = {
-                "price_eur": mb_eff or price_val,
-                "bundle_price_eur": price_val,
-                "start_date": valid_from,
-                "end_date": valid_until,
-                "discount_desc": mb_desc or promo_tag,
-                "is_multibuy": True,
-                "min_qualifying_qty": min_qty,
-                "multibuy_effective_unit_eur": mb_eff,
-            }
-            price_eur = mb_eff or price_val
-            regular_price = mb_eff or price_val
+            price_eur = regular_price = strike_val or mb_eff or price_val
             is_mb = False
             min_qty = 1
             mb_desc = None
@@ -347,49 +330,6 @@ def _normalize_aldi_hit(
                 "min_qualifying_qty": 1,
                 "multibuy_effective_unit_eur": None,
             }
-    elif offer_override and is_future:
-        # Promo-only wine appearing in next week's offers without strikePrice
-        upcoming_bonus = {
-            "price_eur": price_val,
-            "start_date": valid_from,
-            "end_date": valid_until,
-            "discount_desc": promo_tag or "ALDI Aanbieding",
-            "is_multibuy": False,
-            "min_qualifying_qty": 1,
-            "multibuy_effective_unit_eur": None,
-        }
-
-    # Attach explicit next-week offer if matched onto an existing regular catalogue item
-    if upcoming_offer and not upcoming_bonus:
-        u_hit = upcoming_offer["hit"]
-        u_cp = u_hit.get("currentPrice") or {}
-        u_price = round(float(u_cp.get("priceValue") or 0), 2)
-        u_ptl = u_cp.get("priceTagLabels") or {}
-        u_tag = " ".join(str(u_ptl.get(k) or "").strip() for k in ("promoText1", "promoText2") if u_ptl.get(k)).strip()
-        if u_price > 0:
-            u_is_mb = False
-            u_qty = 1
-            u_eff = None
-            u_desc = u_tag or "ALDI Aanbieding"
-            m_uv = re.search(r"\b(\d+)\s+voor\b", u_tag, re.I)
-            if m_uv:
-                q = int(m_uv.group(1))
-                if q > 1:
-                    u_is_mb = True
-                    u_qty = q
-                    u_eff = round(u_price / q, 2)
-                    u_desc = f"{q} voor €{u_price:.2f}"
-            upcoming_bonus = {
-                "price_eur": u_eff or u_price,
-                "start_date": upcoming_offer.get("cat_start_date") or _ts_to_nl_date(u_cp.get("validFrom")),
-                "end_date": upcoming_offer.get("cat_end_date") or _ts_to_nl_date(u_cp.get("validUntil")),
-                "discount_desc": u_desc,
-                "is_multibuy": u_is_mb,
-                "min_qualifying_qty": u_qty,
-                "multibuy_effective_unit_eur": u_eff,
-            }
-            if u_is_mb:
-                upcoming_bonus["bundle_price_eur"] = u_price
 
     sales_unit = (hit.get("salesUnit") or "").strip() or None
     vol_ml, is_multipack = parse_volume_ml(sales_unit, title)
@@ -527,16 +467,9 @@ def fetch_aldi_wines(
     if include_fortified:
         cat_paths.append(ALDI_FORTIFIED_PAGE)
 
-    def _safe_next_offers() -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
-        try:
-            return _fetch_aldi_offer_wines(ALDI_OFFERS_NEXT_PAGE)
-        except Exception as exc:
-            return {}, {"path": ALDI_OFFERS_NEXT_PAGE, "error": str(exc)}
-
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(cat_paths) + 3))) as pool:
         cat_futs = {path: pool.submit(_fetch_aldi_category_hits, path) for path in cat_paths}
-        cur_off_fut = pool.submit(_fetch_aldi_offer_wines, ALDI_OFFERS_CURRENT_PAGE)
-        next_off_fut = pool.submit(_safe_next_offers)
+        cur_off_fut = pool.submit(_fetch_aldi_offer_wines)
         ham_cards_fut = (
             pool.submit(discover_hamersma_cards, "Aldi", True)
             if (not skip_hamersma and cached_records)
@@ -590,9 +523,7 @@ def fetch_aldi_wines(
                 if not hint_by_oid.get(oid):
                     hint_by_oid[oid] = "fortified" if not re.search(r"vruchtenwijn|gl[uü]hwein", nm, re.I) else "other"
 
-        # 2. Current & next-week offers
-        cur_offers, cur_offer_meta = cur_off_fut.result()
-        next_offers, next_offer_meta = next_off_fut.result()
+        cur_offers = cur_off_fut.result()
 
         ham_cards = ham_cards_fut.result() if ham_cards_fut is not None else None
         hamersma_records: list[dict[str, Any]] = []
@@ -600,21 +531,12 @@ def fetch_aldi_wines(
             hamersma_records, hamersma_meta = ham_fut.result()
 
     # Add offer-only wines (e.g. promotional/seasonal wines not in permanent /producten/wijn/).
-    # For Aldi multi-variant promo cards whose objectID is '9' + an existing regular SKU,
-    # map next-week promos onto the base SKU (and skip duplicating an already-priced current promo).
-    upcoming_by_oid: dict[str, dict[str, Any]] = dict(next_offers)
-    offer_only_oids: set[str] = set()
-    for oid, off in list(cur_offers.items()) + list(next_offers.items()):
-        if oid in hits_by_oid:
-            continue
-        if oid.startswith("9") and len(oid) >= 7 and oid[1:] in hits_by_oid:
-            base_oid = oid[1:]
-            if oid in next_offers and base_oid not in upcoming_by_oid:
-                upcoming_by_oid[base_oid] = off
+    # A promo card's objectID can be '9' + the SKU of a wine already listed: skip those.
+    for oid, off in cur_offers.items():
+        if oid in hits_by_oid or (oid.startswith("9") and len(oid) >= 7 and oid[1:] in hits_by_oid):
             continue
         hits_by_oid[oid] = off["hit"]
         subs_by_oid.setdefault(oid, []).append("Aanbieding")
-        offer_only_oids.add(oid)
 
     # Normalize all aldi.nl records
     aldi_records: list[dict[str, Any]] = []
@@ -625,8 +547,7 @@ def fetch_aldi_wines(
             subcategories=subs_by_oid.get(oid, []),
             wine_type_hint=hint_by_oid.get(oid),
             today_nl=today_nl,
-            offer_override=cur_offers.get(oid) or (next_offers.get(oid) if oid in offer_only_oids else None),
-            upcoming_offer=upcoming_by_oid.get(oid) if oid not in offer_only_oids else None,
+            offer_override=cur_offers.get(oid),
         )
         if rec is not None:
             aldi_records.append(rec)
