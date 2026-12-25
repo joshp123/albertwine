@@ -71,6 +71,7 @@ const reviewsText = (n) => `${formatReviewsShort(n)} reviews`;
 let appState = createInitialState(loadPersistedStores(), loadPersistedSaved());
 let lastSavedSummary = null;
 let lastVm = null;
+let lastListedBasket = null;
 let lastChartKey = "";
 let lastStoreDomKey = "";
 let extraWinesPromise = null;
@@ -1086,16 +1087,13 @@ function renderTableAndMobile(vm) {
     const originParts = wineOriginParts(w);
     const sm = getDisplayStoreMeta(w);
     const detailKey = getListingKey(w);
-    const isSel = appState.detailBottleKey === detailKey;
-    const isHov = currentHoverKey === detailKey;
     const priceModel = winePriceModel(w);
     const otherStores = wineOtherStores(w);
     const desktopBuyHtml = buyCellHtml(w, { tableSlots: true });
     const mobileBuyHtml = buyCellHtml(w);
 
     const tr = document.createElement("tr");
-    if (isSel) tr.classList.add("is-selected");
-    else if (isHov) tr.classList.add("is-highlighted");
+    if (currentHoverKey === detailKey) tr.classList.add("is-highlighted");
     tr.dataset.sku = detailKey;
     tr.innerHTML = buildDesktopRowInnerHtml({
       imageUrl: w.image_url,
@@ -1140,7 +1138,7 @@ function renderTableAndMobile(vm) {
     tbody.appendChild(tr);
 
     const mr = document.createElement("article");
-    mr.className = `m-row${isSel ? " is-selected" : ""}`;
+    mr.className = "m-row";
     mr.dataset.sku = detailKey;
     mr.innerHTML = buildMobileCardInnerHtml({
       imageUrl: w.image_url,
@@ -1868,7 +1866,9 @@ function renderBackdropAndScrollLock() {
 function render() {
   document.body.dataset.wineType = appState.wineType;
   const vm = getCachedViewModel(appState);
+  const listIsCurrent = vm === lastVm && appState.basket === lastListedBasket;
   lastVm = vm;
+  lastListedBasket = appState.basket;
   lastSavedSummary = getCachedSavedSummary(appState);
 
   renderTypeNav(vm);
@@ -1889,7 +1889,10 @@ function render() {
     chart.updateVisuals(appState, vm);
   }
 
-  renderTableAndMobile(vm);
+  if (!listIsCurrent) renderTableAndMobile(vm);
+  for (const row of document.querySelectorAll("#wine-tbody tr, .m-row")) {
+    row.classList.toggle("is-selected", row.dataset.sku === appState.detailBottleKey);
+  }
   renderBasketDock();
   renderDetailDrawer(vm);
   renderClusterSheet();
