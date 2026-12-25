@@ -381,6 +381,9 @@ async def collect(
 
         if need_pdp:
             fetched_details = await devtools.evaluate(f"({FAST_DETAIL_JS})({json.dumps(need_pdp)})")
+            failed = [det["error"] for det in fetched_details.values() if "error" in det]
+            if failed:
+                print(f"  [ocado] {len(failed)} of {len(need_pdp)} product pages failed, the first with {failed[0]}", file=sys.stderr)
             for row in rows:
                 sku = str(row["sku"])
                 if sku in fetched_details:

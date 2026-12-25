@@ -82,11 +82,11 @@ def collect_gb_beer(
     elif store == "ms_uk":
         from albertwine.stores.gb.ms import collect
 
-        raw_rows = collect(cached_records=cached_records, daily_refresh=daily_refresh)
+        raw_rows = collect(cached_records=cached_records)
     elif store == "waitrose_uk":
         from albertwine.stores.gb.waitrose import collect
 
-        raw_rows = collect(cached_records=cached_records, daily_refresh=daily_refresh)
+        raw_rows = collect(cached_records=cached_records)
     elif store == "sainsburys_uk":
         from albertwine.stores.gb.sainsburys_cffi import scrape
 

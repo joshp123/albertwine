@@ -2,8 +2,8 @@
 
 Discovers Waitrose's browse category IDs from `__NEXT_DATA__`, paginates the public
 `/productcontent/browse/-1` JSON API with `size=100` concurrently, and reuses static
-PDP metadata (ABV, origin, brewer, canonical URL) from delta history for unchanged
-SKUs while fetching PDPs concurrently for new or changed SKUs.
+PDP metadata (ABV, origin, brewer, canonical URL) from delta history, fetching PDPs only
+for new or changed SKUs.
 """
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from typing import Any
 
 from curl_cffi import requests as cffi_requests
 
-from albertwine.stores.common import select_refresh_skus
 from albertwine.stores.gb.catalogue import first_match, money, normalized
 
 STORE = "waitrose_uk"
@@ -88,7 +87,6 @@ def collect(
     *,
     cached_records: dict[str, dict[str, Any]] | None = None,
     workers: int = 2,
-    daily_refresh: bool = True,
 ) -> list[dict[str, Any]]:
     tls = threading.local()
 
@@ -175,10 +173,7 @@ def collect(
         for sku, product in products.items():
             unique.setdefault(sku, (product, category))
 
-    mandatory_pdp: list[tuple[str, dict[str, Any], str]] = []
-    cached_rows: dict[str, dict[str, Any]] = {}
-    incomplete_cached: list[str] = []
-    complete_cached: list[str] = []
+    need_pdp: list[tuple[str, dict[str, Any], str]] = []
     rows_by_sku: dict[str, dict[str, Any]] = {}
 
     for sku, (product, category) in unique.items():
@@ -190,67 +185,31 @@ def collect(
             and prev.get("title") == product.get("name")
             and (prev.get("size") or "") == (product.get("size") or "")
         ):
-            fallback_url = f"{BASE}/ecom/products/product/{product['id']}"
-            prev_url = prev.get("product_url") or fallback_url
-            cached_row = _normalize_from_parts(
+            rows_by_sku[sku] = _normalize_from_parts(
                 product,
                 category,
                 abv=prev.get("abv"),
                 origin=prev.get("origin"),
                 brewer=prev.get("brewer"),
-                url=prev_url,
-                detail_oos=False,
+                url=prev["product_url"],
             )
-            cached_rows[sku] = cached_row
-            rows_by_sku[sku] = cached_row
-            if (
-                prev.get("abv") is None
-                or not prev.get("origin")
-                or "/ecom/products/product/" in prev_url
-            ):
-                incomplete_cached.append(sku)
-            else:
-                complete_cached.append(sku)
         else:
-            mandatory_pdp.append((sku, product, category))
+            need_pdp.append((sku, product, category))
 
-    refresh_skus = (
-        select_refresh_skus(
-            incomplete_cached,
-            complete_cached,
-            incomplete_budget=6,
-            revalidate_period_days=14,
-            revalidate_budget=8,
-        )
-        if (cached_records and daily_refresh)
-        else set()
-    )
-    need_pdp = mandatory_pdp + [(sku, unique[sku][0], unique[sku][1]) for sku in sorted(refresh_skus)]
     throttled = threading.Event()
 
     def _fetch_pdp(item: tuple[str, dict[str, Any], str]) -> tuple[str, dict[str, Any]]:
         sku, product, category = item
         time.sleep(0.15)
         if throttled.is_set():
-            if sku in cached_rows:
-                return sku, cached_rows[sku]
             raise RuntimeError(f"Waitrose PDP fetch aborted after throttle for {sku}")
         url = f"{BASE}/ecom/products/product/{product['id']}"
-        try:
-            r = _sess().get(url, headers=HEADERS, timeout=25)
-            if r.status_code in (403, 429, 503):
-                throttled.set()
-                if sku in cached_rows:
-                    return sku, cached_rows[sku]
-                raise RuntimeError(f"Waitrose PDP HTTP {r.status_code} on {url}")
-            if r.status_code != 200:
-                raise RuntimeError(f"Waitrose PDP HTTP {r.status_code} on {url}")
-            props = _extract_next_props(url, r.text)
-        except Exception:
-            if sku in cached_rows:
-                throttled.set()
-                return sku, cached_rows[sku]
-            raise
+        r = _sess().get(url, headers=HEADERS, timeout=25)
+        if r.status_code in (403, 429, 503):
+            throttled.set()
+        if r.status_code != 200:
+            raise RuntimeError(f"Waitrose PDP HTTP {r.status_code} on {url}")
+        props = _extract_next_props(url, r.text)
         detail = props["product"]
         canon_m = CANONICAL_RE.search(r.text)
         canonical = canon_m.group(1) if canon_m else url

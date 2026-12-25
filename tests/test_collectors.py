@@ -271,16 +271,16 @@ def test_select_refresh_skus_retries_incomplete_and_rotates() -> None:
     assert sum(1 for s in day1 if s.startswith("inc-")) == 20
     assert 1 <= sum(1 for s in day1 if s.startswith("ok-")) <= 15
 
-    # Rotates across days so 100% of Waitrose (206 complete, budget=8) and Ocado (561 complete, budget=15) get covered
+    # Rotates across days so 100% of a small shop (206 complete, budget=8) and Ocado (561 complete, budget=15) get covered
     base = date(2026, 12, 1)
-    waitrose_complete = [f"w-{i:04d}" for i in range(206)]
-    seen_waitrose: set[str] = set()
+    small_complete = [f"w-{i:04d}" for i in range(206)]
+    seen_small: set[str] = set()
     for offset in range(26):
         d = (base + timedelta(days=offset)).isoformat()
-        seen_waitrose.update(
-            select_refresh_skus([], waitrose_complete, day=d, incomplete_budget=6, revalidate_period_days=14, revalidate_budget=8)
+        seen_small.update(
+            select_refresh_skus([], small_complete, day=d, incomplete_budget=6, revalidate_period_days=14, revalidate_budget=8)
         )
-    assert seen_waitrose == set(waitrose_complete)
+    assert seen_small == set(small_complete)
 
     ocado_complete = [f"o-{i:04d}" for i in range(561)]
     seen_ocado: set[str] = set()

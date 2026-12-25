@@ -12,6 +12,7 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import re
+import sys
 import threading
 import urllib.parse
 from typing import Any
@@ -294,6 +295,8 @@ def _collect_rows(
                 tls.s = s
             return s
 
+        failed: list[Any] = []
+
         def _worker(row: dict[str, Any]) -> tuple[str, dict[str, Any]]:
             sku = row["sku"]
             if throttled.is_set():
@@ -303,6 +306,8 @@ def _collect_rows(
             except Exception as exc:
                 det = {"error": str(exc)}
             err = det.get("error")
+            if err is not None:
+                failed.append(err)
             if err in (403, 429, 503):
                 throttled.set()
             if err is not None and sku in cached_details:
@@ -322,6 +327,8 @@ def _collect_rows(
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(need_pdp)))) as pool:
             for sku, det in pool.map(_worker, need_pdp):
                 rows_by_sku[sku]["details"] = det
+        if failed:
+            print(f"  [asda] {len(failed)} of {len(need_pdp)} product pages failed, the first with {failed[0]}", file=sys.stderr)
 
     return list(rows_by_sku.values())
 

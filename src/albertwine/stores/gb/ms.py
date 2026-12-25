@@ -17,7 +17,6 @@ from urllib.parse import quote, urlencode, urljoin
 
 from curl_cffi import requests as cffi_requests
 
-from albertwine.stores.common import select_refresh_skus
 from albertwine.stores.gb.catalogue import first_match, money, normalized
 
 STORE = "ms_uk"
@@ -139,7 +138,6 @@ def collect(
     *,
     cached_records: dict[str, dict[str, Any]] | None = None,
     workers: int = 2,
-    daily_refresh: bool = True,
 ) -> list[dict[str, Any]]:
     tls = threading.local()
 
@@ -225,11 +223,8 @@ def collect(
     if not any(product.get("price") for product, _ in unique.values()):
         raise RuntimeError(f"M&S returned no shelf prices for {FOODHALL}")
 
-    # Determine which SKUs can reuse static PDP metadata vs need live PDP fetch
-    mandatory_pdp: list[tuple[str, dict[str, Any], str]] = []
-    cached_rows: dict[str, dict[str, Any]] = {}
-    incomplete_cached: list[str] = []
-    complete_cached: list[str] = []
+    # A product page adds the strength, origin and brewer, which don't change: only read new ones.
+    need_pdp: list[tuple[str, dict[str, Any], str]] = []
     rows_by_sku: dict[str, dict[str, Any]] = {}
 
     for sku, (product, category) in unique.items():
@@ -256,69 +251,37 @@ def collect(
             and (prev.get("size") or "") == expected_size
             and prev.get("unit_ml") is not None
         ):
-            size = prev.get("size") or expected_size
-            abv = prev.get("abv")
-            origin = prev.get("origin")
-            brewer = prev.get("brewer")
             row = _normalize_from_parts(
                 product,
                 category,
-                size=size,
-                abv=abv,
-                origin=origin,
-                brewer=brewer,
+                size=expected_size,
+                abv=prev.get("abv"),
+                origin=prev.get("origin"),
+                brewer=prev.get("brewer"),
             )
             # Preserve exact description-derived pack_count / unit_ml / volume_l if weight omitted pack count
             if row.get("pack_count") != prev.get("pack_count") or row.get("unit_ml") != prev.get("unit_ml"):
                 row["pack_count"] = prev["pack_count"]
                 row["unit_ml"] = prev["unit_ml"]
                 row["volume_l"] = prev.get("volume_l")
-            cached_rows[sku] = row
             rows_by_sku[sku] = row
-            if abv is None or not origin:
-                incomplete_cached.append(sku)
-            else:
-                complete_cached.append(sku)
         else:
-            mandatory_pdp.append((sku, product, category))
+            need_pdp.append((sku, product, category))
 
-    refresh_skus = (
-        select_refresh_skus(
-            incomplete_cached,
-            complete_cached,
-            incomplete_budget=8,
-            revalidate_period_days=14,
-            revalidate_budget=8,
-        )
-        if (cached_records and daily_refresh)
-        else set()
-    )
-    need_pdp = mandatory_pdp + [(sku, unique[sku][0], unique[sku][1]) for sku in sorted(refresh_skus)]
     throttled = threading.Event()
 
     def _fetch_pdp(item: tuple[str, dict[str, Any], str]) -> tuple[str, dict[str, Any]]:
         sku, product, category = item
         time.sleep(0.15)
         if throttled.is_set():
-            if sku in cached_rows:
-                return sku, cached_rows[sku]
             raise RuntimeError(f"M&S PDP fetch aborted after throttle for {sku}")
         url = urljoin(BASE, product["seoUrl"])
-        try:
-            r = _sess().get(url, headers=HEADERS, timeout=25)
-            if r.status_code in (403, 429, 503):
-                throttled.set()
-                if sku in cached_rows:
-                    return sku, cached_rows[sku]
-                raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
-            if r.status_code != 200:
-                raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
-            detail = _extract_view_model(url, r.text)
-        except Exception:
-            if sku in cached_rows:
-                throttled.set()
-                return sku, cached_rows[sku]
-            raise
+        r = _sess().get(url, headers=HEADERS, timeout=25)
+        if r.status_code in (403, 429, 503):
+            throttled.set()
+        if r.status_code != 200:
+            raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
+        detail = _extract_view_model(url, r.text)
         description = " ".join(filter(None, (detail.get("description"), detail.get("descriptionExpanded"))))
         size, abv, origin, brewer = product_details(product, description)
         return sku, _normalize_from_parts(
