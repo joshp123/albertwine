@@ -35,7 +35,7 @@ def test_wine_export_drops_unrated_and_keeps_gall_ah_separate(tmp_path: Path) ->
             "regular_price_eur": 7.99,
             "is_offer": True,
             "discount_desc": "Bonus",
-            "web_path": "/producten/product/wi9001",
+            "product_url": "https://www.ah.nl/producten/product/wi9001",
         },
         ("ah", "wine", "5001"): {
             "store": "ah",
@@ -158,7 +158,7 @@ def test_wine_export_keeps_card_only_discount_separate_from_shelf_price_and_pres
             "is_offer": True,
             "promo_eligibility": "GALL_CARD",
             "discount_desc": "10% Gall & Gall Kaartkorting",
-            "web_path": "/producten/product/wi421907",
+            "product_url": "https://www.ah.nl/producten/product/wi421907",
         },
         ("dekamarkt", "wine", "6553"): {
             "store": "dekamarkt",
@@ -317,7 +317,7 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
             "bonus_start_date": "2026-12-01",
             "bonus_end_date": "2026-12-06",
             "discount_desc": "Bonus",
-            "web_path": "/producten/product/wi10",
+            "product_url": "https://www.ah.nl/producten/product/wi10",
         },
         ("ah", "beer", "11"): {
             "store": "ah",

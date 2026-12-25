@@ -38,10 +38,10 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from albertwine.export_common import atomic_write_json
 from albertwine.stores.common import (  # noqa: E402
     amsterdam_today,
     amsterdam_today_date,
-    atomic_write_json,
     detect_alcohol_free,
     http_request,
     infer_wine_type,

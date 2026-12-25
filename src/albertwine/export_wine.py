@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import datetime as dt
-import json
-import os
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from albertwine.delta import amsterdam_today, default_data_dir, default_repo_root, replay_deltas
+from albertwine.delta import amsterdam_today, replay_deltas
+from albertwine.export_common import atomic_write_json, clean_text_separators, freshness_by_store, utcnow
 
 SUPERMARKETS = {
     "ah",
@@ -71,17 +69,6 @@ def normalize_country(val: str | None) -> str | None:
     return DUTCH_COUNTRIES.get(s.lower(), s)
 
 
-def atomic_write_json(path: Path, payload: Any, *, compact: bool = False) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    if compact:
-        text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    else:
-        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
-
-
 def style_to_id(color: str, style_label: str | None) -> str | None:
     if not style_label:
         return None
@@ -119,25 +106,13 @@ def is_valid_volume(vol_ml: int | None, title: str) -> bool:
     return False
 
 
-def _clean_promo(text: str | None) -> str | None:
-    if not text:
-        return None
-    s = str(text).strip()
-    for ch in ("·", "•", "‣", "∙", "●", "・"):
-        s = s.replace(ch, ",")
-    s = s.replace(" | ", ": ")
-    return s.strip() or None
-
-
 def build_wine_site(
     *,
-    data_dir: Path | None = None,
-    out_dir: Path | None = None,
+    data_dir: Path,
+    out_dir: Path,
     today_nl: str | None = None,
 ) -> dict[str, Any]:
     """Replay `data/listings` + `data/matches` and write Albert Wine static JSON."""
-    data_dir = data_dir or default_data_dir()
-    out_dir = out_dir or (default_repo_root() / "sites" / "albertwine" / "data")
     today_nl = today_nl or amsterdam_today()
 
     listings, store_freshness = replay_deltas(data_dir / "listings", drink="wine")
@@ -160,15 +135,11 @@ def build_wine_site(
 
         color = (c.get("color") or raw.get("wine_type") or "other").lower()
         price = raw.get("price_eur")
-        if price is None and raw.get("price_now_cents") is not None:
-            price = round(float(raw["price_now_cents"]) / 100.0, 2)
         if not price or float(price) <= 0:
             continue
         price = round(float(price), 2)
 
         reg = raw.get("regular_price_eur") or raw.get("price_was_eur")
-        if reg is None and raw.get("price_was_cents") is not None:
-            reg = round(float(raw["price_was_cents"]) / 100.0, 2)
         reg = round(float(reg), 2) if reg and float(reg) > price else None
 
         bonus_start = raw.get("bonus_start_date")
@@ -180,7 +151,7 @@ def build_wine_site(
         promo_text = raw.get("discount_desc") or raw.get("multibuy_desc")
         if st != "makro":
             promo_text = c.get("promo_english") or promo_text
-        promo_label = _clean_promo(promo_text)
+        promo_label = clean_text_separators(promo_text)
         upcoming_bonus = raw.get("upcoming_bonus")
 
         promo_elig = (raw.get("promo_eligibility") or "").upper()
@@ -221,8 +192,6 @@ def build_wine_site(
             if reg and reg > price + 0.001:
                 card_price = price
                 price = reg
-            elif raw.get("card_price_eur") is not None and float(raw["card_price_eur"]) < price - 0.001:
-                card_price = round(float(raw["card_price_eur"]), 2)
             reg = None
             is_offer = False
             is_multibuy = False
@@ -237,40 +206,31 @@ def build_wine_site(
         vid = c.get("vivino_wine_id")
         rating = c.get("vivino_rating")
         rcount = c.get("vivino_ratings_count") or 0
-        if vid is not None and (rating is None or float(rating) <= 0):
-            rating = None
-        else:
-            rating = round(float(rating), 2) if rating is not None else None
+        rating = round(float(rating), 2) if rating else None
 
         match_status = "matched" if vid else ("private_label" if c.get("own_label") else "unmatched")
         # Keep gall_ah listings under Albert Heijn (their actual storefront, URL, and basket)
         store_out = "ah" if st == "gall_ah" else st
-        ah_sku = int(sku) if st in ("ah", "gall_ah") and sku.isdigit() else (raw.get("ah_sku") if st == "ah" else None)
-        url = raw.get("product_url") or (f"https://www.ah.nl{raw['web_path']}" if raw.get("web_path") else None)
-        img = raw.get("image_url") or raw.get("primary_image_url")
+        ah_sku = int(sku) if st in ("ah", "gall_ah") else None
 
-        raw_grapes = [str(g) for g in c.get("vivino_grapes") if g] if isinstance(c.get("vivino_grapes"), list) else []
-        main_grape = c.get("main_grape") if isinstance(c.get("main_grape"), str) else None
-        if not main_grape and len(raw_grapes) == 1:
-            main_grape = raw_grapes[0]
-        if main_grape and main_grape in raw_grapes:
-            ordered_grapes = [main_grape] + [g for g in raw_grapes if g != main_grape]
-        else:
-            ordered_grapes = list(raw_grapes)
+        grapes = c.get("vivino_grapes") or []
+        main_grape = grapes[0] if len(grapes) == 1 else c.get("main_grape")
+        if main_grape in grapes:
+            grapes = [main_grape] + [g for g in grapes if g != main_grape]
 
-        multibuy_desc = _clean_promo(raw.get("multibuy_desc") or promo_label) if is_multibuy else None
+        multibuy_desc = clean_text_separators(raw.get("multibuy_desc") or promo_label) if is_multibuy else None
         regular_out = reg if (reg and reg > price) else price
         promo_out = price if (is_offer and not is_multibuy and reg and reg > price) else None
 
         row: dict[str, Any] = {
             "sku": int(sku) if sku.isdigit() else sku,
             "ah_sku": ah_sku,
-            "title": raw.get("title") or raw.get("name") or "",
-            "brand": raw.get("brand") or raw.get("producer") or c.get("vivino_winery"),
+            "title": raw["title"],
+            "brand": raw.get("brand") or c.get("vivino_winery"),
             "store": store_out,
             "price_branch": raw.get("price_branch"),
             "wine_type": color,
-            "size": raw.get("size") or raw.get("sales_unit_size") or f"{vol} ml",
+            "size": raw.get("size") or f"{vol} ml",
             "volume_ml": vol,
             "is_standard_75cl": is_75cl,
             "price_eur": price,
@@ -292,26 +252,25 @@ def build_wine_site(
             "min_qualifying_qty": raw.get("min_qualifying_qty"),
             "online_min_order_qty": raw.get("online_min_order_qty"),
             "multibuy_effective_unit_eur": raw.get("multibuy_effective_unit_eur"),
-            "image_url": img,
-            "product_url": url,
+            "image_url": raw.get("image_url"),
+            "product_url": raw.get("product_url"),
             "match_status": match_status,
             "vivino_wine_id": int(vid) if vid else None,
             "vivino_name": c.get("vivino_name"),
             "winery": c.get("vivino_winery"),
             "region": c.get("vivino_region") or raw.get("region"),
             "country": c.get("vivino_country") or normalize_country(raw.get("country")),
-            "grapes": ordered_grapes or None,
+            "grapes": grapes or None,
             "main_grape": main_grape,
             "rating": rating,
             "ratings_count": int(rcount) if rcount else 0,
             "style_id": style_to_id(color, c.get("style")),
-            "style_label": _clean_promo(c.get("style")),
+            "style_label": clean_text_separators(c.get("style")),
             "taste_note": c.get("taste_note"),
             "confidence": c.get("confidence"),
         }
         row = {k: v for k, v in row.items() if v is not None and v is not False}
         row["is_standard_75cl"] = is_75cl
-        row["match_status"] = match_status
         raw_rows.append(row)
 
     def chart_eligible(w: dict[str, Any]) -> bool:
@@ -357,11 +316,7 @@ def build_wine_site(
             if w["store"] in SUPERMARKETS:
                 sup_dedup[wt].add((w["vivino_wine_id"], w.get("volume_ml")))
 
-    now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    freshness_out = {
-        st: {k: v for k, v in info.items() if k not in ("store", "drink")}
-        for (st, _dr), info in sorted(store_freshness.items())
-    }
+    now_iso = utcnow()
     summary = {
         "generated_at": now_iso,
         "total_active_skus": len(raw_rows),
@@ -375,7 +330,7 @@ def build_wine_site(
             wt: {st: cnt for st, cnt in sorted(c.items()) if st not in SUPERMARKETS}
             for wt, c in sorted(store_elig.items())
         },
-        "store_freshness": freshness_out,
+        "store_freshness": freshness_by_store(store_freshness),
         "frontier_skus": len(tier1),
         "supermarket_skus": len(tier2),
         "extra_skus": len(ext_rows),
@@ -385,5 +340,5 @@ def build_wine_site(
     atomic_write_json(out_dir / "wines-supermarkets.json", {"generated_at": now_iso, "wines": tier2}, compact=True)
     atomic_write_json(out_dir / "wines-extra.json", {"generated_at": now_iso, "wines": ext_rows}, compact=True)
     atomic_write_json(out_dir / "wines.json", {"generated_at": now_iso, "wines": sup_rows}, compact=True)
-    atomic_write_json(out_dir / "summary.json", summary, compact=False)
+    atomic_write_json(out_dir / "summary.json", summary)
     return summary
