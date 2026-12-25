@@ -85,7 +85,7 @@ albertwine build --site all
 - Collecting needs Python 3.11 or later; `pip install` brings the three libraries it uses.
 - **Picnic NL:** requires `PICNIC_TOKEN_FILE`. Without it Picnic counts as a failed shop.
 - **Tesco and Ocado:** need Chrome or Chromium, and a display (or Xvfb).
-- **Public search credentials:** Vivino's client-side Algolia search key is discovered dynamically from Vivino's web bundle (or set via `VIVINO_ALGOLIA_APP_ID` / `VIVINO_ALGOLIA_API_KEY`). Untappd's public read-only client search key is overridable via `UNTAPPD_ALGOLIA_APP_ID` / `UNTAPPD_ALGOLIA_API_KEY`.
+- **Vivino and Untappd:** the search keys are their own public ones; nothing to set up.
 
 ## Testing & checks
 

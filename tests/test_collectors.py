@@ -148,14 +148,14 @@ def test_classify_leaves_failed_wines_for_the_next_run(monkeypatch: Any, tmp_pat
     monkeypatch.setenv("ALBERTWINE_LLM_MODEL", "test-model")
     monkeypatch.setenv("ALBERTWINE_LLM_API_KEY", "test-key")
 
-    def fake_search(query: str, **_kw: Any) -> list[dict[str, Any]]:
+    def fake_search(query: str, _hits: int) -> list[dict[str, Any]]:
         if query == "Test Wine 4":
             raise TimeoutError("simulated timeout")
         return []
 
     monkeypatch.setattr(vivino, "discover_algolia_config", lambda: ("app", "key", "index"))
     monkeypatch.setattr(vivino, "fetch_grapes_catalog", lambda: {})
-    monkeypatch.setattr(vivino, "search", fake_search)
+    monkeypatch.setattr(vivino, "_search", fake_search)
 
     def fake_llm(payload: list[dict[str, Any]], **kwargs: Any) -> list[dict[str, Any]]:
         if any(item["sku"] == "2" for item in payload):
