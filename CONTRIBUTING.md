@@ -4,6 +4,15 @@ Contributions are welcome, especially store collector fixes, new retailers, and 
 
 ## Local setup
 
+With Nix + [devenv](https://devenv.sh) (recommended — provides Python 3.13, Node, esbuild, brotli, pytest, Playwright, and enables `.githooks` automatically):
+
+```sh
+devenv shell
+albertwine build --site all
+```
+
+Or with a standard Python virtualenv:
+
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"

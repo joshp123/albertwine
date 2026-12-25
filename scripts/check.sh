@@ -22,7 +22,9 @@ if git diff --cached --name-only | grep -qE '^sites/[^/]+/data/'; then
 fi
 
 PYTHON="${PYTHON:-python3}"
-if [[ -x "$ROOT/.venv/bin/python" ]]; then
+if [[ -x "$ROOT/.devenv/profile/bin/python3" ]]; then
+  PYTHON="$ROOT/.devenv/profile/bin/python3"
+elif [[ -x "$ROOT/.venv/bin/python" ]]; then
   PYTHON="$ROOT/.venv/bin/python"
 fi
 
@@ -34,7 +36,7 @@ if [[ "$MODE" == "--fast" ]]; then
   if command -v node >/dev/null 2>&1; then
     node --test sites/albertwine/test/core.test.mjs sites/beerculator/test/core.test.mjs
   else
-    echo "warn: node not on PATH; run inside nix develop to run JS unit tests" >&2
+    echo "warn: node not on PATH; run inside devenv shell to run JS unit tests" >&2
   fi
   if "$PYTHON" -c 'import pytest' 2>/dev/null; then
     "$PYTHON" -m pytest -q --ignore=tests/test_drawer_ui.py
@@ -44,11 +46,11 @@ fi
 
 # --full: build both sites, check design tokens + generated contracts, JS tests, and full pytest suite
 if ! command -v node >/dev/null 2>&1; then
-  echo "ERROR: node not on PATH; run inside nix develop (or set PATH to include node)." >&2
+  echo "ERROR: node not on PATH; run inside devenv shell (or set PATH to include node)." >&2
   exit 1
 fi
 if ! "$PYTHON" -c 'import pytest' 2>/dev/null; then
-  echo "ERROR: pytest not available in $PYTHON; run inside nix develop or activate a venv." >&2
+  echo "ERROR: pytest not available in $PYTHON; run inside devenv shell or activate a venv." >&2
   exit 1
 fi
 "$PYTHON" -m albertwine.cli build --site all >/dev/null
