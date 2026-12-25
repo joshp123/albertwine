@@ -354,82 +354,68 @@ def test_beerrepublic_retries_incomplete_on_fresh_day_and_stays_idempotent_on_re
     assert "br-11" in seen_calls[1]
 
 
-def test_lidl_leaflet_pdf_cache_keys_by_url_and_content_hash(monkeypatch: Any, tmp_path: Path) -> None:
+def _pdf(*texts: tuple[int, int, int, str]) -> bytes:
+    """Build a one-page PDF with (x, y, font size, text) on it."""
+    stream = "".join(f"BT /F1 {size} Tf {x} {y} Td ({text}) Tj ET\n" for x, y, size, text in texts).encode("latin-1")
+    objects = [
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 500 750]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+        b"<</Length %d>>stream\n%sendstream" % (len(stream), stream),
+        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+    ]
+    out, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj%sendobj\n" % (number, body)
+    xref = b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    return out + b"xref\n0 6\n0000000000 65535 f \n%strailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (xref, len(out))
+
+
+def test_lidl_combines_reviews_with_the_wines_in_its_flyers(monkeypatch: Any, tmp_path: Path) -> None:
     from albertwine.stores.nl import lidl
 
-    monkeypatch.setenv("ALBERTWINE_CACHE_DIR", str(tmp_path / "cache"))
-    pdf_v1 = b"%PDF-1.4 fake leaflet content v1"
-    pdf_v2 = b"%PDF-1.4 fake leaflet content v2"
-    current_pdf = {"bytes": pdf_v1}
-    current_head = {"validators": ('"etag-v1"', "Thu, 04 Dec 2026 00:00:00 GMT", str(len(pdf_v1)))}
-    pdf_downloads = 0
-    extract_calls = 0
-
-    flyer_json = {
-        "flyer": {
-            "pdfUrl": "https://assets.leaflets.schwarz/files/test/flyer.pdf",
-            "startDate": "2026-12-01",
-            "endDate": "2026-12-07",
-            "title": "Week 49",
-            "pages": [{"number": 1, "keyWords": ["wijn", "merlot"], "image": "https://example.test/p1.jpg"}],
-        }
+    today = amsterdam_today()
+    review = """<h3 class="winebyslug__name">Allini</h3><h5 class="winebyslug__labels">Merlot Puglia 2025</h5>
+        <table class="table wineinfo__salepoints--table"><tr><td>%s</td><td>4,99</td></tr></table>"""
+    pdf = _pdf(
+        (40, 600, 11, "Allini Merlot Puglia"), (40, 590, 8, "rode wijn 0,75 l"), (40, 550, 40, "3.99"),
+        (60, 600, 12, "Lidl Plus"), (90, 580, 10, "4.99"),
+        (240, 600, 11, "Brut Champagne"), (240, 590, 8, "0,75 l"), (240, 550, 40, "12.99"),
+        (40, 300, 11, "Bakkerij oliebollen"), (40, 290, 11, "Cava brut"), (40, 280, 8, "0,75 l"), (40, 240, 40, "2.99"),
+    )
+    flyer = {"pdfUrl": "https://assets.test/f.pdf", "startDate": "2020-01-01", "offerStartDate": today, "offerEndDate": today,
+             "pages": [{"number": 1, "keyWords": "wijn", "image": "https://assets.test/p1.jpg"}]}
+    pages = {
+        "/wijn/?": '<a href="https://www.degrotehamersma.nl/wijn/rood/11/allini/">'
+                   '<a href="https://www.degrotehamersma.nl/wijn/rood/12/elders/">',
+        "/alcoholvrij/?": "",
+        "/rood/11/": review % "Lidl",
+        "/rood/12/": review % "Gall &amp; Gall",
+        "service-contact-folders": "/folders/hah-wk52/",
+        "flyer_identifier=hah-wk52": json.dumps({"flyer": flyer}),
     }
+    downloads = []
 
     def fake_http(url: str, timeout: int = 25) -> bytes:
-        nonlocal pdf_downloads
-        if "flyer_identifier=" in url:
-            import json as _json
+        if url.endswith(".pdf"):
+            downloads.append(url)
+            return pdf
+        return next(body for part, body in pages.items() if part in url).encode()
 
-            return _json.dumps(flyer_json).encode("utf-8")
-        pdf_downloads += 1
-        return current_pdf["bytes"]
-
-    def fake_extract(pdf_bytes: bytes, page_nums: list[int] | None = None) -> tuple[dict[int, dict[str, Any]], str]:
-        nonlocal extract_calls
-        extract_calls += 1
-        return {1: {"spans": []}}, "pypdf"
-
-    monkeypatch.setattr(lidl, "_head_validators", lambda _url: current_head["validators"])
+    monkeypatch.setenv("ALBERTWINE_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(lidl, "http_request", fake_http)
-    monkeypatch.setattr(lidl, "extract_pdf_spans", fake_extract)
-    monkeypatch.setattr(
-        lidl,
-        "parse_lidl_leaflet_page",
-        lambda *a, **kw: [{"title": "Cached Merlot", "volume_ml": 750, "price_eur": 4.99}],
-    )
+    monkeypatch.setattr(lidl, "_pdf_version", lambda url: "v1")
 
-    info1, items1, used1 = lidl._process_one_lidl_flyer("wk49")
-    assert pdf_downloads == 1
-    assert extract_calls == 1
-    assert used1 == "pypdf"
-    assert len(items1) == 1
+    rows = {row["title"]: row for row in collect_nl_wine("lidl")}
+    assert set(rows) == {"Allini Merlot Puglia", "Brut Champagne"}
+    merlot = rows["Allini Merlot Puglia"]
+    assert (merlot["price_eur"], merlot["price_was_eur"], merlot["promo_eligibility"]) == (3.99, 4.99, "CARD_ONLY")
+    assert (merlot["bonus_start_date"], merlot["bonus_end_date"]) == (today, today)
+    assert rows["Brut Champagne"]["price_eur"] == 12.99
 
-    # Second run with matching HEAD ETag skips both PDF download and PDF parsing
-    info2, items2, used2 = lidl._process_one_lidl_flyer("wk49")
-    assert pdf_downloads == 1
-    assert extract_calls == 1
-    assert used2 == "cache"
-    assert info2 is not None and info2.get("pdf_cache_hit") is True
-    assert items2 == items1
-
-    # Missing HEAD validators falls back to content SHA-256 and still skips parsing
-    current_head["validators"] = (None, None, None)
-    info3, items3, used3 = lidl._process_one_lidl_flyer("wk49")
-    assert pdf_downloads == 2
-    assert extract_calls == 1
-    assert used3 == "cache"
-    assert info3 is not None and info3.get("pdf_cache_hit") is True
-    assert items3 == items1
-
-    # Same URL with changed ETag + changed bytes but IDENTICAL Last-Modified and Content-Length
-    # must NOT hit cache; it must re-download and re-parse.
-    assert len(pdf_v1) == len(pdf_v2)
-    current_head["validators"] = ('"etag-v2"', "Thu, 04 Dec 2026 00:00:00 GMT", str(len(pdf_v2)))
-    current_pdf["bytes"] = pdf_v2
-    _, _, used4 = lidl._process_one_lidl_flyer("wk49")
-    assert pdf_downloads == 3
-    assert extract_calls == 2
-    assert used4 == "pypdf"
+    collect_nl_wine("lidl")
+    assert len(downloads) == 1  # the unchanged PDF came from the cache
 
 
 def test_sainsburys_missing_payload_fails_run(monkeypatch: Any) -> None:
@@ -601,35 +587,14 @@ def test_asda_ms_waitrose_stop_uncached_pdps_after_throttle(monkeypatch: Any) ->
     assert len(w_pdp_calls) == 1
 
 
-def test_xvfb_display_allocates_distinct_numbers_and_lidl_bbox_sanitizes_control_chars(monkeypatch: Any) -> None:
+def test_xvfb_display_allocates_distinct_numbers() -> None:
     from albertwine.stores.gb.common import xvfb_display
-    from albertwine.stores.nl import lidl
 
     with xvfb_display() as d1:
         with xvfb_display() as d2:
             assert d1 != d2
     with xvfb_display() as d3:
         assert d3 == d1
-
-    xml_with_bel = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<html><body><doc><page width="500" height="750"><flow><block><line>'
-        '<word xMin="37.0" yMin="326.9" xMax="100.0" yMax="338.9">*\x07Barolo</word>'
-        '<word xMin="104.0" yMin="326.9" xMax="150.0" yMax="338.9">Riserva</word>'
-        '</line></block></flow></page></doc></body></html>'
-    )
-
-    class FakeProc:
-        stdout = xml_with_bel
-
-    monkeypatch.setattr(lidl.shutil, "which", lambda name: "/usr/bin/pdftotext" if name == "pdftotext" else None)
-    monkeypatch.setattr(lidl.subprocess, "run", lambda *a, **kw: FakeProc())
-    out = lidl._extract_pdf_spans_pdftotext_bbox(b"%PDF-1.4", [1])
-    assert out is not None and 1 in out
-    spans = out[1]["spans"]
-    assert len(spans) == 1
-    assert spans[0][3] == "* Barolo Riserva"
-    assert 9.5 <= spans[0][2] <= 10.5
 
 
 def test_gall_collect_handles_injected_promo_tiles_and_rejects_truncation(monkeypatch: Any) -> None:

@@ -230,7 +230,7 @@ def collect_nl_wine(
     elif store == "lidl":
         from albertwine.stores.nl.lidl import fetch_lidl_wines
 
-        raw_rows, _ = fetch_lidl_wines(cached_records=cached_records)
+        raw_rows = fetch_lidl_wines(cached_records)
     elif store == "hanos":
         from albertwine.stores.nl.hanos import fetch_hanos_wines
 
