@@ -62,7 +62,7 @@ UK_EXPLICIT_BIDS: list[tuple[re.Pattern[str], int, str]] = [
     (re.compile(r"\bmadr[ií]\b(?!.*(?:0\.0|zero|limon))", re.I), 4220038, "uk_madri_4_6"),
     (re.compile(r"\bleffe\s+blond(?:e)?\b(?!.*(?:0\.0|zero|alcohol[- ]?free))", re.I), 6184921, "uk_leffe_blonde_6_0"),
     (re.compile(r"\bbudweiser\b(?!.*(?:budvar|zero|0\.0|alcohol[- ]?free))", re.I), 4672242, "uk_budweiser_4_5"),
-    (re.compile(r"\bblack\s+sheep\b(?!.*(?:milk\s+stout|golden|riggwelter|best\s+bitter|respire|0\.0|zero))", re.I), 23059, "uk_black_sheep_ale"),
+    (re.compile(r"\bblack\s+sheep\b(?!.*(?:milk\s+stout|golden|blonde|riggwelter|best\s+bitter|respire|0\.0|zero))", re.I), 23059, "uk_black_sheep_ale"),
     (re.compile(r"\btribute\b(?!.*(?:extra|0\.0|zero))", re.I), 5512, "uk_st_austell_tribute"),
     (re.compile(r"\bbrewdog\s+lost\b(?!.*(?:0\.0|zero))", re.I), 2593729, "uk_brewdog_lost_lager"),
 ]
@@ -165,6 +165,7 @@ def build_store_queries(row: dict[str, Any]) -> list[tuple[str, bool]]:
     title = row.get("title") or ""
     brand = row.get("brand") or ""
 
+    title = re.sub(r"(?<![\d.,])0(?:[.,]0+)?\s*%", " 0.0 ", title)  # keep "0%": it is part of the beer's name
     t_clean = re.sub(r"\b\d+\s*[x×]\s*\d+(?:[.,]\d+)?\s*(?:ml|cl|ltr|litre|liter|l)\b", " ", title, flags=re.I)
     t_clean = re.sub(r"\b\d+(?:[.,]\d+)?\s*(?:ml|cl|ltr|litre|liter|l)\b", " ", t_clean, flags=re.I)
     t_clean = re.sub(r"\b\d{1,2}(?:[.,]\d)?\s*%\s*(?:abv|vol)?\b", " ", t_clean, flags=re.I)
@@ -412,10 +413,12 @@ def check_uk_unrated_variant(item: dict[str, Any]) -> str | None:
 def score_candidate(row: dict[str, Any], hit: dict[str, Any]) -> tuple[float, str]:
     title = row.get("title") or ""
     brand = (row.get("brand") or "").strip()
-    is_af = bool(row.get("is_alcohol_free")) or bool(
-        re.search(r"\b0[.,]0\b|alcoholvrij|alkoholfrei|non[- ]alcoholic", title, re.I)
-    )
     store_abv = row.get("abv")
+    is_af = (
+        bool(row.get("is_alcohol_free"))
+        or (store_abv is not None and float(store_abv) <= 0.55)
+        or bool(re.search(r"\b0[.,]0\b|(?<![\d.,])0(?:[.,][0-5]\d?)?\s*%|alcoholvrij|alkoholfrei|non[- ]alcoholic", title, re.I))
+    )
 
     h_name = hit.get("beer_name") or ""
     h_brew = hit.get("brewery_name") or ""

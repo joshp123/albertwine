@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from albertwine import classify, cli
-from albertwine.ratings import vivino
+from albertwine.ratings import untappd, vivino
 from albertwine.delta import amsterdam_today, replay_deltas, write_daily_delta
 from albertwine.export_wine import build_wine_site
 from albertwine.stores.gb import asda_ocado_common, common as gb_common, sainsburys, tesco
@@ -888,3 +888,14 @@ def test_makro_bulk_discount_uses_displayed_net_tier_price() -> None:
     assert "mix and match" in offer["multibuy_desc"]
     assert offer["regular_price_eur"] == 6.35
     assert offer["multibuy_effective_unit_eur"] == 5.72
+
+
+def test_low_alcohol_beers_match_their_own_untappd_entry() -> None:
+    queries = [q for q, _ in untappd.build_store_queries({"store": "jumbo", "title": "Leffe Blond 0.0% 24-pack", "brand": "Leffe"})]
+    assert queries and all("0.0" in q for q in queries)
+
+    ghost_ship = {"store": "tesco_uk", "title": "Adnams Ghost Ship 0.5% 500Ml", "brand": "Adnams", "abv": 0.5}
+    alcohol_free = {"beer_name": "Ghost Ship 0.5%", "brewery_name": "Adnams", "type_name": "Non-Alcoholic Beer - Pale Ale", "beer_abv": 0.5, "rating_count": 10923}
+    full_strength = {"beer_name": "Ghost Ship", "brewery_name": "Adnams", "type_name": "Pale Ale - English", "beer_abv": 4.5, "rating_count": 90000}
+    assert untappd.score_candidate(ghost_ship, alcohol_free)[0] > 0.72
+    assert untappd.score_candidate(ghost_ship, full_strength)[0] < 0
