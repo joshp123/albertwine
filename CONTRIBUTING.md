@@ -13,14 +13,13 @@ albertwine build --site all
 
 ## Before opening a pull request
 
-Run the full verification suite:
+Enable the local git hooks (`git config core.hooksPath .githooks`) or run the full verification suite directly:
 
 ```sh
-pytest
-albertwine build --site all
-python3 scripts/check_tokens.py
-node --test sites/*/test/core.test.mjs
+./scripts/check.sh --full
 ```
+
+(That runs `albertwine build --site all`, `python3 scripts/check_tokens.py`, `node --test sites/*/test/core.test.mjs`, and `pytest`.)
 
 ## Adding or fixing a store collector
 
