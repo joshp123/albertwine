@@ -7,6 +7,7 @@ Contributions are welcome, especially store collector fixes, new retailers, and 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
+playwright install chromium
 albertwine build --site all
 ```
 

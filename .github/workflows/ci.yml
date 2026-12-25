@@ -20,7 +20,9 @@ jobs:
           node-version: "22"
 
       - name: Install package and dev tools
-        run: pip install -e ".[dev]"
+        run: |
+          pip install -e ".[dev]"
+          playwright install --with-deps chromium
 
       - name: Run unit tests
         run: pytest

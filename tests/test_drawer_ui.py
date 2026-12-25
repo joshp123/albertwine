@@ -10,8 +10,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-BEERCULATOR_DATA = ROOT / "sites" / "beerculator" / "data" / "beers.json"
-ALBERTWINE_DATA = ROOT / "sites" / "albertwine" / "data" / "wines-supermarkets.json"
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -30,7 +28,7 @@ def _serve_sites() -> tuple[http.server.ThreadingHTTPServer, str]:
 
 @pytest.fixture(scope="module")
 def browser_and_server():
-    sync_api = pytest.importorskip("playwright.sync_api")
+    sync_api = pytest.importorskip("playwright.sync_api")  # the Nix build has no browser
 
     srv, base_url = _serve_sites()
     try:
@@ -38,10 +36,7 @@ def browser_and_server():
             try:
                 browser = p.chromium.launch(headless=True)
             except Exception:
-                try:
-                    browser = p.chromium.launch(headless=True, channel="chrome")
-                except Exception as exc:
-                    pytest.skip(f"Headless Chromium unavailable: {exc}")
+                browser = p.chromium.launch(headless=True, channel="chrome")
             try:
                 yield browser, base_url
             finally:
@@ -132,7 +127,6 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
     try:
         page.clock.set_fixed_time("2026-12-04T17:59:00Z")
         page.route("**/data/beers.json", lambda route: route.fulfill(json=fixed_beers))
-        page.route("**/data/beers-gb.json", lambda route: route.fulfill(json={"beers": []}))
         page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/beerculator/", wait_until="networkidle")
         page.wait_for_selector("#beer-tbody tr")
@@ -205,13 +199,11 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
 
         # Next-week preview legend must say "Cheaper next week", never "Cheaper now"
         page.click("#drawer-close")
-        next_week_btn = page.locator("#bonus-next-week")
-        if next_week_btn.is_visible() and not next_week_btn.is_disabled():
-            next_week_btn.click()
-            legend_text = page.locator("#chart-legend").text_content() or ""
-            assert "Cheaper now" not in legend_text
-            assert "Cheaper next week 1" in legend_text
-            assert page.locator("#saved-nav-deal-desktop").is_hidden()
+        page.click("#bonus-next-week")
+        legend_text = page.locator("#chart-legend").text_content() or ""
+        assert "Cheaper now" not in legend_text
+        assert "Cheaper next week 1" in legend_text
+        assert page.locator("#saved-nav-deal-desktop").is_hidden()
 
         assert not errors, f"Unexpected page errors: {errors}"
     finally:
