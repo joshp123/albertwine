@@ -67,15 +67,6 @@ UK_EXPLICIT_BIDS: list[tuple[re.Pattern[str], int, str]] = [
     (re.compile(r"\bbrewdog\s+lost\b(?!.*(?:0\.0|zero))", re.I), 2593729, "uk_brewdog_lost_lager"),
 ]
 
-UK_CANONICAL_BID_REMAP: dict[int, int] = {
-    4139257: 2593729,  # BrewDog Lost -> BrewDog Lost Lager
-}
-
-UK_SKU_BID_OVERRIDES: dict[tuple[str, str], int] = {
-    ("asda_uk", "628702"): 23059,
-    ("ms_uk", "60073090"): 5512,
-}
-
 
 def norm_text(s: str | None) -> str:
     if not s:

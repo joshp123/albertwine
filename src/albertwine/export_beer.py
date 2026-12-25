@@ -13,7 +13,6 @@ from zoneinfo import ZoneInfo
 
 from albertwine.delta import amsterdam_today, replay_deltas
 from albertwine.export_common import atomic_write_json, clean_text_separators, freshness_by_store, utcnow
-from albertwine.ratings.untappd import UK_CANONICAL_BID_REMAP, UK_SKU_BID_OVERRIDES
 
 MIN_RATINGS = 50
 STYLE_MAP_PATH = Path(__file__).resolve().parent / "ratings" / "style_map.json"
@@ -525,7 +524,6 @@ def _build_gb_beer(
             store_sku_stats[st][str(m.get("match_status") or "unmatched")] += 1
             continue
         bid = int(m["bid"])
-        bid = UK_SKU_BID_OVERRIDES.get((st, sku), UK_CANONICAL_BID_REMAP.get(bid, bid))
         meta_by_bid.setdefault(bid, m)
 
         vol_l = float(item.get("volume_l") or 0)
