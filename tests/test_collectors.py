@@ -22,7 +22,7 @@ def test_gb_normalizes_raw_shop_rows() -> None:
                 [
                     {
                         "id": "12345",
-                        "title": "Test IPA 4x330ml 5.4%",
+                        "title": "Test IPA 4x330ml 0.5%",
                         "category": "Beer",
                         "brand": "Test",
                         "price": 6.0,
@@ -42,6 +42,7 @@ def test_gb_normalizes_raw_shop_rows() -> None:
     assert beers[0]["sku"] == "12345"
     assert beers[0]["pack_count"] == 4
     assert beers[0]["unit_ml"] == 330
+    assert beers[0]["is_alcohol_free"] is True
 
     tesco_sources = [
         {

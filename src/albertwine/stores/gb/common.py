@@ -103,7 +103,7 @@ def normalize(store, p, current, regular, was, descriptions):
     abv_match = ABV.search(title)
     abv = float(abv_match[1].replace(",", ".")) if abv_match else None
     category = p.get("category") or "Beer & Cider"
-    alcohol_free = abv == 0 or bool(ALCOHOL_FREE.search(title)) or category.lower() == "no alcohol"
+    alcohol_free = (abv is not None and abv <= 0.5) or bool(ALCOHOL_FREE.search(title)) or category.lower() == "no alcohol"
     if abv is None and re.search(r"(?<!\d)0[.,]0\b", title):
         abv = 0.0
     return {

@@ -187,7 +187,7 @@ def _fetch_pdp_detail(sess: cffi_requests.Session, url: str) -> dict[str, Any]:
         "abv": abv_entry.get("text") if abv_entry else None,
         "brewer": m_brew.group(1).strip() if m_brew else None,
         "image": m_img.group(1) if m_img else None,
-        "url": (m_canon.group(1) if m_canon else None) or product.get("originalUrl") or str(r.url),
+        "url": urllib.parse.urljoin(ASDA_ORIGIN, (m_canon.group(1) if m_canon else None) or product.get("originalUrl") or str(r.url)),
     }
 
 
@@ -259,7 +259,7 @@ def _collect_rows(
                 "abv": prev.get("abv"),
                 "brewer": prev.get("brewer"),
                 "image": prev.get("image_url"),
-                "url": prev.get("product_url"),
+                "url": urllib.parse.urljoin(ASDA_ORIGIN, prev.get("product_url") or row["url"]),
             }
             cached_details[sku] = det
             row["details"] = det
