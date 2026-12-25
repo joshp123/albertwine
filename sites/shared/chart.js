@@ -499,6 +499,7 @@ export function createBandChart({
     const mountMark = (item, targetLayer) => {
       const g = el("g", {
         class: item.isSaved ? "chart-dot chart-dot-saved" : "chart-dot",
+        "aria-hidden": "true",
         "data-listed": String(item.isListed),
         "data-saved": String(item.isSaved),
         "data-sku": item.skuStr,
@@ -1092,12 +1093,13 @@ export function createBandChart({
       return Math.max(pad.top + 4, Math.min(plotBottomY, yOf(ratingVal)));
     };
 
-    // Strict 4-layer SVG mark groups on top of the canvas cloud (saved hearts always on top)
+    // Strict 4-layer SVG mark groups on top of the canvas cloud (saved hearts always on top).
+    // Hidden from the accessibility tree so browser agents and screen readers use the table instead.
     const layers = {
-      hollow: el("g", { class: "layer-hollow" }),
-      top: el("g", { class: "layer-top" }),
-      bonus: el("g", { class: "layer-bonus" }),
-      saved: el("g", { class: "layer-saved" }),
+      hollow: el("g", { class: "layer-hollow", "aria-hidden": "true" }),
+      top: el("g", { class: "layer-top", "aria-hidden": "true" }),
+      bonus: el("g", { class: "layer-bonus", "aria-hidden": "true" }),
+      saved: el("g", { class: "layer-saved", "aria-hidden": "true" }),
     };
     svg.appendChild(layers.hollow);
     svg.appendChild(layers.top);

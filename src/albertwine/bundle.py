@@ -20,16 +20,11 @@ from pathlib import Path
 from typing import Any
 
 # Browser-only data files pre-compressed in place with Brotli-11.
-# Never include files linked in llms.txt here (wines.json, wines-extra.json,
+# Never include files linked in llms.txt here (wines.json, wines-extra*.json,
 # wines-frontier.json, beers.json, gb/beers.json, *summary.json).
 BROTLI_DATA_FILES: dict[str, tuple[str, ...]] = {
     "albertwine": (
         "wines-supermarkets.json",
-        "wines-extra-red.json",
-        "wines-extra-white.json",
-        "wines-extra-rose.json",
-        "wines-extra-sparkling.json",
-        "wines-extra-other.json",
     ),
     "beerculator": (
         "beers-supermarkets.json",
@@ -186,9 +181,12 @@ def bundle_site(
     html_bytes = html.encode("utf-8")
     (out_site_dir / "index.html").write_bytes(html_bytes)
 
-    # 3. Copy fonts, llms.txt, and data/.
+    # 3. Copy fonts, llms.txt, robots.txt, and data/.
     shutil.copytree(src_site_dir / "fonts", out_site_dir / "fonts")
     shutil.copy2(src_site_dir / "llms.txt", out_site_dir / "llms.txt")
+    robots_src = src_site_dir / "robots.txt"
+    if robots_src.exists():
+        shutil.copy2(robots_src, out_site_dir / "robots.txt")
     shutil.copytree(src_data_dir, out_site_dir / "data")
 
     # 4. Pre-compress browser-only data JSON files in place with Brotli-11.

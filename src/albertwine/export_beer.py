@@ -569,6 +569,7 @@ def _build_gb_beer(
         units = round(vol_l * abv, 3) if abv > 0.55 else 0.0
         ppu = round(shelf_gbp / units, 3) if units > 0 else None
         ppl = round(shelf_gbp / vol_l, 2)
+        card_ppl = round(card_price_gbp / vol_l, 2) if card_price_gbp is not None else None
         store_sku_stats[st]["matched"] += 1
 
         by_bid[bid].append(
@@ -583,6 +584,7 @@ def _build_gb_beer(
                 "regular_price_eur": round(regular_gbp, 2),
                 "price_was_eur": was_out,
                 "card_price_eur": card_price_gbp,
+                "card_per_litre": card_ppl,
                 "card_label": card_label,
                 "is_bonus": is_offer,
                 "is_online_only": st == "ocado_uk",
@@ -623,7 +625,7 @@ def _build_gb_beer(
             "currency": "GBP",
             "symbol": "£",
             "generated_at": generated_at,
-            "today_nl": today_uk,
+            "today_uk": today_uk,
             "stores": sorted(store_beer_counts),
             "beers": beers,
         },

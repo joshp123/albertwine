@@ -406,6 +406,7 @@ async function prerenderBeer(dataDir) {
     desktopRows.push(
       `<tr data-listing-key="${escapeHtml(p.listingKey)}">${buildDesktopRowInnerHtml({
         imageUrl: b.image_url,
+        bottleVariant: "beer",
         title: b.display_name,
         originParts,
         styleLabel: styleInfo.label,
@@ -413,6 +414,7 @@ async function prerenderBeer(dataDir) {
         storeLabel: sm.label,
         otherStores,
         currency: vm.symbol,
+        unitSuffix: vm.meta.suffix,
         ratingText: b.rating.toFixed(2),
         reviewsText: reviewsText(b.ratings_count),
         priceModel,
@@ -423,12 +425,14 @@ async function prerenderBeer(dataDir) {
     mobileCards.push(
       `<article class="m-row" data-listing-key="${escapeHtml(p.listingKey)}">${buildMobileCardInnerHtml({
         imageUrl: b.image_url,
+        bottleVariant: "beer",
         title: b.display_name,
         originParts,
         styleLabel: styleInfo.label,
         storeLabel: sm.label,
         otherStores,
         currency: vm.symbol,
+        unitSuffix: vm.meta.suffix,
         ratingText: b.rating.toFixed(2),
         reviewsShortText: reviewsText(b.ratings_count),
         priceModel,

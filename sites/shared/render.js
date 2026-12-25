@@ -10,6 +10,11 @@ export const BOTTLE_SILHOUETTE_SVG =
   '<path d="M12 2h4v8l4 6v28a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V16l4-6V2z" fill="currentColor" />' +
   "</svg>";
 
+export const BEER_BOTTLE_SILHOUETTE_SVG =
+  '<svg class="bottle-silhouette" viewBox="0 0 28 48" aria-hidden="true">' +
+  '<path d="M11 4h6v2h-1v7l4 6v23a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V19l4-6V6h-1V4z" fill="currentColor" />' +
+  "</svg>";
+
 export const HEART_ICON_SVG =
   '<svg class="heart-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">' +
   '<path d="M10 17.2l-1.25-1.14C4.3 12.02 1.5 9.48 1.5 6.38 1.5 3.84 3.48 1.9 6 1.9c1.42 0 2.78.66 3.68 1.7L10 4l.32-.4C11.22 2.56 12.58 1.9 14 1.9c2.52 0 4.5 1.94 4.5 4.48 0 3.1-2.8 5.64-7.25 9.68L10 17.2z" />' +
@@ -63,7 +68,7 @@ export function formatReviewsShort(n) {
   return `${n}`;
 }
 
-let cachedPlaceholderUri = null;
+const cachedPlaceholderUris = {};
 
 export function escapeHtml(str) {
   return String(str ?? "")
@@ -84,27 +89,32 @@ export function safeHttpUrl(raw) {
   }
 }
 
-export function getBottlePlaceholder() {
-  if (cachedPlaceholderUri) return cachedPlaceholderUri;
+export function getBottlePlaceholder(variant = "wine") {
+  if (cachedPlaceholderUris[variant]) return cachedPlaceholderUris[variant];
   const fill =
     getComputedStyle(document.documentElement).getPropertyValue("--bottle-placeholder").trim() ||
     "currentColor";
-  cachedPlaceholderUri =
+  const path =
+    variant === "beer"
+      ? "M11 4h6v2h-1v7l4 6v23a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V19l4-6V6h-1V4z"
+      : "M12 2h4v8l4 6v28a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V16l4-6V2z";
+  cachedPlaceholderUris[variant] =
     "data:image/svg+xml," +
     encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 48"><path d="M12 2h4v8l4 6v28a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V16l4-6V2z" fill="${fill}"/></svg>`
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 48"><path d="${path}" fill="${fill}"/></svg>`
     );
-  return cachedPlaceholderUri;
+  return cachedPlaceholderUris[variant];
 }
 
-export function bottleImgHtml(url) {
+export function bottleImgHtml(url, variant = "wine") {
+  const silhouette = variant === "beer" ? BEER_BOTTLE_SILHOUETTE_SVG : BOTTLE_SILHOUETTE_SVG;
   const safe = safeHttpUrl(url);
   if (!safe) {
-    return `<span class="bottle-thumb">${BOTTLE_SILHOUETTE_SVG}</span>`;
+    return `<span class="bottle-thumb">${silhouette}</span>`;
   }
   return (
     `<span class="bottle-thumb">` +
-    BOTTLE_SILHOUETTE_SVG +
+    silhouette +
     `<img class="bottle-img" src="${escapeHtml(safe)}" alt="" loading="lazy" referrerpolicy="no-referrer" ` +
     `onload="if(this.naturalWidth>1){if(this.naturalWidth/this.naturalHeight>1.05)this.classList.add('is-wide');this.classList.add('is-loaded');if(this.previousElementSibling)this.previousElementSibling.remove();}" ` +
     `onerror="this.remove();" />` +
@@ -146,7 +156,7 @@ export function buildPriceHtml(model, compact = false) {
     const extraNote = model.extraNote || "";
     if (compact) {
       return `
-        <span class="price-was">${escapeHtml(cur)}${model.priceWas.toFixed(2)}</span>
+        <span class="price-was">${escapeHtml(cur)}${model.priceWas.toFixed(2)}${unitSuffix}</span>
         <span class="price-main">${escapeHtml(cur)}${model.price.toFixed(2)}${unitSuffix}</span>
         ${pill}
         ${mbTag}
@@ -156,7 +166,7 @@ export function buildPriceHtml(model, compact = false) {
     }
     return `
       <div class="price-line">
-        <span class="price-was">${escapeHtml(cur)}${model.priceWas.toFixed(2)}</span>
+        <span class="price-was">${escapeHtml(cur)}${model.priceWas.toFixed(2)}${unitSuffix}</span>
         <span class="price-main">${escapeHtml(cur)}${model.price.toFixed(2)}${unitSuffix}</span>
       </div>
       <div class="price-sub">${pill}${mbTag}${extraNote ? `<span>${escapeHtml(extraNote)}</span>` : ""}</div>
@@ -217,21 +227,22 @@ export function buildPriceHtml(model, compact = false) {
   `;
 }
 
-export function formatAlsoAtText(otherStores, currency = "€") {
+export function formatAlsoAtText(otherStores, currency = "€", unitSuffix = "") {
   if (!otherStores || !otherStores.length) return "";
   return `also at ${otherStores
-    .map((o) => `${o.shortLabel} ${currency}${o.price.toFixed(2)}`)
+    .map((o) => `${o.shortLabel} ${currency}${o.price.toFixed(2)}${unitSuffix}`)
     .join(", ")}`;
 }
 
-export function buildStoreCellHtml({ storeLabel, otherStores, currency = "€" }) {
-  const alsoTxt = formatAlsoAtText(otherStores, currency);
+export function buildStoreCellHtml({ storeLabel, otherStores, currency = "€", unitSuffix = "" }) {
+  const alsoTxt = formatAlsoAtText(otherStores, currency, unitSuffix);
   const also = alsoTxt ? `<div class="store-also">${escapeHtml(alsoTxt)}</div>` : "";
   return `<div class="store-cell-main">${escapeHtml(storeLabel)}</div>${also}`;
 }
 
 export function buildDesktopRowInnerHtml({
   imageUrl,
+  bottleVariant = "wine",
   title,
   originParts,
   styleLabel,
@@ -239,6 +250,7 @@ export function buildDesktopRowInnerHtml({
   storeLabel,
   otherStores,
   currency = "€",
+  unitSuffix = "",
   ratingText,
   reviewsText,
   priceModel,
@@ -254,7 +266,7 @@ export function buildDesktopRowInnerHtml({
   return `
     <td>
       <div class="wine-id">
-        ${bottleImgHtml(imageUrl)}
+        ${bottleImgHtml(imageUrl, bottleVariant)}
         <div>
           <div class="wine-name">${escapeHtml(title)}</div>
           <div class="wine-origin meta-row">${originHtml}</div>
@@ -262,7 +274,7 @@ export function buildDesktopRowInnerHtml({
       </div>
     </td>
     <td>${styleCellHtml}</td>
-    <td>${buildStoreCellHtml({ storeLabel, otherStores, currency })}</td>
+    <td>${buildStoreCellHtml({ storeLabel, otherStores, currency, unitSuffix })}</td>
     <td class="num">
       <div class="rating-main">${escapeHtml(ratingText)}<span class="rating-star">★</span></div>
       <div class="rating-sub">${escapeHtml(reviewsText)}</div>
@@ -274,12 +286,14 @@ export function buildDesktopRowInnerHtml({
 
 export function buildMobileCardInnerHtml({
   imageUrl,
+  bottleVariant = "wine",
   title,
   originParts,
   styleLabel,
   storeLabel,
   otherStores,
   currency = "€",
+  unitSuffix = "",
   ratingText,
   reviewsShortText,
   priceModel,
@@ -291,12 +305,12 @@ export function buildMobileCardInnerHtml({
     mMetaParts.push(`<span class="m-meta-style">${escapeHtml(styleLabel)}</span>`);
   }
   mMetaParts.push(`<span class="m-meta-shop">${escapeHtml(storeLabel)}</span>`);
-  const alsoTxt = formatAlsoAtText(otherStores, currency);
+  const alsoTxt = formatAlsoAtText(otherStores, currency, unitSuffix);
   if (alsoTxt) {
     mMetaParts.push(`<span class="m-meta-also">${escapeHtml(alsoTxt)}</span>`);
   }
   return `
-    ${bottleImgHtml(imageUrl)}
+    ${bottleImgHtml(imageUrl, bottleVariant)}
     <div>
       <div class="wine-name">${escapeHtml(title)}</div>
       <div class="wine-origin meta-row">${originHtml}</div>
@@ -315,6 +329,7 @@ export function buildMobileCardInnerHtml({
 
 export function buildSavedDrawerItemInnerHtml({
   imageUrl,
+  bottleVariant = "wine",
   title,
   sizeLabel = "",
   priceModel,
@@ -330,7 +345,7 @@ export function buildSavedDrawerItemInnerHtml({
     ? `<div class="wine-origin"><span class="saved-size-label">${escapeHtml(sizeLabel)}</span></div>`
     : "";
   return `
-    ${bottleImgHtml(imageUrl)}
+    ${bottleImgHtml(imageUrl, bottleVariant)}
     <div class="saved-item-body">
       <div class="wine-name">${escapeHtml(title)}</div>
       ${sizeLine}
@@ -344,6 +359,7 @@ export function buildSavedDrawerItemInnerHtml({
 
 export function buildClusterItemInnerHtml({
   imageUrl,
+  bottleVariant = "wine",
   title,
   storeLabel,
   ratingSummary,
@@ -354,7 +370,7 @@ export function buildClusterItemInnerHtml({
   const badge = pillText ? `<span class="bonus-pill">${escapeHtml(pillText)}</span>` : "";
   const savedTag = saved ? `<span class="cluster-saved-tag">Saved</span>` : "";
   return `
-    ${bottleImgHtml(imageUrl)}
+    ${bottleImgHtml(imageUrl, bottleVariant)}
     <div class="cluster-item-main">
       <div class="search-item-title">${escapeHtml(title)}</div>
       <div class="search-item-sub meta-row"><span>${escapeHtml(storeLabel)}</span><span>${escapeHtml(ratingSummary)}</span>${savedTag}</div>

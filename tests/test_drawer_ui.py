@@ -450,17 +450,30 @@ def test_bundled_dist_renders_pre_js_and_hydrates_both_sites(browser_and_server,
         page.goto(f"{w_url}/", wait_until="networkidle")
         hydrated_skus = page.locator("#wine-tbody tr").evaluate_all("els => els.map(e => e.dataset.sku)")
         assert hydrated_skus == ssr_skus
+        assert page.url == f"{w_url}/"
         assert page.locator("#band-svg .chart-dot").count() > 0
 
-        # Switching to White tab works after SSR hydration
+        # Switching to White tab works after SSR hydration and updates the URL
         page.locator('#type-nav .type-btn[data-wine-type="white"]').click()
         assert page.locator('#type-nav .type-btn[data-wine-type="white"]').get_attribute("aria-selected") == "true"
+        assert "type=white" in page.url
+
+        # Chart dots stay hidden from the accessibility tree so browser agents use the table
+        assert page.locator('#band-svg .chart-dot[aria-hidden="true"]').count() > 0
 
         # Enabling specialists fetches only the active tab's extra bucket (white), not all 5
         page.locator("#chart-summary .chart-scale-link").click()
         page.wait_for_load_state("networkidle")
         assert any("wines-extra-white.json" in u for u in extra_reqs)
         assert not any("wines-extra-rose.json" in u for u in extra_reqs)
+
+        # Deep-linking straight to a wine opens its drawer automatically
+        from urllib.parse import parse_qs, urlparse
+
+        first_sku = hydrated_skus[0]
+        page.goto(f"{w_url}/?wine={first_sku}", wait_until="domcontentloaded")
+        page.wait_for_selector("#detail-drawer:not([hidden])", timeout=10000)
+        assert parse_qs(urlparse(page.url).query).get("wine") == [first_sku]
         assert not errors, f"Unexpected Albert Wine dist errors: {errors}"
         ctx.close()
     finally:

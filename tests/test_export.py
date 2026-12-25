@@ -425,11 +425,14 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
     nl_beers = json.loads((out_dir / "beers.json").read_text(encoding="utf-8"))["beers"]
     assert nl_beers[0]["country"] == "Netherlands"
 
-    gb_beers = json.loads((out_dir / "gb" / "beers.json").read_text(encoding="utf-8"))["beers"]
+    gb_payload = json.loads((out_dir / "gb" / "beers.json").read_text(encoding="utf-8"))
+    assert gb_payload["today_uk"] == "2026-12-02"
+    gb_beers = gb_payload["beers"]
     assert gb_beers[0]["country"] == "Ireland"
     pk = gb_beers[0]["packs"][0]
     assert pk["price_eur"] == 6.5  # shelf price is headline
     assert pk["card_price_eur"] == 5.0
+    assert pk["card_per_litre"] == round(5.0 / 1.76, 2)
     assert pk["card_label"] == "Clubcard"
 
 
@@ -526,22 +529,26 @@ def test_bundle_site_inlines_css_prerenders_and_compresses_browser_assets(tmp_pa
     assert "<style>" in w_html
     assert 'rel="stylesheet"' not in w_html
     assert 'rel="modulepreload"' not in w_html
+    assert 'rel="alternate" type="text/plain" title="LLMs" href="/llms.txt"' in w_html
+    assert (dist_dir / "albertwine" / "robots.txt").exists()
     assert f'./{w_info["js_bundle"]}' in w_html
     assert "Mucho Mas Tinto" in w_html
     assert w_info["ssr_rows"] == 1
 
-    # Browser-only assets are valid Brotli-11; llms.txt JSON stays plain UTF-8.
+    # Browser-only assets are valid Brotli-11; llms.txt-advertised JSON (including per-tab extras) stays plain UTF-8.
     w_js = brotli.decompress((dist_dir / "albertwine" / w_info["js_bundle"]).read_bytes())
     assert b"wines-extra-" in w_js
     w_super = json.loads(brotli.decompress((dist_dir / "albertwine" / "data" / "wines-supermarkets.json").read_bytes()))
     assert isinstance(w_super["wines"], list)
-    w_red = json.loads(brotli.decompress((dist_dir / "albertwine" / "data" / "wines-extra-red.json").read_bytes()))
+    w_red = json.loads((dist_dir / "albertwine" / "data" / "wines-extra-red.json").read_text(encoding="utf-8"))
     assert w_red["wines"] == []
     w_plain = json.loads((dist_dir / "albertwine" / "data" / "wines.json").read_text(encoding="utf-8"))
     assert len(w_plain["wines"]) == 1
 
     b_html = (dist_dir / "beerculator" / "index.html").read_text(encoding="utf-8")
     assert "<style>" in b_html
+    assert 'rel="alternate" type="text/plain" title="LLMs" href="/llms.txt"' in b_html
+    assert (dist_dir / "beerculator" / "robots.txt").exists()
     assert f'./{b_info["js_bundle"]}' in b_html
     assert "Hertog Jan" in b_html
     assert b_info["ssr_rows"] == 1

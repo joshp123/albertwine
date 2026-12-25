@@ -14,7 +14,6 @@
 {"store":"hanos","drink":"beer","seen":1228}
 {"store":"hanos","drink":"wine","seen":3924}
 {"store":"hoogvliet","drink":"wine","seen":252}
-{"store":"jumbo","drink":"beer","seen":475}
 {"store":"jumbo","drink":"wine","seen":518}
 {"store":"lidl","drink":"wine","seen":174}
 {"store":"makro","drink":"wine","seen":671}
@@ -849,6 +848,7 @@
 {"store":"jumbo","drink":"beer","sku":"562388FLS","rating":3.53,"ratings_count":108378}
 {"store":"jumbo","drink":"beer","sku":"567470PAK","rating":3.59,"ratings_count":130269}
 {"store":"jumbo","drink":"beer","sku":"781864FLS","rating":4.15,"ratings_count":616}
+{"store":"jumbo","drink":"beer","sku":"791128BLK","beer_abv":5.0,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-3560731_5e25b_hd.jpeg","beer_name":"Hazy Jane","beer_slug":"brewdog-hazy-jane","bid":3560731,"brewery_id":241,"rating":3.67,"ratings_count":264672,"reason":"manual: BrewDog Hazy Jane (5.0%)","type_name":"IPA - New England / Hazy"}
 {"store":"jumbo","drink":"wine","sku":"364031STK","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
 {"store":"jumbo","drink":"wine","sku":"427814FLS","vivino_grapes":["Touriga Franca","Tinta Barroca","Baga","Rufete"]}
 {"store":"jumbo","drink":"wine","sku":"772625FLS","vivino_grapes":["Corvina","Rondinella","Corvinone"]}

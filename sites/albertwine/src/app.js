@@ -1483,13 +1483,17 @@ function renderDetailDrawer(vm) {
   const per750Note = w.is_non_standard_size
     ? ` for ${w.size_badge} (€${w.price_eur.toFixed(2)}/750 ml)`
     : "";
+  const bonusEndNote =
+    tillWas && !w.is_next_week_preview && w.bonus_end_date
+      ? `, until ${formatShortDate(w.bonus_end_date)}`
+      : "";
   const priceNote =
     (w.is_next_week_preview && tillWas && w.upcoming_bonus
       ? `€${tillPrice.toFixed(2)} Bonus from ${formatShortWeekday(w.upcoming_bonus.start_date)} (regular €${tillWas.toFixed(2)})`
       : tillWas
         ? w.is_online_only_offer
-          ? `€${tillPrice.toFixed(2)} Bonus (was €${tillWas.toFixed(2)}, online only)`
-          : `€${tillPrice.toFixed(2)} Bonus (was €${tillWas.toFixed(2)})`
+          ? `€${tillPrice.toFixed(2)} Bonus (was €${tillWas.toFixed(2)}, online only${bonusEndNote})`
+          : `€${tillPrice.toFixed(2)} Bonus (was €${tillWas.toFixed(2)}${bonusEndNote})`
         : w.is_multibuy && w.multibuy_desc
           ? `€${tillPrice.toFixed(2)} single (${w.multibuy_desc}${tillMbEff && !String(w.multibuy_desc).includes("€") ? `, €${tillMbEff.toFixed(2)} each` : ""})`
           : tillCard
@@ -1881,6 +1885,32 @@ function renderBackdropAndScrollLock() {
   document.body.classList.toggle("is-sheet-open", lockScroll);
 }
 
+let pendingDeepLinkWineKey = null;
+
+function syncUrlFromState() {
+  if (typeof history === "undefined" || !history.replaceState) return;
+  try {
+    const params = new URLSearchParams();
+    if (appState.wineType && appState.wineType !== "red") params.set("type", appState.wineType);
+    if (appState.bonusMode === "next_week") params.set("bonus", "next");
+    if (appState.priceWindow.presetId && appState.priceWindow.presetId !== "under8") {
+      params.set("price", appState.priceWindow.presetId);
+    }
+    const availableIds = appState.catalog.availableStores;
+    if (availableIds.length > 0 && appState.selectedStores.size === availableIds.length) {
+      params.set("shops", "all");
+    }
+    const activeWine = appState.detailBottleKey || pendingDeepLinkWineKey;
+    if (activeWine) params.set("wine", activeWine);
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+    const curUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== curUrl) history.replaceState(null, "", nextUrl);
+  } catch {
+    // Ignore restricted history APIs
+  }
+}
+
 /* ============================================================
    Main render pass
    ============================================================ */
@@ -1919,6 +1949,7 @@ function render() {
   renderClusterSheet();
   renderMobileSearchResults();
   renderBackdropAndScrollLock();
+  syncUrlFromState();
 }
 
 function getActiveModalEl() {
@@ -2158,13 +2189,44 @@ async function init() {
   });
   wireEvents();
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const urlType = urlParams.get("type");
+  const urlBonus = urlParams.get("bonus");
+  const urlPrice = urlParams.get("price");
+  const urlShops = urlParams.get("shops");
+  pendingDeepLinkWineKey = urlParams.get("wine") || null;
+
   const [{ wines }, summary] = await Promise.all([
     fetchJson("./data/wines-frontier.json"),
     fetchJson("./data/summary.json"),
   ]);
   dispatch({ type: "CATALOG_MERGED", wines, summary });
+  if (urlType && WINE_TYPES.some((t) => t.id === urlType)) {
+    dispatch({ type: "SET_WINE_TYPE", wineType: urlType });
+  }
+  if (urlBonus === "next" || urlBonus === "next_week") {
+    dispatch({ type: "SET_BONUS_MODE", bonusMode: "next_week" });
+  }
+  if (urlPrice && PRICE_PRESETS.some((p) => p.id === urlPrice)) {
+    dispatch({ type: "SET_PRICE_PRESET", presetId: urlPrice });
+  }
+  if (urlShops === "all") {
+    dispatch({ type: "SELECT_ALL_STORES" });
+  }
   if (needsExtraStores(appState.selectedStores)) ensureExtraWinesLoaded();
-  loadSupermarketWines();
+  await loadSupermarketWines();
+  if (pendingDeepLinkWineKey) {
+    const key = pendingDeepLinkWineKey;
+    pendingDeepLinkWineKey = null;
+    if (!appState.catalog.byListingId?.has(key)) {
+      await ensureExtraWinesLoaded({ all: true });
+    }
+    if (appState.catalog.byListingId?.has(key)) {
+      dispatch({ type: "OPEN_DETAIL", key });
+    } else {
+      syncUrlFromState();
+    }
+  }
 }
 
 init().catch((err) => {

@@ -216,10 +216,11 @@ def build_wine_site(
         regular_out = reg if (reg and reg > price) else price
         promo_out = price if (is_offer and reg and reg > price) else None
 
+        clean_title = str(raw["title"]).replace("\ufffd\x80\x99", "'").replace("â€™", "'")
         row: dict[str, Any] = {
             "sku": int(sku) if sku.isdigit() else sku,
             "ah_sku": ah_sku,
-            "title": raw["title"],
+            "title": clean_title,
             "brand": raw.get("brand") or c.get("vivino_winery"),
             "store": store_out,
             "price_branch": raw.get("price_branch"),

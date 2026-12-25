@@ -259,6 +259,7 @@ function closeAllOverlays({ restoreFocus = false } = {}) {
     state.selectedListingKey = null;
     state.selectedBeer = null;
     if (lastVm) chart?.updateVisuals(state, lastVm);
+    syncUrlFromState();
   }
   cancelInlineHandleEdit();
   syncScrim();
@@ -1103,6 +1104,7 @@ function renderTableAndMobile(vm) {
     tr.dataset.listingKey = lKey;
     tr.innerHTML = buildDesktopRowInnerHtml({
       imageUrl: b.image_url,
+      bottleVariant: "beer",
       title: b.display_name,
       originParts,
       styleLabel: styleInfo.label,
@@ -1110,6 +1112,7 @@ function renderTableAndMobile(vm) {
       storeLabel: sm.label,
       otherStores,
       currency: vm.symbol,
+      unitSuffix: vm.meta.suffix,
       ratingText: b.rating.toFixed(2),
       reviewsText: reviewsText(b.ratings_count),
       priceModel,
@@ -1147,12 +1150,14 @@ function renderTableAndMobile(vm) {
     mr.dataset.listingKey = lKey;
     mr.innerHTML = buildMobileCardInnerHtml({
       imageUrl: b.image_url,
+      bottleVariant: "beer",
       title: b.display_name,
       originParts,
       styleLabel: styleInfo.label,
       storeLabel: sm.label,
       otherStores,
       currency: vm.symbol,
+      unitSuffix: vm.meta.suffix,
       ratingText: b.rating.toFixed(2),
       reviewsShortText: reviewsText(b.ratings_count),
       priceModel,
@@ -1196,6 +1201,7 @@ function openClusterSheet(items) {
     const pillText = hasWas ? (pct >= 5 ? `${offerWord} −${pct}%` : offerWord) : null;
     btn.innerHTML = buildClusterItemInnerHtml({
       imageUrl: pt.b.image_url,
+      bottleVariant: "beer",
       title: pt.b.display_name,
       storeLabel: sm.label,
       ratingSummary: `${pt.y.toFixed(2)}★ (${formatReviewsShort(pt.b.ratings_count)})`,
@@ -1285,7 +1291,7 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
   const bestStore = getStoreMeta(best.store);
   const styleInfo = getStyleMeta(b.tab, b.style_group);
 
-  const placeholder = getBottlePlaceholder();
+  const placeholder = getBottlePlaceholder("beer");
   const img = $("drawer-img");
   img.referrerPolicy = "no-referrer";
   img.onerror = () => {
@@ -1454,6 +1460,7 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
   $("detail-drawer").hidden = false;
   syncScrim();
   chart?.updateVisuals(state, vm);
+  syncUrlFromState();
 }
 
 /* ============================================================
@@ -1650,6 +1657,7 @@ function renderSavedNavAndDrawer(vm) {
 
       row.innerHTML = buildSavedDrawerItemInnerHtml({
         imageUrl: b?.image_url || null,
+        bottleVariant: "beer",
         title,
         priceModel,
         buyHtml,
@@ -1776,6 +1784,30 @@ function setHoveredListingKey(nextKey) {
   chart?.setHoveredKey(normalized);
 }
 
+let pendingDeepLinkBeerKey = null;
+
+function syncUrlFromState() {
+  if (typeof history === "undefined" || !history.replaceState) return;
+  try {
+    const params = new URLSearchParams();
+    if (state.country === "gb") params.set("uk", "1");
+    const tabList = [...state.tabs].sort();
+    if (tabList.length !== 1 || tabList[0] !== "beer") {
+      params.set("tab", tabList.join(","));
+    }
+    if (state.bonusMode === "next_week" && state.country === "nl") params.set("bonus", "next");
+    if (state.axis === "ppu" && !state.tabs.has("na")) params.set("axis", "ppu");
+    const activeBeer = state.selectedListingKey || pendingDeepLinkBeerKey;
+    if (activeBeer) params.set("beer", activeBeer);
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+    const curUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== curUrl) history.replaceState(null, "", nextUrl);
+  } catch {
+    // Ignore restricted history APIs
+  }
+}
+
 function render({ rebuildChart = true } = {}) {
   const vm = computeViewModel(allBeers, state);
   lastVm = vm;
@@ -1803,6 +1835,7 @@ function render({ rebuildChart = true } = {}) {
   else chart.updateVisuals(state, vm);
 
   renderTableAndMobile(vm);
+  syncUrlFromState();
 }
 
 function refreshOpenSearch() {
@@ -2107,7 +2140,46 @@ async function init() {
     },
   });
   wireEvents();
+  const urlParams = new URLSearchParams(window.location.search);
+  const urlTabs = (urlParams.get("tab") || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((id) => BEER_TABS.some((t) => t.id === id));
+  if (urlTabs.length) {
+    state.tabs = new Set(urlTabs);
+    state.selectedStyles = getDefaultStyleKeysForTabs(state.tabs);
+  }
+  const urlBonus = urlParams.get("bonus");
+  const wantNextBonus = (urlBonus === "next" || urlBonus === "next_week") && state.country === "nl";
+  if (urlParams.get("axis") === "ppu" && !state.tabs.has("na")) {
+    state.axis = "ppu";
+    const nm = getAxisMeta("ppu", state.country);
+    state.minPrice = nm.defaultMin;
+    state.maxPrice = nm.defaultMax;
+  }
+  pendingDeepLinkBeerKey = urlParams.get("beer") || null;
+
   await loadCountryData(state.country);
+  if (wantNextBonus) {
+    state.bonusMode = "next_week";
+    render({ rebuildChart: true });
+  }
+  if (pendingDeepLinkBeerKey && lastVm) {
+    const targetKey = pendingDeepLinkBeerKey;
+    pendingDeepLinkBeerKey = null;
+    let foundBeer = null;
+    for (const b of allBeers) {
+      if ((b.packs || []).some((pk) => getPackListingKey(pk) === targetKey)) {
+        foundBeer = b;
+        break;
+      }
+    }
+    if (foundBeer) {
+      openDrawer(foundBeer, lastVm, { focusListingKey: targetKey });
+    } else {
+      syncUrlFromState();
+    }
+  }
 }
 
 init().catch((err) => {
