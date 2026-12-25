@@ -36,14 +36,7 @@
   /* Semantic primary accent (overridden per colour tab on body[data-wine-type]) */
   --accent: #8a0e28;
   --accent-hover: #69091d;
-  --tab-accent: #e03152;
   --accent-ink: #ffffff;
-
-  /* Legacy --wine aliases kept in sync so wine selectors never break */
-  --wine: #8a0e28;
-  --wine-hover: #69091d;
-  --wine-tab-accent: #e03152;
-  --wine-ink: #ffffff;
 
   /* Fixed wine-type dot colours for header tabs */
   --dot-red: #c92444;
@@ -75,40 +68,19 @@
   --shadow-sheet: 0 -10px 32px rgba(0, 0, 0, 0.45);
 }
 
-body[data-wine-type="red"] {
-  --accent: #8a0e28;
-  --accent-hover: #69091d;
-  --tab-accent: #e03152;
-  --wine: #8a0e28;
-  --wine-hover: #69091d;
-  --wine-tab-accent: #e03152;
-}
-
 body[data-wine-type="white"] {
   --accent: #946100;
   --accent-hover: #704900;
-  --tab-accent: #e0ac2b;
-  --wine: #946100;
-  --wine-hover: #704900;
-  --wine-tab-accent: #e0ac2b;
 }
 
 body[data-wine-type="rose"] {
   --accent: #b8224e;
   --accent-hover: #8f183b;
-  --tab-accent: #e34f77;
-  --wine: #b8224e;
-  --wine-hover: #8f183b;
-  --wine-tab-accent: #e34f77;
 }
 
 body[data-wine-type="sparkling"] {
   --accent: #7a5916;
   --accent-hover: #5c420e;
-  --tab-accent: #cfb16e;
-  --wine: #7a5916;
-  --wine-hover: #5c420e;
-  --wine-tab-accent: #cfb16e;
 }
 
 /* Wine-specific header icon fill and tab dots */
