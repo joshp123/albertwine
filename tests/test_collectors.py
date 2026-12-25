@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from albertwine import classify, cli
+from albertwine.ratings import vivino
 from albertwine.delta import amsterdam_today, replay_deltas, write_daily_delta
 from albertwine.export_wine import build_wine_site
 from albertwine.stores.gb import asda_ocado_common, common as gb_common, sainsburys, tesco
@@ -124,7 +125,7 @@ def test_collect_gb_accepts_a_small_lidl_and_reports_a_failed_shop(monkeypatch: 
     assert "transient outage" in gb_fresh[("aldi_uk", "beer_gb")]["last_error"]
 
 
-def test_classify_pending_wines_isolates_failed_batch(monkeypatch: Any, tmp_path: Path) -> None:
+def test_classify_leaves_failed_wines_for_the_next_run(monkeypatch: Any, tmp_path: Path) -> None:
     listings = {
         ("ah", "wine", f"{i}"): {
             "store": "ah",
@@ -133,20 +134,28 @@ def test_classify_pending_wines_isolates_failed_batch(monkeypatch: Any, tmp_path
             "title": f"Test Wine {i}",
             "price_eur": 7.99,
         }
-        for i in range(4)
+        for i in range(5)
     }
     write_daily_delta(
         tmp_path / "listings",
         "2026-12-02",
         listings,
         touched_scopes={("ah", "wine")},
-        status_lines=[{"store": "ah", "drink": "wine", "seen": 4}],
+        status_lines=[{"store": "ah", "drink": "wine", "seen": 5}],
     )
 
     monkeypatch.setenv("ALBERTWINE_LLM_URL", "https://example.test/v1")
     monkeypatch.setenv("ALBERTWINE_LLM_MODEL", "test-model")
     monkeypatch.setenv("ALBERTWINE_LLM_API_KEY", "test-key")
-    monkeypatch.setattr(classify.vivino, "search_batch", lambda queries, hits=8: {})
+
+    def fake_search(query: str, **_kw: Any) -> list[dict[str, Any]]:
+        if query == "Test Wine 4":
+            raise TimeoutError("simulated timeout")
+        return []
+
+    monkeypatch.setattr(vivino, "discover_algolia_config", lambda: ("app", "key", "index"))
+    monkeypatch.setattr(vivino, "fetch_grapes_catalog", lambda: {})
+    monkeypatch.setattr(vivino, "search", fake_search)
 
     def fake_llm(payload: list[dict[str, Any]], **kwargs: Any) -> list[dict[str, Any]]:
         if any(item["sku"] == "2" for item in payload):
@@ -173,14 +182,16 @@ def test_classify_pending_wines_isolates_failed_batch(monkeypatch: Any, tmp_path
         batch_size=2,
         workers=2,
     )
-    assert summary["pending"] == 4
+    assert summary["pending"] == 5
     assert summary["classified"] == 2
+    assert summary["failed_searches"] == 1
     assert summary["failed_batches"] == 1
 
     matches, _ = replay_deltas(tmp_path / "matches", drink="wine")
     assert ("ah", "wine", "0") in matches
     assert ("ah", "wine", "1") in matches
     assert ("ah", "wine", "2") not in matches
+    assert ("ah", "wine", "4") not in matches
 
 
 def test_cmd_collect_runs_stores_in_parallel_and_passes_cached_records(monkeypatch: Any, tmp_path: Path) -> None:

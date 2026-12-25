@@ -10,6 +10,7 @@ import concurrent.futures
 import json
 import os
 import re
+import sys
 import urllib.request
 from functools import lru_cache
 from typing import Any
@@ -264,7 +265,7 @@ def search_batch(
     workers: int = 12,
     include_grapes: bool = True,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Run multiple Vivino search queries concurrently."""
+    """Run multiple Vivino search queries concurrently. A query that fails is left out of the result."""
     unique = list(dict.fromkeys(str(q).strip() for q in queries if q and str(q).strip()))
     if not unique:
         return {}
@@ -272,14 +273,15 @@ def search_batch(
     if include_grapes:
         fetch_grapes_catalog()
 
-    def _safe_search(q: str) -> tuple[str, list[dict[str, Any]]]:
+    def _safe_search(q: str) -> list[dict[str, Any]] | None:
         try:
-            return q, search(q, hits=hits, include_grapes=include_grapes)
+            return search(q, hits=hits, include_grapes=include_grapes)
         except Exception as exc:
-            return q, [{"error": str(exc)}]
+            print(f"[vivino] search {q!r} failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return None
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        return dict(pool.map(_safe_search, unique))
+        return {q: found for q, found in zip(unique, pool.map(_safe_search, unique)) if found is not None}
 
 
 def fetch_wines_by_ids(

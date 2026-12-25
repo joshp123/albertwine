@@ -175,6 +175,9 @@ def classify_pending_wines(
     for _, listing, _ in pending:
         all_queries.extend(_candidate_queries(listing))
     cand_by_query = vivino.search_batch(all_queries, hits=8)
+    # Without its search results a wine would be stored as "no match" for good. Leave it for the next run.
+    pending_n = len(pending)
+    pending = [p for p in pending if all(q in cand_by_query for q in _candidate_queries(p[1]))]
 
     updated_matches = {k: dict(v) for k, v in matches.items()}
     touched_scopes: set[tuple[str, str]] = set()
@@ -190,7 +193,7 @@ def classify_pending_wines(
         for (store, _drink, sku), listing, _lhash in pending[i : i + batch_size]:
             cands_by_id: dict[int, dict[str, Any]] = {}
             for q in _candidate_queries(listing):
-                for h in cand_by_query.get(q, []):
+                for h in cand_by_query[q]:
                     if h.get("id"):
                         cands_by_id.setdefault(int(h["id"]), h)
             allowed_cands[(store, sku)] = cands_by_id
@@ -271,7 +274,13 @@ def classify_pending_wines(
     if touched_scopes:
         write_daily_delta(data_dir / "matches", day, updated_matches, touched_scopes=touched_scopes)
 
-    return {"pending": len(pending), "classified": classified, "matched": matched, "failed_batches": failed_batches}
+    return {
+        "pending": pending_n,
+        "classified": classified,
+        "matched": matched,
+        "failed_searches": pending_n - len(pending),
+        "failed_batches": failed_batches,
+    }
 
 
 def classify_main_grapes(

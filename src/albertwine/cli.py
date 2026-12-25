@@ -56,7 +56,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
     day = args.date or amsterdam_today()
     drinks = _drinks_from_arg(args.drink)
-    store_filter = {s.strip() for s in (args.stores or []) if s.strip()}
+    store_filter = set(args.stores or ())
     use_cache = not args.no_cache
 
     day_file = data_dir / "listings" / day[:4] / f"{day}.jsonl"
@@ -88,6 +88,9 @@ def cmd_collect(args: argparse.Namespace) -> int:
         for store in STORES_BY_DRINK[drink]:
             if not store_filter or store in store_filter:
                 tasks.append((store, drink))
+    if not tasks:
+        print(f"[collect] none of these shops sells {args.drink}: {', '.join(sorted(store_filter))}", file=sys.stderr)
+        return 2
 
     def _build_args(store: str, drink: str) -> dict[str, Any]:
         ran_today = cache_status.get((store, drink), {}).get("last_ok") == day
@@ -117,29 +120,25 @@ def cmd_collect(args: argparse.Namespace) -> int:
     scheduled_tasks = sorted(tasks, key=lambda pair: (slow_priority.get(pair, 50), tasks.index(pair)))
 
     results: list[tuple[str, str, list[dict[str, Any]] | None, str | None, float]] = []
-    if args.workers <= 1 or len(tasks) <= 1:
-        for store, drink in tasks:
-            results.append(_collect_one_store(store, drink, **_build_args(store, drink)))
-    else:
-        max_w = min(args.workers, len(tasks))
-        with ExitStack() as stack:
-            # Together, Makro's branch catalogue and Gall's HTML parser contend
-            # for the GIL with the other shops during a full collection.
-            separate = {("makro", "wine"), ("gall", "wine")}.intersection(tasks)
-            processes = None
-            if ("makro", "wine") in separate and max_w > len(separate):
-                n = len(separate)
-                processes = stack.enter_context(concurrent.futures.ProcessPoolExecutor(
-                    max_workers=n, mp_context=multiprocessing.get_context("spawn")
-                ))
-                max_w -= n
-            threads = stack.enter_context(concurrent.futures.ThreadPoolExecutor(max_workers=max_w))
-            futs = []
-            for store, drink in scheduled_tasks:
-                pool = processes if processes and (store, drink) in separate else threads
-                futs.append(pool.submit(_collect_one_store, store, drink, **_build_args(store, drink)))
-            for fut in concurrent.futures.as_completed(futs):
-                results.append(fut.result())
+    max_w = min(args.workers, len(tasks))
+    with ExitStack() as stack:
+        # Together, Makro's branch catalogue and Gall's HTML parser contend
+        # for the GIL with the other shops during a full collection.
+        separate = {("makro", "wine"), ("gall", "wine")}.intersection(tasks)
+        processes = None
+        if ("makro", "wine") in separate and max_w > len(separate):
+            n = len(separate)
+            processes = stack.enter_context(concurrent.futures.ProcessPoolExecutor(
+                max_workers=n, mp_context=multiprocessing.get_context("spawn")
+            ))
+            max_w -= n
+        threads = stack.enter_context(concurrent.futures.ThreadPoolExecutor(max_workers=max_w))
+        futs = []
+        for store, drink in scheduled_tasks:
+            pool = processes if processes and (store, drink) in separate else threads
+            futs.append(pool.submit(_collect_one_store, store, drink, **_build_args(store, drink)))
+        for fut in concurrent.futures.as_completed(futs):
+            results.append(fut.result())
 
     # Process results in deterministic task order so logs & deltas are reproducible
     order_idx = {pair: idx for idx, pair in enumerate(tasks)}
@@ -267,7 +266,8 @@ def cmd_classify(args: argparse.Namespace) -> int:
         summary = dict(pool.map(_run_one, drinks))
 
     print(json.dumps(summary, indent=2))
-    return 0
+    wine = summary.get("wine", {})
+    return 1 if wine.get("failed_searches") or wine.get("failed_batches") else 0
 
 
 def cmd_classify_grapes(args: argparse.Namespace) -> int:
@@ -279,7 +279,7 @@ def cmd_classify_grapes(args: argparse.Namespace) -> int:
         limit=args.limit,
     )
     print(json.dumps(summary, indent=2))
-    return 0
+    return 1 if summary["failed_batches"] else 0
 
 
 def _refresh_one_drink(data_dir: Path, day: str, drink: str) -> tuple[str, dict[str, int]]:
@@ -404,13 +404,14 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    shops = sorted({store for stores in STORES_BY_DRINK.values() for store in stores})
     p = argparse.ArgumentParser(prog="albertwine", description="Albert Wine & Beerculator data pipeline and site builder.")
     p.add_argument("--data-dir", default=None, help="Override data directory (defaults to ./data or $ALBERTWINE_DATA)")
     sub = p.add_subparsers(dest="command", required=True)
 
     c = sub.add_parser("collect", help="Scrape store catalogues and append daily listing deltas")
     c.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
-    c.add_argument("--store", action="append", dest="stores", default=None, help="Limit to specific store(s)")
+    c.add_argument("--store", action="append", dest="stores", choices=shops, metavar="SHOP", help="Limit to one shop; repeat for more")
     c.add_argument("--date", default=None, help="Override YYYY-MM-DD delta date")
     c.add_argument("--workers", type=int, default=24, help="Concurrent store collectors (default: 24)")
     c.add_argument("--no-cache", action="store_true", help="Disable static metadata reuse from delta history")
@@ -424,7 +425,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     cl = sub.add_parser("classify", help="Classify unseen/changed SKUs (LLM for wine, Algolia for beer)")
     cl.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
-    cl.add_argument("--store", action="append", dest="stores", default=None)
+    cl.add_argument("--store", action="append", dest="stores", choices=[*shops, "gall_ah"], metavar="SHOP")
     cl.add_argument("--date", default=None)
     cl.add_argument("--limit", type=int, default=0)
     cl.set_defaults(func=cmd_classify)
