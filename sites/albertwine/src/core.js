@@ -655,33 +655,42 @@ export function deduplicateByVivino(rows) {
   return out;
 }
 
-// Single-entry memoized cache keyed by filter + data version + date
+// Single-entry memoized caches: the market by filters + data version + date, and the full view
+// model by those plus price window, sort, and saved wines
+let marketCacheKey = "";
+let marketCacheValue = null;
 let vmCacheKey = "";
 let vmCacheValue = null;
 
-export function getViewModelCacheKey(state, todayNl = getAmsterdamToday()) {
+function getMarketCacheKey(state, todayNl) {
   const storesKey = [...state.selectedStores].sort().join(",");
   const countriesKey = [...(state.selectedCountries || [])].sort().join(",");
   const regionsKey = [...(state.selectedRegions || [])].sort().join(",");
   const grapesKey = [...(state.selectedGrapes || [])].sort().join(",");
-  const savedKey =
-    state.savedWines && state.savedWines.size > 0
-      ? [...state.savedWines.keys()].sort().join(",")
-      : "";
   return [
     state.catalog.version,
     todayNl,
     state.wineType,
     state.styleId,
     state.bonusMode,
-    state.priceWindow.min ?? "null",
-    state.priceWindow.max ?? "null",
-    state.priceWindow.presetId,
-    state.sortBy,
     storesKey,
     countriesKey,
     regionsKey,
     grapesKey,
+  ].join("|");
+}
+
+export function getViewModelCacheKey(state, todayNl = getAmsterdamToday()) {
+  const savedKey =
+    state.savedWines && state.savedWines.size > 0
+      ? [...state.savedWines.keys()].sort().join(",")
+      : "";
+  return [
+    getMarketCacheKey(state, todayNl),
+    state.priceWindow.min ?? "null",
+    state.priceWindow.max ?? "null",
+    state.priceWindow.presetId,
+    state.sortBy,
     savedKey,
   ].join("|");
 }
@@ -689,7 +698,12 @@ export function getViewModelCacheKey(state, todayNl = getAmsterdamToday()) {
 export function getCachedViewModel(state, todayNl = getAmsterdamToday()) {
   const key = getViewModelCacheKey(state, todayNl);
   if (key === vmCacheKey && vmCacheValue) return vmCacheValue;
-  const vm = computeViewModel(state, todayNl);
+  const marketKey = getMarketCacheKey(state, todayNl);
+  if (marketKey !== marketCacheKey || !marketCacheValue) {
+    marketCacheValue = computeMarket(state, todayNl);
+    marketCacheKey = marketKey;
+  }
+  const vm = computeViewModel(state, todayNl, marketCacheValue);
   vmCacheKey = key;
   vmCacheValue = vm;
   return vm;
@@ -710,7 +724,11 @@ function buildSortedFacetOptions(countsMap, selectedSet) {
     .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 }
 
-export function computeViewModel(state, todayNl = getAmsterdamToday()) {
+/**
+ * Everything the filters decide on their own: priced and deduplicated wines, facet counts, and
+ * the frontier. Dragging the price handles or sorting reuses it.
+ */
+function computeMarket(state, todayNl) {
   const allWines = state.catalog.wines;
   const bonusMode = state.bonusMode;
   const selectedStores = state.selectedStores;
@@ -718,7 +736,6 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
   const selectedRegions = state.selectedRegions || new Set();
   const selectedGrapes = state.selectedGrapes || new Set();
 
-  const hasExtraStores = [...selectedStores].some((id) => getStoreMeta(id).group !== "supermarket");
   const resolvedAll = allWines.map((w) => resolveActivePricing(w, todayNl, bonusMode));
 
   const styleDefs = STYLE_FILTERS[state.wineType] || STYLE_FILTERS.red;
@@ -851,6 +868,50 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
     return best;
   };
 
+  const rawNextWeek = storeScoped.filter(
+    (w) =>
+      w.wine_type === state.wineType &&
+      matchesStyle(w, activeStyleDef.id) &&
+      matchesWineLocation(w, selectedCountries, selectedRegions) &&
+      matchesWineGrape(w, selectedGrapes) &&
+      Boolean(
+        w.upcoming_bonus &&
+          w.regular_price_eur != null &&
+          w.upcoming_bonus.price_eur < w.regular_price_eur - 0.001
+      )
+  );
+  let nextWeekStartDate = null;
+  for (const w of rawNextWeek) {
+    const sd = w.upcoming_bonus?.start_date;
+    if (sd && (!nextWeekStartDate || sd < nextWeekStartDate)) {
+      nextWeekStartDate = sd;
+    }
+  }
+
+  return {
+    countsByType,
+    storeCounts,
+    nextWeekStartDate,
+    styleDefs,
+    styleCounts,
+    activeStyleDef,
+    countryOptions,
+    grapeOptions,
+    universe,
+    frontier,
+    frontierAt,
+  };
+}
+
+export function computeViewModel(
+  state,
+  todayNl = getAmsterdamToday(),
+  market = computeMarket(state, todayNl)
+) {
+  const { universe, frontier, frontierAt, activeStyleDef } = market;
+  const { selectedStores, selectedCountries, selectedRegions, selectedGrapes, bonusMode } = state;
+  const hasExtraStores = [...selectedStores].some((id) => getStoreMeta(id).group !== "supermarket");
+
   const trueMaxPrice = universe.length
     ? Math.max(40, Math.ceil(universe[universe.length - 1].price_eur * 1.08))
     : 50;
@@ -888,25 +949,6 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
   const isUnboundedMin = state.priceWindow.min == null;
   const isUnboundedMax = state.priceWindow.max == null || effMax >= trueMaxPrice - 0.5;
 
-  const rawNextWeek = storeScoped.filter(
-    (w) =>
-      w.wine_type === state.wineType &&
-      matchesStyle(w, activeStyleDef.id) &&
-      matchesWineLocation(w, selectedCountries, selectedRegions) &&
-      matchesWineGrape(w, selectedGrapes) &&
-      Boolean(
-        w.upcoming_bonus &&
-          w.regular_price_eur != null &&
-          w.upcoming_bonus.price_eur < w.regular_price_eur - 0.001
-      )
-  );
-  let nextWeekStartDate = null;
-  for (const w of rawNextWeek) {
-    const sd = w.upcoming_bonus?.start_date;
-    if (sd && (!nextWeekStartDate || sd < nextWeekStartDate)) {
-      nextWeekStartDate = sd;
-    }
-  }
   const points = universe.map((w) => {
     const top = frontierAt(w.price_eur);
     const gap = +(Math.max(0, top - w.rating)).toFixed(2);
@@ -1002,16 +1044,8 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
   }
 
   return {
-    countsByType,
-    storeCounts,
-    nextWeekStartDate,
-    styleDefs,
-    styleCounts,
-    activeStyleDef,
-    countryOptions,
-    grapeOptions,
+    ...market,
     universe: plottedPoints,
-    frontier,
     bandPoints,
     listedKeys,
     inBandKeys,
