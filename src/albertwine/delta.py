@@ -4,8 +4,7 @@ Layout:
   data/listings/YYYY/YYYY-MM-DD.jsonl
   data/matches/YYYY/YYYY-MM-DD.jsonl
 
-Every record is keyed by `(store, drink, sku)` (or `(store, sku)` when `drink`
-is omitted, defaulting to `"wine"`). First sightings store the full record;
+Every record is keyed by `(store, drink, sku)`. First sightings store the full record;
 subsequent days store only changed fields, `None` for removed fields, or
 `{"store": ..., "drink": ..., "sku": ..., "gone": true}` for delistings.
 Store status lines have no `sku` field (`{"store": ..., "drink": ..., "seen": N}`
@@ -18,11 +17,10 @@ import fcntl
 import hashlib
 import json
 import os
-import threading
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Sequence
 from zoneinfo import ZoneInfo
 
 
@@ -82,7 +80,7 @@ def listing_identity_hash(rec: dict[str, Any]) -> str:
 
 
 def _record_key(rec: dict[str, Any]) -> tuple[str, str, str]:
-    return (str(rec["store"]), str(rec.get("drink") or "wine"), str(rec["sku"]))
+    return (str(rec["store"]), str(rec["drink"]), str(rec["sku"]))
 
 
 def _apply_delta(state: dict[tuple[str, str, str], dict[str, Any]], rec: dict[str, Any]) -> None:
@@ -92,15 +90,9 @@ def _apply_delta(state: dict[tuple[str, str, str], dict[str, Any]], rec: dict[st
         return
     cur = state.get(key)
     if cur is None:
-        cleaned = {k: v for k, v in rec.items() if v is not None and k != "gone"}
-        cleaned.setdefault("drink", key[1])
-        cleaned["sku"] = key[2]
-        cleaned["store"] = key[0]
-        state[key] = cleaned
+        state[key] = {k: v for k, v in rec.items() if v is not None}
     else:
         for k, v in rec.items():
-            if k == "gone":
-                continue
             if v is None:
                 cur.pop(k, None)
             else:
@@ -129,11 +121,8 @@ def replay_deltas(
             continue
         with fp.open("r", encoding="utf-8") as fh:
             for line in fh:
-                s = line.strip()
-                if not s:
-                    continue
-                rec = json.loads(s)
-                rec_drink = str(rec.get("drink") or "wine")
+                rec = json.loads(line)
+                rec_drink = str(rec["drink"])
                 if drink and rec_drink != drink:
                     continue
                 if "sku" not in rec:
@@ -156,20 +145,14 @@ def replay_deltas(
     return state, store_status
 
 
-def compute_delta_lines(
+def compute_record_deltas(
     prev_state: dict[tuple[str, str, str], dict[str, Any]],
     new_records: dict[tuple[str, str, str], dict[str, Any]],
     *,
     touched_scopes: set[tuple[str, str]],
-    status_lines: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Build deterministic sorted delta lines for the touched `(store, drink)` scopes."""
+    """Build record diffs for the touched `(store, drink)` scopes. Untouched stores keep their state."""
     deltas: list[dict[str, Any]] = []
-
-    # 1. Status lines first (sorted by store, drink)
-    status_sorted = sorted(status_lines, key=lambda r: (str(r["store"]), str(r.get("drink") or "wine")))
-
-    # 2. Record diffs for touched scopes only (untouched/failed stores keep previous state)
     all_keys = sorted(
         {k for k in prev_state if (k[0], k[1]) in touched_scopes}
         | {k for k in new_records if (k[0], k[1]) in touched_scopes}
@@ -182,7 +165,7 @@ def compute_delta_lines(
             if old is not None:
                 deltas.append({"store": store, "drink": drink, "sku": sku, "gone": True})
             continue
-        new = {k: v for k, v in raw_new.items() if v is not None and k != "gone"}
+        new = {k: v for k, v in raw_new.items() if v is not None}
         new["store"] = store
         new["drink"] = drink
         new["sku"] = sku
@@ -202,7 +185,7 @@ def compute_delta_lines(
         if changed:
             deltas.append(diff)
 
-    return status_sorted + deltas
+    return deltas
 
 
 def write_daily_delta(
@@ -211,16 +194,13 @@ def write_daily_delta(
     new_records: dict[tuple[str, str, str], dict[str, Any]],
     *,
     touched_scopes: set[tuple[str, str]],
-    status_lines: list[dict[str, Any]],
-    preserve_other_scopes_on_same_day: bool = True,
+    status_lines: Sequence[dict[str, Any]] = (),
 ) -> Path:
     """Write `kind_dir/YYYY/YYYY-MM-DD.jsonl` atomically and verify replay parity.
 
-    If `day`'s file already exists and `preserve_other_scopes_on_same_day` is True,
-    existing lines for scopes NOT in `touched_scopes` are preserved so wine and beer
-    jobs can write to the same day's file independently, and a failed rerun for a
-    scope that already succeeded earlier on `day` never wipes its earlier listing
-    deltas or `last_ok` status.
+    If `day`'s file already exists, its lines for scopes not in `touched_scopes` are kept,
+    so wine and beer jobs can write to the same file independently and a failed rerun
+    never wipes the listings or `last_ok` status of an earlier success.
     """
     with _delta_write_lock(kind_dir):
         prev_state, _ = replay_deltas(kind_dir, before_date=day)
@@ -229,26 +209,19 @@ def write_daily_delta(
         out_path.parent.mkdir(parents=True, exist_ok=True)
 
         error_only_scopes = {
-            (str(s["store"]), str(s.get("drink") or "wine"))
+            (s["store"], s["drink"])
             for s in status_lines
-            if "error" in s and (str(s["store"]), str(s.get("drink") or "wine")) not in touched_scopes
+            if "error" in s and (s["store"], s["drink"]) not in touched_scopes
         }
-        fresh_seen_scopes = {
-            (str(s["store"]), str(s.get("drink") or "wine"))
-            for s in status_lines
-            if "error" not in s
-        } | touched_scopes
+        fresh_seen_scopes = {(s["store"], s["drink"]) for s in status_lines if "error" not in s} | touched_scopes
 
         kept_status: list[dict[str, Any]] = []
         kept_records: list[dict[str, Any]] = []
-        if preserve_other_scopes_on_same_day and out_path.exists():
+        if out_path.exists():
             with out_path.open("r", encoding="utf-8") as fh:
                 for line in fh:
-                    s = line.strip()
-                    if not s:
-                        continue
-                    rec = json.loads(s)
-                    sc = (str(rec["store"]), str(rec.get("drink") or "wine"))
+                    rec = json.loads(line)
+                    sc = (rec["store"], rec["drink"])
                     if "sku" not in rec:
                         if sc in fresh_seen_scopes:
                             continue
@@ -262,24 +235,15 @@ def write_daily_delta(
                             continue
                         kept_records.append(rec)
 
-        fresh_lines = compute_delta_lines(
-            prev_state,
-            new_records,
-            touched_scopes=touched_scopes,
-            status_lines=status_lines,
-        )
-        fresh_status = [r for r in fresh_lines if "sku" not in r]
-        fresh_records = [r for r in fresh_lines if "sku" in r]
-
         # Sort status lines deterministically; within the same `(store, drink)`, keep any
         # earlier `seen` line before a later `error` line so replay preserves `last_ok`.
         all_status = sorted(
-            kept_status + fresh_status,
-            key=lambda r: (str(r["store"]), str(r.get("drink") or "wine"), 1 if "error" in r else 0),
+            [*kept_status, *status_lines],
+            key=lambda r: (r["store"], r["drink"], "error" in r),
         )
         all_records = sorted(
-            kept_records + fresh_records,
-            key=lambda r: (str(r["store"]), str(r.get("drink") or "wine"), str(r["sku"])),
+            kept_records + compute_record_deltas(prev_state, new_records, touched_scopes=touched_scopes),
+            key=_record_key,
         )
         combined = all_status + all_records
 
@@ -294,7 +258,7 @@ def write_daily_delta(
             sc = (k[0], k[1])
             if sc in expected_by_scope:
                 expected_by_scope[sc][k] = {
-                    fk: fv for fk, fv in v.items() if fv is not None and fk != "gone"
+                    fk: fv for fk, fv in v.items() if fv is not None
                 } | {"store": k[0], "drink": k[1], "sku": k[2]}
         actual_by_scope: dict[tuple[str, str], dict[tuple[str, str, str], dict[str, Any]]] = {
             sc: {} for sc in touched_scopes
@@ -309,18 +273,14 @@ def write_daily_delta(
                     f"Delta replay verification failed for {scope}: expected {len(expected_by_scope[scope])} records, got {len(actual_by_scope[scope])}"
                 )
 
-        tmp = out_path.with_name(f".{out_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp = out_path.with_name(f".{out_path.name}.tmp")
         try:
             with tmp.open("w", encoding="utf-8") as fh:
                 for rec in combined:
                     fh.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
             os.replace(tmp, out_path)
         finally:
-            if tmp.exists():
-                try:
-                    tmp.unlink()
-                except OSError:
-                    pass
+            tmp.unlink(missing_ok=True)
         return out_path
 
 
