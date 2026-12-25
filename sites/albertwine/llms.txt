@@ -1,6 +1,6 @@
 # Albert Wine
 
-> The wines of Dutch supermarkets, wholesalers and wine merchants that have a Vivino rating, so you can find the best wine for the money. Prices refresh daily. Everything is static JSON; no API key, no MCP needed. Fetch the files directly.
+> Every wine sold by Dutch supermarkets, wholesalers and wine merchants, matched to its Vivino rating, so you can find the best wine for the money. Prices refresh daily. Everything is static JSON; no API key, no MCP needed. Fetch the files directly.
 
 ## Data
 

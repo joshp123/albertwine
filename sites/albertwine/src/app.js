@@ -22,7 +22,6 @@ import {
   getListingKey,
   getOriginParts,
   getStoreMeta,
-  getWineGroupKey,
   isSavedWineCheaperNow,
   isValidVolume,
   isWineSaved,
@@ -1428,14 +1427,8 @@ function renderDetailDrawer(vm) {
     appState.selectedGrapes.size > 0
   ) {
     valueNote = "Hidden by active filters";
-  } else if (w.wine_type !== appState.wineType) {
-    const tab = WINE_TYPES.find((t) => t.id === w.wine_type);
-    valueNote = tab ? `See the ${tab.label} tab` : "Not plotted on chart";
   } else {
-    const cheapest = vm.universe.find((u) => getWineGroupKey(u) === getWineGroupKey(w));
-    valueNote = cheapest
-      ? `Cheaper at ${formatStore(cheapest)} (€${cheapest.checkout_price_eur.toFixed(2)})`
-      : "Not plotted on chart";
+    valueNote = "Not plotted on chart";
   }
 
   renderBetterAlt(

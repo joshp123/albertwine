@@ -1,6 +1,6 @@
 # Beerculator
 
-> The beers of Dutch and UK supermarkets and beer shops that could be matched to an Untappd beer with at least 50 ratings, so you can find the best beer for the money. Prices refresh daily. Everything is static JSON; no API key, no MCP needed. Fetch the files directly.
+> Every beer sold by Dutch and UK supermarkets and beer shops, matched to its Untappd rating, so you can find the best beer for the money. Prices refresh daily. Everything is static JSON; no API key, no MCP needed. Fetch the files directly.
 
 ## Data
 
