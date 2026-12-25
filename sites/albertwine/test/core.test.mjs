@@ -318,6 +318,28 @@ test("State machine: localStorage persistence, non-empty store invariant, AH-onl
   const restored = loadPersistedStores(mockStorage);
   assert.deepEqual(restored, ["ah", "hanos"]);
 
+  // Legacy v1 default supermarkets reset to null (so newly added supermarkets like HEMA appear)
+  const legacyDefaultBag = new Map([
+    [
+      "albertwine_selected_stores_v1",
+      JSON.stringify(["ah", "gall", "jumbo", "picnic", "dirk", "plus", "hoogvliet", "dekamarkt", "vomar", "aldi", "lidl"]),
+    ],
+  ]);
+  const legacyDefaultStorage = {
+    getItem: (k) => legacyDefaultBag.get(k) ?? null,
+    setItem: (k, v) => legacyDefaultBag.set(k, v),
+  };
+  assert.equal(loadPersistedStores(legacyDefaultStorage), null);
+
+  // Legacy v1 custom picks are preserved and migrated to v2
+  const legacyCustomBag = new Map([["albertwine_selected_stores_v1", JSON.stringify(["ah", "jumbo", "hanos"])]]);
+  const legacyCustomStorage = {
+    getItem: (k) => legacyCustomBag.get(k) ?? null,
+    setItem: (k, v) => legacyCustomBag.set(k, v),
+  };
+  assert.deepEqual(loadPersistedStores(legacyCustomStorage), ["ah", "jumbo", "hanos"]);
+  assert.deepEqual(JSON.parse(legacyCustomBag.get("albertwine_selected_stores_v2")), ["ah", "jumbo", "hanos"]);
+
   let st = createInitialState(restored);
   st = reduce(st, {
     type: "CATALOG_MERGED",

@@ -30,8 +30,28 @@ import {
 import { loadSavedCookie, persistSavedCookie } from "../shared/saved.js";
 
 const STORAGE_KEY_STORES = "albertwine_selected_stores_v2";
+const LEGACY_STORAGE_KEY_STORES = "albertwine_selected_stores_v1";
 const SAVED_COOKIE_PREFIX = "aw_saved_";
 const KNOWN_STORE_SET = new Set(ALL_STORE_IDS);
+// v1 saved the default supermarket list on first load; treat that exact pre-HEMA set
+// (or the current default supermarket set) as "no custom choice" so newly added supermarkets appear.
+const LEGACY_DEFAULT_STORES_KEY = [
+  "ah",
+  "aldi",
+  "dekamarkt",
+  "dirk",
+  "gall",
+  "hoogvliet",
+  "jumbo",
+  "lidl",
+  "picnic",
+  "plus",
+  "vomar",
+].join(",");
+const CURRENT_DEFAULT_STORES_KEY = STORES.filter((s) => s.group === "supermarket")
+  .map((s) => s.id)
+  .sort()
+  .join(",");
 
 export function safeHttpUrl(url) {
   if (!url || typeof url !== "string") return null;
@@ -52,9 +72,24 @@ export function loadPersistedStores(storage = typeof localStorage !== "undefined
   if (!storage) return null;
   try {
     const raw = storage.getItem(STORAGE_KEY_STORES);
-    if (!raw) return null;
-    const arr = JSON.parse(raw);
-    return arr.filter((id) => KNOWN_STORE_SET.has(id));
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) return null;
+      const valid = arr.filter((id) => KNOWN_STORE_SET.has(id));
+      return valid.length ? valid : null;
+    }
+    const legacyRaw = storage.getItem(LEGACY_STORAGE_KEY_STORES);
+    if (!legacyRaw) return null;
+    const legacyArr = JSON.parse(legacyRaw);
+    if (!Array.isArray(legacyArr)) return null;
+    const valid = [...new Set(legacyArr.filter((id) => KNOWN_STORE_SET.has(id)))];
+    if (!valid.length) return null;
+    const key = [...valid].sort().join(",");
+    if (key === LEGACY_DEFAULT_STORES_KEY || key === CURRENT_DEFAULT_STORES_KEY) {
+      return null;
+    }
+    persistSelectedStores(new Set(valid), storage);
+    return valid;
   } catch {
     return null;
   }
