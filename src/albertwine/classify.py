@@ -40,7 +40,6 @@ Each entry MUST have:
 - "own_label": bool (true if generic supermarket own-label / unbranded house wine with no matching Vivino wine)
 - "vivino_wine_id": integer or null (ONLY an exact `id` from that item's provided `vivino_candidates` list; never match plain regional wines to Premier/Grand Cru or different cuvees; null if not found or own_label or not sellable_wine)
 - "main_grape": string or null (ONLY an exact grape string from the matched candidate's `grapes` list; pick the single dominant/primary grape variety for that wine or appellation, or null if unmatched, no grapes listed, or a truly equal blend with no dominant grape)
-- "promo_english": short plain English promo label if the input has a discount/multibuy description, else null
 - "style": for red pick one of "Smooth & easy", "Bold & dry", "Rich & fruity"; for white pick one of "Crisp & dry", "Full & rich", "Off-dry & sweet"; for rose or sparkling pick "Dry" or "Sweet"; else null
 - "taste_note": one plain English sentence (max 12 words) on how the wine tastes for a non-expert (or null if not sellable_wine)
 - "confidence": "high", "medium", or "low"
@@ -205,7 +204,6 @@ def classify_pending_wines(
                     "size": listing.get("size"),
                     "volume_ml": listing.get("volume_ml"),
                     "price_eur": listing.get("price_eur"),
-                    "discount_desc": listing.get("discount_desc") or listing.get("multibuy_desc"),
                     "country": listing.get("country"),
                     "region": listing.get("region"),
                     "grape": listing.get("grape"),
@@ -259,7 +257,6 @@ def classify_pending_wines(
                 "main_grape_checked": True if (len(cand_grapes) >= 2 and main_grape is None) else None,
                 "vivino_rating": cand.get("rating") if cand else None,
                 "vivino_ratings_count": cand.get("ratings_count") if cand else None,
-                "promo_english": r.get("promo_english"),
                 "style": r.get("style"),
                 "taste_note": r.get("taste_note"),
                 "confidence": r.get("confidence") or "medium",
