@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gzip
 import json
 from pathlib import Path
 
@@ -110,8 +109,8 @@ def test_wine_export_drops_unrated_and_keeps_gall_ah_separate(tmp_path: Path) ->
     )
 
     summary = build_wine_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02")
-    for name in ("wines-supermarkets.json", "wines-extra.json"):
-        assert gzip.decompress((out_dir / f"{name}.gz").read_bytes()) == (out_dir / name).read_bytes()
+    assert (out_dir / "wines-extra-red.json").exists()
+    assert (out_dir / "wines-extra-white.json").exists()
     assert summary["total_active_skus"] == 3  # gall and gall_ah stay separate per shop until shop choice is known
     assert summary["unclassified_skus"] == 1
     assert summary["total_distinct_rated"] == 1
@@ -414,7 +413,7 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
 
     res = build_beer_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02", today_uk="2026-12-02")
     first, rest = (
-        json.loads(gzip.decompress((out_dir / f"beers-{part}.json.gz").read_bytes())) for part in ("supermarkets", "extra")
+        json.loads((out_dir / f"beers-{part}.json").read_text(encoding="utf-8")) for part in ("supermarkets", "extra")
     )
     assert first["stores"] == rest["stores"] == ["ah"]
     assert [b["bid"] for b in first["beers"]] == [4010]
@@ -432,3 +431,121 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
     assert pk["price_eur"] == 6.5  # shelf price is headline
     assert pk["card_price_eur"] == 5.0
     assert pk["card_label"] == "Clubcard"
+
+
+def test_bundle_site_inlines_css_prerenders_and_compresses_browser_assets(tmp_path: Path) -> None:
+    import brotli
+
+    from albertwine.bundle import bundle_site
+
+    repo_root = Path(__file__).resolve().parent.parent
+    data_dir = tmp_path / "data"
+    wine_out = tmp_path / "wine_data"
+    beer_out = tmp_path / "beer_data"
+    dist_dir = tmp_path / "dist"
+
+    listings = {
+        ("ah", "wine", "1001"): {
+            "store": "ah",
+            "drink": "wine",
+            "sku": "1001",
+            "title": "Mucho Mas Tinto",
+            "volume_ml": 750,
+            "price_eur": 6.99,
+            "product_url": "https://www.ah.nl/producten/product/wi1001",
+        },
+        ("ah", "beer", "10"): {
+            "store": "ah",
+            "drink": "beer",
+            "sku": "10",
+            "title": "Hertog Jan Pilsener 6 x 30cl",
+            "pack_count": 6,
+            "unit_ml": 300,
+            "volume_l": 1.8,
+            "price_eur": 5.49,
+            "product_url": "https://www.ah.nl/producten/product/wi10",
+        },
+    }
+    matches = {
+        ("ah", "wine", "1001"): {
+            "store": "ah",
+            "drink": "wine",
+            "sku": "1001",
+            "sellable_wine": True,
+            "color": "red",
+            "volume_ml": 750,
+            "vivino_wine_id": 6266660,
+            "vivino_rating": 4.1,
+            "vivino_ratings_count": 120000,
+            "vivino_country": "Spain",
+            "main_grape": "Tempranillo",
+        },
+        ("ah", "beer", "10"): {
+            "store": "ah",
+            "drink": "beer",
+            "sku": "10",
+            "match_status": "matched",
+            "bid": 4010,
+            "beer_name": "Pilsener",
+            "brewery_name": "Hertog Jan",
+            "country": "Netherlands",
+            "type_name": "Pilsner - Other",
+            "beer_abv": 5.1,
+            "rating": 3.45,
+            "ratings_count": 200000,
+        },
+    }
+    write_daily_delta(
+        data_dir / "listings",
+        "2026-12-02",
+        listings,
+        touched_scopes={("ah", "wine"), ("ah", "beer")},
+        status_lines=[
+            {"store": "ah", "drink": "wine", "seen": 1},
+            {"store": "ah", "drink": "beer", "seen": 1},
+        ],
+    )
+    write_daily_delta(
+        data_dir / "matches",
+        "2026-12-02",
+        matches,
+        touched_scopes={("ah", "wine"), ("ah", "beer")},
+        status_lines=[
+            {"store": "ah", "drink": "wine", "seen": 1},
+            {"store": "ah", "drink": "beer", "seen": 1},
+        ],
+    )
+
+    build_wine_site(data_dir=data_dir, out_dir=wine_out, today_nl="2026-12-02")
+    build_beer_site(data_dir=data_dir, out_dir=beer_out, today_nl="2026-12-02", today_uk="2026-12-02")
+
+    w_info = bundle_site("albertwine", repo_root=repo_root, dist_dir=dist_dir, data_dir=wine_out)
+    b_info = bundle_site("beerculator", repo_root=repo_root, dist_dir=dist_dir, data_dir=beer_out)
+
+    w_html = (dist_dir / "albertwine" / "index.html").read_text(encoding="utf-8")
+    assert "<style>" in w_html
+    assert 'rel="stylesheet"' not in w_html
+    assert 'rel="modulepreload"' not in w_html
+    assert f'./{w_info["js_bundle"]}' in w_html
+    assert "Mucho Mas Tinto" in w_html
+    assert w_info["ssr_rows"] == 1
+
+    # Browser-only assets are valid Brotli-11; llms.txt JSON stays plain UTF-8.
+    w_js = brotli.decompress((dist_dir / "albertwine" / w_info["js_bundle"]).read_bytes())
+    assert b"wines-extra-" in w_js
+    w_super = json.loads(brotli.decompress((dist_dir / "albertwine" / "data" / "wines-supermarkets.json").read_bytes()))
+    assert isinstance(w_super["wines"], list)
+    w_red = json.loads(brotli.decompress((dist_dir / "albertwine" / "data" / "wines-extra-red.json").read_bytes()))
+    assert w_red["wines"] == []
+    w_plain = json.loads((dist_dir / "albertwine" / "data" / "wines.json").read_text(encoding="utf-8"))
+    assert len(w_plain["wines"]) == 1
+
+    b_html = (dist_dir / "beerculator" / "index.html").read_text(encoding="utf-8")
+    assert "<style>" in b_html
+    assert f'./{b_info["js_bundle"]}' in b_html
+    assert "Hertog Jan" in b_html
+    assert b_info["ssr_rows"] == 1
+    b_super = json.loads(brotli.decompress((dist_dir / "beerculator" / "data" / "beers-supermarkets.json").read_bytes()))
+    assert len(b_super["beers"]) == 1
+    b_plain = json.loads((dist_dir / "beerculator" / "data" / "beers.json").read_text(encoding="utf-8"))
+    assert len(b_plain["beers"]) == 1

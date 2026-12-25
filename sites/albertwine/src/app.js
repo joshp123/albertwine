@@ -40,7 +40,6 @@ import {
   reduce,
   safeHttpUrl,
 } from "./state.js";
-import { fetchCatalogueJson } from "../shared/catalogue.js";
 import { createBandChart } from "../shared/chart.js";
 import {
   formatCountryRegionTriggerValue,
@@ -73,7 +72,9 @@ let lastVm = null;
 let lastListedBasket = null;
 let lastChartKey = "";
 let lastStoreDomKey = "";
-let extraWinesPromise = null;
+const ALL_EXTRA_BUCKETS = ["red", "white", "rose", "sparkling", "other"];
+const loadedExtraBuckets = new Set();
+const extraBucketPromises = new Map();
 let supermarketsFailed = false;
 let chart = null;
 let currentHoverKey = null;
@@ -136,41 +137,60 @@ function setHoverKey(nextKey) {
   chart?.setHoveredKey(currentHoverKey);
 }
 
-async function ensureExtraWinesLoaded() {
-  if (appState.catalog.extraLoaded) return;
-  if (extraWinesPromise) {
-    await extraWinesPromise;
-    return;
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function fetchExtraBucket(bucket) {
+  if (loadedExtraBuckets.has(bucket)) return;
+  let promise = extraBucketPromises.get(bucket);
+  if (!promise) {
+    promise = fetchJson(`./data/wines-extra-${bucket}.json`)
+      .then((data) => {
+        extraBucketPromises.delete(bucket);
+        loadedExtraBuckets.add(bucket);
+        const allLoaded = ALL_EXTRA_BUCKETS.every((b) => loadedExtraBuckets.has(b));
+        dispatch({
+          type: "CATALOG_MERGED",
+          wines: data.wines || [],
+          extraLoaded: allLoaded,
+          extraStatus: extraBucketPromises.size > 0 ? "loading" : "loaded",
+          extraError: null,
+        });
+        renderDesktopSearchResults();
+        renderMobileSearchResults();
+      })
+      .catch((err) => {
+        extraBucketPromises.delete(bucket);
+        throw err;
+      });
+    extraBucketPromises.set(bucket, promise);
   }
+  await promise;
+}
+
+async function ensureExtraWinesLoaded({ all = false, wineType = appState.wineType } = {}) {
+  const targets = all ? ALL_EXTRA_BUCKETS : [ALL_EXTRA_BUCKETS.includes(wineType) ? wineType : "other"];
+  const missing = targets.filter((b) => !loadedExtraBuckets.has(b));
+  if (!missing.length) return;
   dispatch({ type: "EXTRA_LOAD_STATE", status: "loading", error: null });
-  extraWinesPromise = fetchCatalogueJson("./data/wines-extra.json.gz")
-    .then((data) => {
-      extraWinesPromise = null;
-      dispatch({
-        type: "CATALOG_MERGED",
-        wines: data.wines || [],
-        extraLoaded: true,
-        extraStatus: "loaded",
-        extraError: null,
-      });
-      renderDesktopSearchResults();
-      renderMobileSearchResults();
-    })
-    .catch((err) => {
-      extraWinesPromise = null;
-      dispatch({
-        type: "EXTRA_LOAD_STATE",
-        status: "error",
-        error: `Could not load wholesale and specialist shops (${err.message || "network error"}).`,
-      });
+  try {
+    await Promise.all(missing.map(fetchExtraBucket));
+  } catch (err) {
+    dispatch({
+      type: "EXTRA_LOAD_STATE",
+      status: "error",
+      error: `Could not load wholesale and specialist shops (${err.message || "network error"}).`,
     });
-  await extraWinesPromise;
+  }
 }
 
 async function loadSupermarketWines() {
   supermarketsFailed = false;
   try {
-    const { wines } = await fetchCatalogueJson("./data/wines-supermarkets.json.gz");
+    const { wines } = await fetchJson("./data/wines-supermarkets.json");
     dispatch({ type: "CATALOG_MERGED", wines, superLoaded: true });
   } catch (err) {
     console.error(err);
@@ -290,7 +310,9 @@ function cancelInlineHandleEdit() {
    ============================================================ */
 function renderTypeNav(vm) {
   const nav = $("type-nav");
-  if (!nav.children.length) {
+  if (!nav.dataset.hydrated) {
+    nav.innerHTML = "";
+    nav.dataset.hydrated = "1";
     for (const t of WINE_TYPES) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -298,7 +320,12 @@ function renderTypeNav(vm) {
       btn.dataset.wineType = t.id;
       btn.setAttribute("role", "tab");
       btn.innerHTML = `<span class="tab-label-row"><span class="tab-dot ${t.dotClass}"></span><span>${escapeHtml(t.label)}</span></span><span class="type-count">0</span>`;
-      btn.addEventListener("click", () => dispatch({ type: "SET_WINE_TYPE", wineType: t.id }));
+      btn.addEventListener("click", () => {
+        dispatch({ type: "SET_WINE_TYPE", wineType: t.id });
+        if (needsExtraStores(appState.selectedStores)) {
+          ensureExtraWinesLoaded({ wineType: t.id });
+        }
+      });
       nav.appendChild(btn);
     }
   }
@@ -756,7 +783,7 @@ function renderStorePicker(vm) {
     const checked = !isCleared && appState.selectedStores.has(s.id);
     const isLastChecked = checked && appState.selectedStores.size <= 1;
     const isLoadedForStore =
-      s.group === "supermarket" ? appState.catalog.superLoaded : appState.catalog.extraLoaded;
+      s.group === "supermarket" ? appState.catalog.superLoaded : loadedExtraBuckets.has(appState.wineType);
     const cnt =
       isLoadedForStore || hasContentFilters ? vm.storeCounts[s.id] : (allCountsForType[s.id] ?? 0);
 
@@ -868,8 +895,9 @@ function renderPriceAndBonusControls(vm) {
   const wrap = $("preset-group");
   const activeId = appState.priceWindow.presetId;
 
-  if (wrap.children.length !== PRICE_PRESETS.length) {
+  if (!wrap.dataset.hydrated || wrap.children.length !== PRICE_PRESETS.length) {
     wrap.innerHTML = "";
+    wrap.dataset.hydrated = "1";
     for (const p of PRICE_PRESETS) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -2025,7 +2053,7 @@ function wireEvents() {
   // Desktop search
   const dInput = $("desktop-search");
   dInput.addEventListener("focus", () => {
-    ensureExtraWinesLoaded();
+    ensureExtraWinesLoaded({ all: true });
     if (dInput.value.trim().length >= 2) renderDesktopSearchResults();
   });
   dInput.addEventListener("input", renderDesktopSearchResults);
@@ -2039,7 +2067,7 @@ function wireEvents() {
   $("mobile-search-btn").addEventListener("click", () => {
     lastTriggerEl = $("mobile-search-btn");
     closeTransientPopovers();
-    ensureExtraWinesLoaded();
+    ensureExtraWinesLoaded({ all: true });
     dispatch({ type: "SET_SEARCH_OVERLAY", open: true });
     requestAnimationFrame(() => $("mobile-search-input")?.focus());
   });
@@ -2131,8 +2159,8 @@ async function init() {
   wireEvents();
 
   const [{ wines }, summary] = await Promise.all([
-    fetchCatalogueJson("./data/wines-frontier.json"),
-    fetchCatalogueJson("./data/summary.json"),
+    fetchJson("./data/wines-frontier.json"),
+    fetchJson("./data/summary.json"),
   ]);
   dispatch({ type: "CATALOG_MERGED", wines, summary });
   if (needsExtraStores(appState.selectedStores)) ensureExtraWinesLoaded();

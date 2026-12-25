@@ -14,7 +14,6 @@ from zoneinfo import ZoneInfo
 from albertwine.delta import amsterdam_today, replay_deltas
 from albertwine.export_common import (
     atomic_write_json,
-    atomic_write_json_gz,
     clean_text_separators,
     freshness_by_store,
     utcnow,
@@ -499,8 +498,8 @@ def _build_nl_beer(
     # `stores` lists every shop in both files, so the shop picker is complete from the start.
     in_supermarkets = [b for b in beers if not SUPERMARKETS.isdisjoint(b["stores"])]
     elsewhere = [b for b in beers if SUPERMARKETS.isdisjoint(b["stores"])]
-    atomic_write_json_gz(out_dir / "beers-supermarkets.json.gz", {"stores": stores, "beers": in_supermarkets})
-    atomic_write_json_gz(out_dir / "beers-extra.json.gz", {"stores": stores, "beers": elsewhere})
+    atomic_write_json(out_dir / "beers-supermarkets.json", {"stores": stores, "beers": in_supermarkets}, compact=True)
+    atomic_write_json(out_dir / "beers-extra.json", {"stores": stores, "beers": elsewhere}, compact=True)
     atomic_write_json(out_dir / "summary.json", summary, compact=True)
     return summary
 

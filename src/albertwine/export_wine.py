@@ -10,7 +10,6 @@ from typing import Any
 from albertwine.delta import amsterdam_today, replay_deltas
 from albertwine.export_common import (
     atomic_write_json,
-    atomic_write_json_gz,
     clean_text_separators,
     freshness_by_store,
     utcnow,
@@ -325,10 +324,15 @@ def build_wine_site(
     }
 
     atomic_write_json(out_dir / "wines-frontier.json", {"generated_at": now_iso, "wines": tier1}, compact=True)
-    for name, rows in (("wines-supermarkets.json", tier2), ("wines-extra.json", ext_rows)):
-        payload = {"generated_at": now_iso, "wines": rows}
-        atomic_write_json(out_dir / name, payload, compact=True)
-        atomic_write_json_gz(out_dir / f"{name}.gz", payload)
+    atomic_write_json(out_dir / "wines-supermarkets.json", {"generated_at": now_iso, "wines": tier2}, compact=True)
+    atomic_write_json(out_dir / "wines-extra.json", {"generated_at": now_iso, "wines": ext_rows}, compact=True)
+    # Per-tab extra splits so ticking wholesale/specialists downloads only the active wine tab.
+    ext_by_bucket: dict[str, list[dict[str, Any]]] = {wt: [] for wt in (*sorted(VALID_CHART_TYPES), "other")}
+    for w in ext_rows:
+        bucket = w["wine_type"] if w.get("wine_type") in VALID_CHART_TYPES else "other"
+        ext_by_bucket[bucket].append(w)
+    for bucket, rows in ext_by_bucket.items():
+        atomic_write_json(out_dir / f"wines-extra-{bucket}.json", {"generated_at": now_iso, "wines": rows}, compact=True)
     atomic_write_json(out_dir / "wines.json", {"generated_at": now_iso, "wines": sup_rows}, compact=True)
     atomic_write_json(out_dir / "summary.json", summary)
     return summary

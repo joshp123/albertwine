@@ -7,6 +7,7 @@ import concurrent.futures
 import functools
 import http.server
 import json
+import os
 import multiprocessing
 import sys
 import time
@@ -14,7 +15,8 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
-from albertwine.classify import classify_main_grapes, classify_pending_wines
+from albertwine.bundle import BROTLI_DATA_FILES, bundle_site
+from albertwine.classify import classify_main_grapes, classify_pending_beers, classify_pending_wines
 from albertwine.delta import (
     amsterdam_today,
     check_shrink_guard,
@@ -199,8 +201,18 @@ def _classify_pending_beers(
     drink: str,
     limit: int = 0,
     stores: set[str] | None = None,
+    retry_unmatched: bool = False,
 ) -> dict[str, int]:
     is_gb = drink == "beer_gb"
+    if (is_gb and os.environ.get("ALBERTWINE_LLM_MODEL", "").strip()) or retry_unmatched:
+        return classify_pending_beers(
+            data_dir=data_dir,
+            day=day,
+            drink=drink,
+            limit=limit,
+            stores=stores,
+            retry_unmatched=retry_unmatched,
+        )
     listings, _ = replay_deltas(data_dir / "listings", drink=drink)
     matches, _ = replay_deltas(data_dir / "matches", drink=drink)
 
@@ -262,14 +274,19 @@ def cmd_classify(args: argparse.Namespace) -> int:
             drink=drink,
             limit=args.limit,
             stores=stores,
+            retry_unmatched=args.retry_unmatched,
         )
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(drinks)) as pool:
         summary = dict(pool.map(_run_one, drinks))
 
     print(json.dumps(summary, indent=2))
-    wine = summary.get("wine", {})
-    return 1 if wine.get("failed_searches") or wine.get("failed_batches") else 0
+    failed = any(
+        d.get("failed_searches") or d.get("failed_batches")
+        for d in summary.values()
+        if isinstance(d, dict)
+    )
+    return 1 if failed else 0
 
 
 def cmd_classify_grapes(args: argparse.Namespace) -> int:
@@ -380,22 +397,62 @@ def cmd_build(args: argparse.Namespace) -> int:
         print("--out-dir takes one site: add --site wine or --site beer", file=sys.stderr)
         return 2
     data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
-    sites = default_repo_root() / "sites"
+    repo_root = default_repo_root()
+    sites = repo_root / "sites"
     out: dict[str, Any] = {}
 
+    wine_data_dir = Path(args.out_dir or sites / "albertwine" / "data")
+    beer_data_dir = Path(args.out_dir or sites / "beerculator" / "data")
     if args.site in ("wine", "all"):
-        out["wine"] = build_wine_site(data_dir=data_dir, out_dir=Path(args.out_dir or sites / "albertwine" / "data"))
+        out["wine"] = build_wine_site(data_dir=data_dir, out_dir=wine_data_dir)
     if args.site in ("beer", "all"):
-        out["beer"] = build_beer_site(data_dir=data_dir, out_dir=Path(args.out_dir or sites / "beerculator" / "data"))
+        out["beer"] = build_beer_site(data_dir=data_dir, out_dir=beer_data_dir)
+
+    if args.dist:
+        dist_dir = Path(args.dist)
+        bundles: dict[str, Any] = {}
+        if args.site in ("wine", "all"):
+            bundles["albertwine"] = bundle_site(
+                "albertwine", repo_root=repo_root, dist_dir=dist_dir, data_dir=wine_data_dir
+            )
+        if args.site in ("beer", "all"):
+            bundles["beerculator"] = bundle_site(
+                "beerculator", repo_root=repo_root, dist_dir=dist_dir, data_dir=beer_data_dir
+            )
+        out["dist"] = bundles
 
     print(json.dumps(out, indent=2))
     return 0
 
 
+class _BrotliDistHandler(http.server.SimpleHTTPRequestHandler):
+    """Serve a bundled dist site locally with Content-Encoding: br on pre-compressed assets."""
+
+    brotli_rel_paths: frozenset[str] = frozenset()
+
+    def end_headers(self) -> None:
+        rel = self.path.split("?", 1)[0].lstrip("/")
+        if rel.startswith("assets/") and rel.endswith(".js"):
+            self.send_header("Content-Encoding", "br")
+        elif rel in self.brotli_rel_paths:
+            self.send_header("Content-Encoding", "br")
+        super().end_headers()
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     root = default_repo_root()
-    site_dir = root / "sites" / ("albertwine" if args.site == "wine" else "beerculator")
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(site_dir))
+    site_name = "albertwine" if args.site == "wine" else "beerculator"
+    if args.dist:
+        site_dir = Path(args.dist) / site_name
+        br_paths = frozenset(f"data/{name}" for name in BROTLI_DATA_FILES[site_name])
+
+        class Handler(_BrotliDistHandler):
+            brotli_rel_paths = br_paths
+
+        handler = functools.partial(Handler, directory=str(site_dir))
+    else:
+        site_dir = root / "sites" / site_name
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(site_dir))
     server = http.server.ThreadingHTTPServer((args.host, args.port), handler)
     print(f"Serving {site_dir} on http://{args.host}:{args.port}/")
     try:
@@ -425,11 +482,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     c.set_defaults(func=cmd_collect)
 
-    cl = sub.add_parser("classify", help="Classify unseen/changed SKUs (LLM for wine, Algolia for beer)")
+    cl = sub.add_parser("classify", help="Classify unseen/changed SKUs (LLM for wine & UK beer, Algolia for NL beer)")
     cl.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
     cl.add_argument("--store", action="append", dest="stores", choices=[*shops, "gall_ah"], metavar="SHOP")
     cl.add_argument("--date", default=None)
     cl.add_argument("--limit", type=int, default=0)
+    cl.add_argument("--retry-unmatched", action="store_true", help="Re-evaluate existing unmatched/ambiguous beers via LLM")
     cl.set_defaults(func=cmd_classify)
 
     cg = sub.add_parser("classify-grapes", help="Pick dominant main_grape for multi-grape matched wines via LLM")
@@ -442,13 +500,15 @@ def build_parser() -> argparse.ArgumentParser:
     rr.add_argument("--date", default=None)
     rr.set_defaults(func=cmd_refresh_ratings)
 
-    b = sub.add_parser("build", help="Build static site JSON from git delta history")
+    b = sub.add_parser("build", help="Build static site JSON (and optional production dist bundle) from git delta history")
     b.add_argument("--site", choices=["wine", "beer", "all"], default="all")
     b.add_argument("--out-dir", default=None, help="Write one site's JSON somewhere else")
+    b.add_argument("--dist", default=None, help="Also build minified, prerendered, Brotli-11 dist bundles into this directory")
     b.set_defaults(func=cmd_build)
 
     s = sub.add_parser("serve", help="Serve a built static site locally")
     s.add_argument("--site", choices=["wine", "beer"], default="wine")
+    s.add_argument("--dist", default=None, help="Serve a bundled dist directory instead of dev sites/")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.set_defaults(func=cmd_serve)

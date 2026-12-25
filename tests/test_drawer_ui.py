@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import gzip
 import http.server
 import json
 import threading
@@ -29,13 +28,9 @@ def _serve_sites() -> tuple[http.server.ThreadingHTTPServer, str]:
 
 
 def _answer_catalogue(page, pattern: str, payload: dict) -> None:
-    """Answer the page's catalogue downloads with `payload`, gzipped when it asks for a `.gz` file."""
+    """Answer the page's catalogue downloads with `payload`."""
 
-    def answer(route) -> None:
-        body = json.dumps(payload).encode()
-        route.fulfill(body=gzip.compress(body) if route.request.url.endswith(".gz") else body)
-
-    page.route(pattern, answer)
+    page.route(pattern, lambda route: route.fulfill(json=payload))
 
 
 @pytest.fixture(scope="module")
@@ -139,8 +134,8 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
 
     try:
         page.clock.set_fixed_time("2026-12-04T17:59:00Z")
-        _answer_catalogue(page, "**/data/beers-supermarkets.json.gz", fixed_beers)
-        _answer_catalogue(page, "**/data/beers-extra.json.gz", {"stores": ["ah"], "beers": []})
+        _answer_catalogue(page, "**/data/beers-supermarkets.json", fixed_beers)
+        _answer_catalogue(page, "**/data/beers-extra.json", {"stores": ["ah"], "beers": []})
         page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/beerculator/", wait_until="networkidle")
         page.wait_for_selector("#beer-tbody tr")
@@ -402,3 +397,100 @@ def test_adding_gall_compares_baglio_at_the_selected_weeks_price(browser_and_ser
         assert page.locator("#wine-tbody tr").count() == 2
     finally:
         context.close()
+
+
+def test_bundled_dist_renders_pre_js_and_hydrates_both_sites(browser_and_server, tmp_path):
+    browser, _ = browser_and_server
+    from albertwine.bundle import BROTLI_DATA_FILES, bundle_site
+    from albertwine.cli import _BrotliDistHandler
+
+    wine_data = ROOT / "sites" / "albertwine" / "data"
+    beer_data = ROOT / "sites" / "beerculator" / "data"
+    if not (wine_data / "wines-supermarkets.json").exists() or not (beer_data / "beers-supermarkets.json").exists():
+        pytest.skip("built sites/*/data not present")
+
+    dist_dir = tmp_path / "dist"
+    bundle_site("albertwine", repo_root=ROOT, dist_dir=dist_dir, data_dir=wine_data, brotli_quality=4)
+    bundle_site("beerculator", repo_root=ROOT, dist_dir=dist_dir, data_dir=beer_data, brotli_quality=4)
+
+    def _serve_dist(site_name: str):
+        br_paths = frozenset(f"data/{name}" for name in BROTLI_DATA_FILES[site_name])
+
+        class QuietBrotliHandler(_BrotliDistHandler):
+            brotli_rel_paths = br_paths
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        handler = functools.partial(QuietBrotliHandler, directory=str(dist_dir / site_name))
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        host, port = srv.server_address
+        return srv, f"http://{host}:{port}"
+
+    # 1. Albert Wine: pre-rendered rows exist even with JS disabled, and hydrate cleanly with JS enabled.
+    w_srv, w_url = _serve_dist("albertwine")
+    try:
+        nojs = browser.new_context(viewport={"width": 1280, "height": 900}, java_script_enabled=False)
+        p_nojs = nojs.new_page()
+        p_nojs.route("https://**", lambda r: r.abort())
+        p_nojs.goto(f"{w_url}/", wait_until="domcontentloaded")
+        ssr_skus = p_nojs.locator("#wine-tbody tr").evaluate_all("els => els.map(e => e.dataset.sku)")
+        assert len(ssr_skus) > 0
+        assert p_nojs.locator("#type-nav .type-btn").count() == 4
+        nojs.close()
+
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        page.route("https://**", lambda r: r.abort())
+        errors: list[str] = []
+        extra_reqs: list[str] = []
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        page.on("request", lambda req: extra_reqs.append(req.url) if "wines-extra-" in req.url else None)
+        page.goto(f"{w_url}/", wait_until="networkidle")
+        hydrated_skus = page.locator("#wine-tbody tr").evaluate_all("els => els.map(e => e.dataset.sku)")
+        assert hydrated_skus == ssr_skus
+        assert page.locator("#band-svg .chart-dot").count() > 0
+
+        # Switching to White tab works after SSR hydration
+        page.locator('#type-nav .type-btn[data-wine-type="white"]').click()
+        assert page.locator('#type-nav .type-btn[data-wine-type="white"]').get_attribute("aria-selected") == "true"
+
+        # Enabling specialists fetches only the active tab's extra bucket (white), not all 5
+        page.locator("#chart-summary .chart-scale-link").click()
+        page.wait_for_load_state("networkidle")
+        assert any("wines-extra-white.json" in u for u in extra_reqs)
+        assert not any("wines-extra-rose.json" in u for u in extra_reqs)
+        assert not errors, f"Unexpected Albert Wine dist errors: {errors}"
+        ctx.close()
+    finally:
+        w_srv.shutdown()
+        w_srv.server_close()
+
+    # 2. Beerculator: pre-rendered rows exist pre-JS and hydrate cleanly with Brotli-11 assets.
+    b_srv, b_url = _serve_dist("beerculator")
+    try:
+        nojs = browser.new_context(viewport={"width": 1280, "height": 900}, java_script_enabled=False)
+        p_nojs = nojs.new_page()
+        p_nojs.route("https://**", lambda r: r.abort())
+        p_nojs.goto(f"{b_url}/", wait_until="domcontentloaded")
+        assert p_nojs.locator("#beer-tbody tr").count() > 0
+        assert p_nojs.locator("#type-nav .type-btn").count() == 3
+        nojs.close()
+
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        page.route("https://**", lambda r: r.abort())
+        errors = []
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        page.goto(f"{b_url}/", wait_until="networkidle")
+        assert page.locator("#beer-tbody tr").count() > 0
+        assert page.locator("#band-svg .chart-dot").count() > 0
+        # Tab click works after SSR hydration
+        page.locator('#type-nav .type-btn[data-beer-tab="na"]').click()
+        assert page.locator('#type-nav .type-btn[data-beer-tab="na"]').get_attribute("aria-pressed") == "true"
+        assert not errors, f"Unexpected Beerculator dist errors: {errors}"
+        ctx.close()
+    finally:
+        b_srv.shutdown()
+        b_srv.server_close()

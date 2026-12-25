@@ -13,11 +13,11 @@
   <!-- Fetch every module together. Otherwise each waits for the file that imports it. -->
   <link rel="modulepreload" href="./src/app.js" />
   <link rel="modulepreload" href="./src/core.js" />
-  <link rel="modulepreload" href="./shared/catalogue.js" />
   <link rel="modulepreload" href="./shared/chart.js" />
   <link rel="modulepreload" href="./shared/picker.js" />
   <link rel="modulepreload" href="./shared/render.js" />
   <link rel="modulepreload" href="./shared/saved.js" />
+  <link rel="preload" as="fetch" crossorigin href="./data/beers-supermarkets.json" />
 </head>
 <body data-beer-tab="beer">
 

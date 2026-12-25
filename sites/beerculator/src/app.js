@@ -35,7 +35,6 @@ import {
   styleKey,
   toggleSavedBeerPack,
 } from "./core.js";
-import { fetchCatalogueJson } from "../shared/catalogue.js";
 import { createBandChart } from "../shared/chart.js";
 import { formatFacetTriggerValue, renderFacetPanel } from "../shared/picker.js";
 import {
@@ -135,7 +134,7 @@ const NO_MAX_PRICE = 99;
 // Dutch supermarkets come first, so the page can draw while the larger file downloads. Fetching
 // both at once would share a phone's bandwidth and show the first beer about 0.4 s later.
 const CATALOGUE_URLS = {
-  nl: ["./data/beers-supermarkets.json.gz", "./data/beers-extra.json.gz"],
+  nl: ["./data/beers-supermarkets.json", "./data/beers-extra.json"],
   gb: ["./data/gb/beers.json"],
 };
 
@@ -351,7 +350,9 @@ function renderCountrySwitch() {
 
 function renderTypeNav(vm) {
   const nav = $("type-nav");
-  if (!nav.children.length) {
+  if (!nav.dataset.hydrated) {
+    nav.innerHTML = "";
+    nav.dataset.hydrated = "1";
     for (const t of BEER_TABS) {
       const btn = el("button", "type-btn");
       btn.type = "button";
@@ -1835,19 +1836,22 @@ function isAnyOtherShopSelected() {
   return [...state.stores].some((id) => getStoreMeta(id).group !== "supermarket");
 }
 
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
 async function loadBeers(country) {
   // Retry and quick country switches can start a load while an older one is still running.
   const thisLoad = ++latestBeerLoad;
   catalogueLoaded = false;
   catalogueFailed = false;
   const beers = [];
-  const urls =
-    country === "nl" && typeof DecompressionStream !== "function"
-      ? ["./data/beers.json"]
-      : CATALOGUE_URLS[country];
+  const urls = CATALOGUE_URLS[country];
   try {
     for (const url of urls) {
-      const part = await fetchCatalogueJson(url);
+      const part = await fetchJson(url);
       if (thisLoad !== latestBeerLoad) return;
       beers.push(...part.beers);
       state.availableStoreIds = part.stores;
