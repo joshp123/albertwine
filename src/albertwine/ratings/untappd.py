@@ -197,6 +197,40 @@ def build_store_queries(row: dict[str, Any]) -> list[tuple[str, bool]]:
     return out[:3]
 
 
+EXTRA_LLM_QUERY_NOISE = STOPWORDS | {
+    "single", "england", "scotland", "wales", "ireland", "herefordshire", "jamaica",
+    "recipe", "farm", "bottles", "cans", "bottle", "can", "pack", "pk",
+}
+
+
+def build_llm_queries(row: dict[str, Any]) -> list[tuple[str, bool]]:
+    """Build concise Algolia queries for LLM beer matching without noisy packaging/style words."""
+    title = re.sub(r"\b\d+(?:\.\d+)?%\b", " ", str(row.get("title") or ""))
+    title = re.sub(r"\b\d+\s*[x×]\s*\d+(?:\.\d+)?\s*(?:ml|cl|l)?\b", " ", title, flags=re.I)
+    title = re.sub(r"\b\d+(?:\.\d+)?\s*(?:ml|cl|l|pack|pk)\b", " ", title, flags=re.I)
+    words = [w for w in re.findall(r"[A-Za-z0-9'’&-]+", title) if w.lower().strip("'’") not in EXTRA_LLM_QUERY_NOISE]
+
+    qs: list[tuple[str, bool]] = []
+    brand = str(row.get("brand") or "").strip()
+    if brand and (not words or brand.lower() not in words[0].lower()):
+        qs.append((f"{brand} {' '.join(words[:2])}".strip(), False))
+    if words:
+        qs.append((" ".join(words[:4]), False))
+        if len(words) > 2:
+            qs.append((" ".join(words[:2]), False))
+    qs.extend(build_store_queries(row))
+
+    out: list[tuple[str, bool]] = []
+    seen: set[tuple[str, bool]] = set()
+    for q, opt in qs:
+        qn = re.sub(r"\s+", " ", q).strip()
+        k = (qn.lower(), opt)
+        if qn and len(qn) >= 2 and k not in seen:
+            seen.add(k)
+            out.append((qn, opt))
+    return out[:4]
+
+
 def _algolia_headers() -> dict[str, str]:
     return {
         "X-Algolia-Application-Id": APP_ID,

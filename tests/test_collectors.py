@@ -970,3 +970,85 @@ def test_lidl_beers_filters_out_wines_by_primary_category(monkeypatch: Any) -> N
     monkeypatch.setattr(beer, "http_request", lambda *_a, **_kw: json.dumps(payload).encode())
     [row] = beer.fetch_lidl_beers()
     assert (row["sku"], row["title"], row["abv"], row["pack_count"]) == ("2", "KORDAAT Krat Kordaat", 4.8, 24)
+
+
+def test_classify_pending_beers_enforces_uk_abv_and_af_guards(monkeypatch: Any, tmp_path: Path) -> None:
+    from albertwine import classify
+    from albertwine.ratings import untappd
+
+    listings = {
+        ("tesco_uk", "beer_gb", "stella-uk"): {
+            "store": "tesco_uk", "drink": "beer_gb", "sku": "stella-uk",
+            "title": "Stella Artois 4.6% Lager 4x440ml", "brand": "Stella Artois", "abv": 4.6,
+        },
+        ("asda_uk", "beer_gb", "abv-cut"): {
+            "store": "asda_uk", "drink": "beer_gb", "sku": "abv-cut",
+            "title": "Euro Brew Lager 4.0%", "brand": "Euro Brew", "abv": 4.0,
+        },
+        ("asda_uk", "beer_gb", "af-beer"): {
+            "store": "asda_uk", "drink": "beer_gb", "sku": "af-beer",
+            "title": "Ghost Ship 0.5% Alcohol Free", "brand": "Adnams", "abv": 0.5, "is_alcohol_free": True,
+        },
+        ("tesco_uk", "beer_gb", "duvel"): {
+            "store": "tesco_uk", "drink": "beer_gb", "sku": "duvel",
+            "title": "Duvel 330ml Bottle", "brand": "Duvel", "abv": 8.5,
+        },
+        ("asda_uk", "beer_gb", "1664-af"): {
+            "store": "asda_uk", "drink": "beer_gb", "sku": "1664-af",
+            "title": "Kronenbourg 1664 Biere 0% Lager Beer Cans 6x330ml", "brand": "Kronenbourg", "abv": 0.0,
+        },
+        ("waitrose_uk", "beer_gb", "leffe-66"): {
+            "store": "waitrose_uk", "drink": "beer_gb", "sku": "leffe-66",
+            "title": "Leffe Blonde", "brand": "Leffe", "abv": 6.6,
+        },
+    }
+    write_daily_delta(
+        tmp_path / "listings",
+        "2026-12-25",
+        listings,
+        touched_scopes={("tesco_uk", "beer_gb"), ("asda_uk", "beer_gb"), ("waitrose_uk", "beer_gb")},
+        status_lines=[
+            {"store": "tesco_uk", "drink": "beer_gb", "seen": 2},
+            {"store": "asda_uk", "drink": "beer_gb", "seen": 3},
+            {"store": "waitrose_uk", "drink": "beer_gb", "seen": 1},
+        ],
+    )
+
+    cands = [
+        {"objectID": "100", "bid": 100, "beer_name": "Euro Brew", "brewery_name": "Euro", "beer_abv": 5.0, "rating_score": 3.4, "rating_count": 5000, "type_name": "Lager"},
+        {"objectID": "200", "bid": 200, "beer_name": "Ghost Ship", "brewery_name": "Adnams", "beer_abv": 4.5, "rating_score": 3.6, "rating_count": 90000, "type_name": "Pale Ale"},
+        {"objectID": "6868", "bid": 6868, "beer_name": "Duvel", "brewery_name": "Duvel Moortgat", "beer_abv": 8.5, "rating_score": 3.71, "rating_count": 450000, "type_name": "Belgian Strong Golden Ale"},
+        {"objectID": "300", "bid": 300, "beer_name": "1664 0.0%", "brewery_name": "Kronenbourg", "beer_abv": 0.0, "rating_score": 2.9, "rating_count": 12000, "type_name": "Non-Alcoholic - Lager"},
+        {"objectID": "5941", "bid": 5941, "beer_name": "Leffe Blonde", "brewery_name": "Abbaye de Leffe", "beer_abv": 6.6, "rating_score": 3.58, "rating_count": 650000, "type_name": "Belgian Blonde"},
+    ]
+    monkeypatch.setattr(untappd, "algolia_batch", lambda qs: [cands for _ in qs])
+    monkeypatch.setattr(
+        untappd,
+        "fetch_beers_by_ids",
+        lambda bids: {
+            b: {"bid": b, "beer_name": "Leffe Blonde (6% UK Release)", "brewery_name": "Abbaye de Leffe", "beer_abv": 6.0, "rating": 3.4, "ratings_count": 5000}
+            for b in bids
+        },
+    )
+    monkeypatch.setattr(untappd, "_add_missing_countries", lambda _recs: None)
+    monkeypatch.setattr(
+        classify,
+        "_run_llm_batches",
+        lambda payloads, **_kw: [[
+            {"store": "asda_uk", "sku": "abv-cut", "bid": 100, "status": "matched", "reason": "same name"},
+            {"store": "asda_uk", "sku": "af-beer", "bid": 200, "status": "matched", "reason": "same name"},
+            {"store": "tesco_uk", "sku": "duvel", "bid": 6868, "status": "matched", "reason": "exact"},
+            {"store": "asda_uk", "sku": "1664-af", "bid": 300, "status": "matched", "reason": "exact 0%"},
+            {"store": "waitrose_uk", "sku": "leffe-66", "bid": 5941, "status": "matched", "reason": "exact 6.6%"},
+        ]],
+    )
+
+    res = classify.classify_pending_beers(data_dir=tmp_path, day="2026-12-25", drink="beer_gb")
+    assert res["matched"] == 3
+    out, _ = replay_deltas(tmp_path / "matches", drink="beer_gb")
+    assert out[("tesco_uk", "beer_gb", "stella-uk")]["match_status"] == "uk_variant_unrated"
+    assert out[("asda_uk", "beer_gb", "abv-cut")]["match_status"] == "uk_variant_unrated"
+    assert out[("asda_uk", "beer_gb", "af-beer")]["match_status"] == "unmatched"
+    assert out[("tesco_uk", "beer_gb", "duvel")]["bid"] == 6868
+    assert out[("asda_uk", "beer_gb", "1664-af")]["bid"] == 300
+    assert out[("waitrose_uk", "beer_gb", "leffe-66")]["bid"] == 5941
