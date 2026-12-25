@@ -13,6 +13,7 @@
  * - Accent-folded search
  */
 
+import { foldSearchText } from "../shared/picker.js";
 import { makeListingKey, makeListingUrlKey, resolveExactSavedListing } from "../shared/saved.js";
 
 export const BAND_EPS = 0.15;
@@ -207,13 +208,6 @@ export const STYLE_FILTERS = {
     },
   ],
 };
-
-export function foldText(value) {
-  return String(value || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-}
 
 export function isCocktail(w) {
   return /\b(bellini|hugo|spritz|sangria|glühwein|gluhwein|kookwijn|fust|keykeg)\b/i.test(w.title || "");
@@ -1287,16 +1281,16 @@ export function findBetterAlternative(bottle, vm) {
  * Prioritizes currently selected stores without mutating store filters.
  */
 export function searchAllWines(allWines, query, selectedStores = null) {
-  const q = foldText(query).trim();
+  const q = foldSearchText(query).trim();
   if (q.length < 2) return [];
   const terms = q.split(/\s+/).filter(Boolean);
   const scored = [];
   for (const w of allWines) {
-    const hay = foldText(
+    const hay = foldSearchText(
       `${w.title} ${w.vivino_name || ""} ${w.winery || ""} ${w.region || ""} ${w.country || ""} ${getStoreMeta(w.store).label} ${(w.grapes || []).join(" ")}`
     );
     if (!terms.every((t) => hay.includes(t))) continue;
-    const titleHit = foldText(w.title).includes(q) ? 3 : 0;
+    const titleHit = foldSearchText(w.title).includes(q) ? 3 : 0;
     const storeHit = selectedStores && selectedStores.has(w.store) ? 2 : 0;
     const matchedBonus = w.match_status === "matched" ? 1 : 0;
     scored.push({ w, score: titleHit + storeHit + matchedBonus, votes: w.ratings_count || 0 });
@@ -1312,7 +1306,7 @@ export function searchAllWines(allWines, query, selectedStores = null) {
   const seen = new Set();
   for (const item of scored) {
     const w = item.w;
-    const key = getListingKey(w) || `${w.store}:${foldText(w.title).trim()}:${w.volume_ml || ""}`;
+    const key = getListingKey(w) || `${w.store}:${foldSearchText(w.title).trim()}:${w.volume_ml || ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
     deduped.push(w);

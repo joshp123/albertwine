@@ -15,6 +15,7 @@ import {
   persistSavedCookie,
   resolveExactSavedListing,
 } from "../shared/saved.js";
+import { foldSearchText } from "../shared/picker.js";
 
 export const BAND_EPS = 0.15;
 export const SAVED_BEER_COOKIE_PREFIX = "bc_saved_";
@@ -910,49 +911,22 @@ export function computeViewModel(allBeers, state) {
   const maxDom = Math.min(meta.maxDomCap, Math.max(meta.defaultMax * 1.15, Math.ceil(maxX * 1.08)));
   const minDom = meta.minDom;
 
-  const isUnboundedMax = state.maxPrice >= maxDom - 0.1 || state.maxPrice >= 90;
-  const stackKeyCount = new Map();
-  const points = universeRaw.map((pt) => {
+  const isUnboundedMin = state.minPrice <= minDom + 0.02;
+  const isUnboundedMax = state.maxPrice >= maxDom - 0.1;
+  const placeAgainstFrontier = (pt) => {
     const top = frontierAt(pt.x);
     const gap = +Math.max(0, top - pt.y).toFixed(2);
-    const inBand = top > 0 && gap <= BAND_EPS + 1e-9;
+    const inBand = gap <= BAND_EPS + 1e-9;
     const inPriceWindow =
-      pt.x >= state.minPrice - 1e-9 && (isUnboundedMax || pt.x <= state.maxPrice + 1e-9);
-    const inSelection = inBand && inPriceWindow;
-    const sk = `${Math.round(pt.x * 10)}_${Math.round(pt.y * 20)}`;
-    const stackIndex = stackKeyCount.get(sk) || 0;
-    stackKeyCount.set(sk, stackIndex + 1);
-    return {
-      ...pt,
-      top,
-      frontierRating: top,
-      gap,
-      inBand,
-      inPriceWindow,
-      inSelection,
-      stackIndex,
-    };
-  });
-
-  const extraSavedPoints = savedExtraRaw.map((pt) => {
-    const top = frontierAt(pt.x);
-    const gap = +Math.max(0, top - pt.y).toFixed(2);
-    return {
-      ...pt,
-      top,
-      frontierRating: top,
-      gap,
-      inBand: false,
-      inPriceWindow:
-        pt.x >= state.minPrice - 1e-9 && (isUnboundedMax || pt.x <= state.maxPrice + 1e-9),
-      inSelection: false,
-      stackIndex: 0,
-    };
-  });
+      (isUnboundedMin || pt.x >= state.minPrice - 1e-9) && (isUnboundedMax || pt.x <= state.maxPrice + 1e-9);
+    return { ...pt, top, gap, inBand, inPriceWindow };
+  };
+  const points = universeRaw.map(placeAgainstFrontier);
+  const extraSavedPoints = savedExtraRaw.map(placeAgainstFrontier);
 
   const chartUniverse = extraSavedPoints.length ? [...points, ...extraSavedPoints] : points;
 
-  const tableRows = points.filter((p) => p.inSelection);
+  const tableRows = points.filter((p) => p.inBand && p.inPriceWindow);
   if (state.sortBy === "price") {
     tableRows.sort((a, c) => a.x - c.x || c.y - a.y);
   } else {
@@ -1053,7 +1027,7 @@ export function searchAllBeers(
   todayNl = getAmsterdamToday(),
   bonusMode = "current"
 ) {
-  const q = query.trim().toLowerCase();
+  const q = foldSearchText(query).trim();
   if (q.length < 2) return [];
   const terms = q.split(/\s+/).filter(Boolean);
   const scored = [];
@@ -1061,13 +1035,13 @@ export function searchAllBeers(
     const validPacks = (b.packs || []).filter((pk) => !isTapKegPack(pk));
     if (!validPacks.length) continue;
     const styleLabel = getStyleMeta(b.tab, b.style_group).label;
-    const hay = `${b.display_name} ${b.brewery} ${b.country || ""} ${b.style} ${styleLabel}`.toLowerCase();
+    const hay = foldSearchText(`${b.display_name} ${b.brewery} ${b.country || ""} ${b.style} ${styleLabel}`);
     if (!terms.every((t) => hay.includes(t))) continue;
     const inActive = activeStores
       ? validPacks.some((pk) => activeStores.has(pk.store || "ah"))
       : true;
     let score = (inActive ? 1000 : 0) + (b.ratings_count || 0) / 10000;
-    if (b.display_name.toLowerCase().startsWith(q)) score += 100;
+    if (foldSearchText(b.display_name).startsWith(q)) score += 100;
     const resolvedPacks = validPacks
       .map((pk) => resolvePackPricing(pk, b.abv, todayNl, { bonusMode }))
       .filter((pk) => pk.eur_per_litre != null && pk.eur_per_litre > 0);
