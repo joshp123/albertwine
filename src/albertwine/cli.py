@@ -146,9 +146,9 @@ def cmd_collect(args: argparse.Namespace) -> int:
     results.sort(key=lambda r: order_idx[(r[0], r[1])])
 
     for store, drink, rows, err, elapsed in results:
-        if err is not None or rows is None:
+        if err is not None or not rows:
             failures += 1
-            msg = err or "unknown error"
+            msg = err or "collector returned no listings"
             print(f"[collect] FAIL {store}/{drink} ({elapsed:.1f}s): {msg}", file=sys.stderr)
             status_lines.append({"store": store, "drink": drink, "error": msg})
             continue

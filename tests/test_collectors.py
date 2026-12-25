@@ -224,6 +224,25 @@ def test_cmd_collect_runs_stores_in_parallel_and_passes_cached_records(monkeypat
     assert received_caches == {"ah": {"1"}, "dirk": {"2"}}
 
 
+def test_collect_reports_a_shop_that_returns_nothing_and_keeps_its_listings(monkeypatch: Any, tmp_path: Path) -> None:
+    old = {("vomar", "wine", "1"): {"store": "vomar", "drink": "wine", "sku": "1", "title": "V", "price_eur": 5.0}}
+    write_daily_delta(
+        tmp_path / "listings",
+        "2026-12-07",
+        old,
+        touched_scopes={("vomar", "wine")},
+        status_lines=[{"store": "vomar", "drink": "wine", "seen": 1}],
+    )
+    monkeypatch.setattr(cli, "collect_store", lambda *_a, **_kw: [])
+
+    collect = ["--data-dir", str(tmp_path), "collect", "--drink", "wine", "--store", "vomar", "--date", "2026-12-08"]
+    assert cli.main(collect) == 1
+    listings, status = replay_deltas(tmp_path / "listings")
+    assert listings == old
+    assert status["vomar", "wine"]["last_ok"] == "2026-12-07"
+    assert status["vomar", "wine"]["last_error"] == "collector returned no listings"
+
+
 def test_select_refresh_skus_retries_incomplete_and_rotates() -> None:
     from datetime import date, timedelta
 
