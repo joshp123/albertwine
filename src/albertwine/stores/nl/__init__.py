@@ -226,7 +226,7 @@ def collect_nl_wine(
     elif store == "aldi":
         from albertwine.stores.nl.aldi import fetch_aldi_wines
 
-        raw_rows = fetch_aldi_wines(include_hamersma_only=True, cached_records=cached_records)
+        raw_rows = fetch_aldi_wines()
     elif store == "lidl":
         from albertwine.stores.nl.lidl import fetch_lidl_wines
 

@@ -1,16 +1,8 @@
-"""Aldi NL wine catalogue & promo collector (aldi.nl + De Grote Hamersma merge).
+"""Aldi NL wine catalogue & promo collector (aldi.nl).
 
-Pulls two public, no-login data sources for Aldi NL:
-  1. aldi.nl Next.js SSR catalogue (`algoliaState.initialResults`) across all wine
-     categories (Rode wijn, Witte wijn, Rosé, Mousserende wijn, Alcoholvrije wijn,
-     Bekroonde topwijnen, Feestelijke wijnen) + fortified wines (Port/Sherry/Vermouth)
-     from Mixdranken, aperitieven en likeuren + current `/aanbiedingen`
-     offers (`OFFER_GET` `algoliaDataMap`).
-  2. De Grote Hamersma (`_sfm_search_salespoints=Aldi`, both `/wijn` and `/alcoholvrij`):
-     enriches matching aldi.nl bottles with exact tasting dates, Hamersma scores &
-     Sterwijn flags, vintages, ABV, regions, grapes, and tasting notes, and preserves
-     additional Aldi NL wines reviewed on Hamersma (seasonal / rotating in-store picks)
-     that are not currently listed on aldi.nl.
+Reads the Next.js SSR catalogue (`algoliaState.initialResults`) of every wine category,
+the port, sherry and vermouth in Mixdranken, aperitieven en likeuren, and the current
+`/aanbiedingen` offers (`OFFER_GET` `algoliaDataMap`).
 """
 
 from __future__ import annotations
@@ -29,13 +21,6 @@ from albertwine.stores.common import (  # noqa: E402
     infer_wine_type,
     parse_multibuy_mechanic,
     parse_volume_ml,
-)
-from albertwine.stores.nl.lidl import (  # noqa: E402
-    discover_hamersma_cards,
-    fetch_hamersma_catalogue,
-    match_tokens,
-    normalize_match_text,
-    parse_hamersma_text_score,
 )
 
 
@@ -78,7 +63,7 @@ OFFER_WINE_EXCLUDE_RE = re.compile(
 )
 
 
-def _extract_next_data(html: str) -> dict[str, Any]:
+def extract_next_data(html: str) -> dict[str, Any]:
     m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.S)
     if not m:
         raise RuntimeError("Could not locate __NEXT_DATA__ JSON on aldi.nl page")
@@ -86,27 +71,20 @@ def _extract_next_data(html: str) -> dict[str, Any]:
 
 
 def _ts_to_nl_date(ts: int | float | None) -> str | None:
-    if not ts or ts > 32503680000:  # ignore sentinel dates like year 2099
+    if not ts or ts > 32503680000:  # year 3000, past what fromtimestamp needs to handle
         return None
-    try:
-        dt = datetime.fromtimestamp(float(ts), tz=AMSTERDAM_TZ)
-        if dt.year >= 2090:
-            return None
-        return dt.strftime("%Y-%m-%d")
-    except (ValueError, OSError, OverflowError):
-        return None
+    dt = datetime.fromtimestamp(ts, tz=AMSTERDAM_TZ)
+    return None if dt.year >= 2090 else dt.strftime("%Y-%m-%d")  # 2099 means no end date
 
 
 def _parse_aldi_long_desc(long_desc: str | None) -> dict[str, Any]:
     """Parse Aldi NL markdown-like bullet list in longDescription."""
     out: dict[str, Any] = {
         "color": None,
-        "taste_profile": None,
         "grapes": [],
         "country": None,
         "region": None,
         "abv": None,
-        "hamersma_text": None,
     }
     if not long_desc:
         return out
@@ -122,8 +100,6 @@ def _parse_aldi_long_desc(long_desc: str | None) -> dict[str, Any]:
             continue
         if k == "kleur":
             out["color"] = v
-        elif k in ("smaakprofiel", "smaak"):
-            out["taste_profile"] = v
         elif k in ("druiven", "druif", "druivensoort", "druivenras"):
             out["grapes"] = [g.strip() for g in re.split(r"[,/&]+|\ben\b", v) if g.strip()]
         elif k in ("herkomst", "land"):
@@ -139,13 +115,10 @@ def _parse_aldi_long_desc(long_desc: str | None) -> dict[str, Any]:
             m_abv = re.search(r"(\d+(?:[,.]\d+)?)\s*%?", v)
             if m_abv:
                 out["abv"] = float(m_abv.group(1).replace(",", "."))
-        elif "bekroond" in k or "hamersma" in v.lower():
-            if "hamersma" in v.lower():
-                out["hamersma_text"] = v
     return out
 
 
-def _extract_aldi_primary_image(assets: list[dict[str, Any]] | None) -> str | None:
+def extract_aldi_primary_image(assets: list[dict[str, Any]] | None) -> str | None:
     if not assets:
         return None
     for a in assets:
@@ -157,40 +130,23 @@ def _extract_aldi_primary_image(assets: list[dict[str, Any]] | None) -> str | No
     return None
 
 
-def _extract_aldi_seal_hamersma(assets: list[dict[str, Any]] | None) -> str | None:
-    """Extract Hamersma score hint from Aldi seal asset URL (e.g. Hamersma_zegel_8min -> '8-')."""
-    if not assets:
-        return None
-    for a in assets:
-        u = str(a.get("url") or "")
-        m = re.search(r"Hamersma_zegel_([0-9a-zA-Z_+.-]+)", u, re.I)
-        if m:
-            tok = m.group(1).lower()
-            tok = tok.replace("min", "-").replace("plus", "+").replace("_", ",")
-            return tok
-    return None
-
-
-def _fetch_aldi_category_hits(path: str) -> tuple[list[dict[str, Any]], int]:
+def fetch_aldi_category_hits(path: str) -> list[dict[str, Any]]:
     html = http_request(ALDI_BASE + path, timeout=25).decode("utf-8", errors="replace")
-    nd = _extract_next_data(html)
+    nd = extract_next_data(html)
     pp = nd.get("props", {}).get("pageProps", {})
     ir = (pp.get("algoliaState") or {}).get("initialResults") or {}
     hits: list[dict[str, Any]] = []
-    nb_hits = 0
-    for _idx, val in ir.items():
+    for val in ir.values():
         results = val.get("results") or []
         if results:
-            res = results[0]
-            nb_hits = max(nb_hits, int(res.get("nbHits") or 0))
-            hits.extend(res.get("hits") or [])
-    return hits, nb_hits
+            hits.extend(results[0].get("hits") or [])
+    return hits
 
 
 def _fetch_aldi_offer_wines() -> dict[str, dict[str, Any]]:
     """Parse Aldi's current offers page and return wine offer entries keyed by objectID."""
     html = http_request(ALDI_BASE + ALDI_OFFERS_CURRENT_PAGE, timeout=25).decode("utf-8", errors="replace")
-    nd = _extract_next_data(html)
+    nd = extract_next_data(html)
     pp = nd.get("props", {}).get("pageProps", {})
     api_raw = pp.get("apiData")
     api_entries = json.loads(api_raw) if isinstance(api_raw, str) else (api_raw or [])
@@ -342,10 +298,6 @@ def _normalize_aldi_hit(
                 vol_ml = int(round(est / 5.0) * 5)
 
     parsed_desc = _parse_aldi_long_desc(hit.get("longDescription"))
-    # Parse Hamersma badge from Aldi's own description/seals as baseline before Hamersma merge
-    h_text = parsed_desc["hamersma_text"] or _extract_aldi_seal_hamersma(hit.get("assets"))
-    h_score, h_label, h_ster = parse_hamersma_text_score(h_text)
-
     cats = list(subcategories)
     if parsed_desc["color"] and parsed_desc["color"] not in cats:
         cats.append(parsed_desc["color"])
@@ -406,96 +358,31 @@ def _normalize_aldi_hit(
         "bonus_end_date": bonus_end,
         "upcoming_bonus": upcoming_bonus,
         "abv": parsed_desc["abv"],
+        "grape": ", ".join(parsed_desc["grapes"]) or None,
         "country": country,
         "region": region,
-        "image_url": _extract_aldi_primary_image(hit.get("assets")),
+        "image_url": extract_aldi_primary_image(hit.get("assets")),
         "product_url": product_url,
     }
 
 
-def _score_aldi_hamersma_match(aldi_rec: dict[str, Any], h_rec: dict[str, Any]) -> float:
-    """Conservatively match an aldi.nl wine to a De Grote Hamersma Aldi review."""
-    if aldi_rec["is_alcohol_free"] != h_rec["is_alcohol_free"]:
-        return 0.0
-    if (
-        aldi_rec["wine_type"] not in ("other",)
-        and h_rec["wine_type"] not in ("other",)
-        and aldi_rec["wine_type"] != h_rec["wine_type"]
-    ):
-        return 0.0
-
-    at = match_tokens(aldi_rec["title"])
-    ht = match_tokens(h_rec["title"])
-    if not at or not ht:
-        return 0.0
-
-    a_norm = normalize_match_text(aldi_rec["title"])
-    h_norm = normalize_match_text(h_rec["title"])
-    if a_norm == h_norm:
-        return 1.0
-
-    inter = at & ht
-    if not inter:
-        return 0.0
-
-    cov_a = len(inter) / len(at)
-    cov_h = len(inter) / len(ht)
-    jaccard = len(inter) / len(at | ht)
-
-    # Require either strong overlap (>=2 shared tokens & decent coverage) or exact distinctive single-brand match
-    if len(inter) >= 2 and (cov_a >= 0.65 or cov_h >= 0.65 or jaccard >= 0.55):
-        price_diff = abs(aldi_rec["regular_price_eur"] - h_rec["regular_price_eur"])
-        price_bonus = 0.10 if price_diff <= 1.25 else (-0.15 if price_diff > 4.0 else 0.0)
-        return round(0.45 * cov_a + 0.45 * cov_h + price_bonus, 4)
-    return 0.0
-
-
-def fetch_aldi_wines(
-    *,
-    workers: int = 12,
-    delay: float = 0.0,
-    include_fortified: bool = True,
-    skip_hamersma: bool = False,
-    include_hamersma_only: bool = False,
-    cached_records: dict[str, dict[str, Any]] | None = None,
-) -> list[dict[str, Any]]:
-    """Pull complete Aldi NL wine catalogue from aldi.nl + De Grote Hamersma concurrently."""
+def fetch_aldi_wines() -> list[dict[str, Any]]:
+    """Pull the complete Aldi NL wine catalogue from aldi.nl."""
     today_nl = amsterdam_today()
 
-    # Fetch all aldi.nl pages (categories, fortified, current/next offers) and Hamersma in parallel
-    cat_paths = [p for p, _lbl, _hint in ALDI_WINE_PAGES]
-    if include_fortified:
-        cat_paths.append(ALDI_FORTIFIED_PAGE)
+    # Fetch every category page and the current offers in parallel
+    cat_paths = [p for p, _lbl, _hint in ALDI_WINE_PAGES] + [ALDI_FORTIFIED_PAGE]
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(cat_paths) + 3))) as pool:
-        cat_futs = {path: pool.submit(_fetch_aldi_category_hits, path) for path in cat_paths}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(cat_paths) + 1) as pool:
+        cat_futs = {path: pool.submit(fetch_aldi_category_hits, path) for path in cat_paths}
         cur_off_fut = pool.submit(_fetch_aldi_offer_wines)
-        ham_cards_fut = (
-            pool.submit(discover_hamersma_cards, "Aldi", True)
-            if (not skip_hamersma and cached_records)
-            else None
-        )
-        ham_fut = (
-            pool.submit(
-                fetch_hamersma_catalogue,
-                "Aldi",
-                store_key="aldi",
-                workers=workers,
-                delay=delay,
-                include_alcohol_free=True,
-                cached_records=cached_records,
-            )
-            if (not skip_hamersma and not cached_records)
-            else None
-        )
-
         # 1. Merge aldi.nl wine categories in deterministic order
         hits_by_oid: dict[str, dict[str, Any]] = {}
         subs_by_oid: dict[str, list[str]] = {}
         hint_by_oid: dict[str, str | None] = {}
 
         for path, label, wtype_hint in ALDI_WINE_PAGES:
-            hits, nb_hits = cat_futs[path].result()
+            hits = cat_futs[path].result()
             for h in hits:
                 oid = str(h.get("objectID") or "").strip()
                 if not oid:
@@ -507,28 +394,22 @@ def fetch_aldi_wines(
                 if wtype_hint and not hint_by_oid.get(oid):
                     hint_by_oid[oid] = wtype_hint
 
-        if include_fortified:
-            f_hits, f_nb = cat_futs[ALDI_FORTIFIED_PAGE].result()
-            for h in f_hits:
-                nm = str(h.get("name") or "")
-                if not FORTIFIED_INCLUDE_RE.search(nm):
-                    continue
-                oid = str(h.get("objectID") or "").strip()
-                if not oid:
-                    continue
-                hits_by_oid.setdefault(oid, h)
-                lst = subs_by_oid.setdefault(oid, [])
-                if "Port, Sherry & Vermouth" not in lst:
-                    lst.append("Port, Sherry & Vermouth")
-                if not hint_by_oid.get(oid):
-                    hint_by_oid[oid] = "fortified" if not re.search(r"vruchtenwijn|gl[uü]hwein", nm, re.I) else "other"
+        f_hits = cat_futs[ALDI_FORTIFIED_PAGE].result()
+        for h in f_hits:
+            nm = str(h.get("name") or "")
+            if not FORTIFIED_INCLUDE_RE.search(nm):
+                continue
+            oid = str(h.get("objectID") or "").strip()
+            if not oid:
+                continue
+            hits_by_oid.setdefault(oid, h)
+            lst = subs_by_oid.setdefault(oid, [])
+            if "Port, Sherry & Vermouth" not in lst:
+                lst.append("Port, Sherry & Vermouth")
+            if not hint_by_oid.get(oid):
+                hint_by_oid[oid] = "fortified" if not re.search(r"vruchtenwijn|gl[uü]hwein", nm, re.I) else "other"
 
         cur_offers = cur_off_fut.result()
-
-        ham_cards = ham_cards_fut.result() if ham_cards_fut is not None else None
-        hamersma_records: list[dict[str, Any]] = []
-        if ham_fut is not None:
-            hamersma_records, hamersma_meta = ham_fut.result()
 
     # Add offer-only wines (e.g. promotional/seasonal wines not in permanent /producten/wijn/).
     # A promo card's objectID can be '9' + the SKU of a wine already listed: skip those.
@@ -552,123 +433,4 @@ def fetch_aldi_wines(
         if rec is not None:
             aldi_records.append(rec)
 
-    # When cached_records exist, reuse static Hamersma enrichment for unchanged aldi.nl wines
-    # and skip re-fetching Hamersma detail pages whose listing card already matches a cached aldi.nl wine.
-    used_aldi_skus: set[str] = set()
-    if ham_cards is not None and cached_records:
-        cached_aldi_recs: list[dict[str, Any]] = []
-        for a_rec in aldi_records:
-            prev = cached_records.get(a_rec["sku"])
-            if prev is not None and prev.get("title") == a_rec.get("title"):
-                if a_rec.get("abv") is None and prev.get("abv") is not None:
-                    a_rec["abv"] = prev["abv"]
-                if not a_rec.get("country") and prev.get("country"):
-                    a_rec["country"] = prev["country"]
-                if not a_rec.get("region") and prev.get("region"):
-                    a_rec["region"] = prev["region"]
-                if not a_rec.get("grapes") and prev.get("grape"):
-                    a_rec["grapes"] = [g.strip() for g in str(prev["grape"]).split(",") if g.strip()]
-                if not a_rec.get("brand") and prev.get("brand"):
-                    a_rec["brand"] = prev["brand"]
-                if a_rec.get("wine_type") == "other" and prev.get("wine_type") not in (None, "other"):
-                    a_rec["wine_type"] = prev["wine_type"]
-                cached_aldi_recs.append(a_rec)
-
-        skip_urls: set[str] = set()
-        def _card_post_id(c: dict[str, Any]) -> int:
-            m = re.search(r"/(\d+)/[^/]+/?$", c["url"])
-            return int(m.group(1)) if m else 0
-
-        for card in sorted(ham_cards, key=_card_post_id, reverse=True):
-            if not card.get("title") or card.get("regular_price_eur") is None:
-                continue
-            m_id = re.search(r"/(\d+)/[^/]+/?$", card["url"])
-            if m_id and f"dgh-{m_id.group(1)}" in cached_records:
-                continue
-            best_sku: str | None = None
-            best_sc = 0.0
-            for a_rec in cached_aldi_recs:
-                if a_rec["sku"] in used_aldi_skus:
-                    continue
-                sc = _score_aldi_hamersma_match(a_rec, card)
-                if sc > best_sc:
-                    best_sc = sc
-                    best_sku = a_rec["sku"]
-            if best_sku is not None and best_sc >= 0.72:
-                used_aldi_skus.add(best_sku)
-                skip_urls.add(card["url"])
-
-        hamersma_records, hamersma_meta = fetch_hamersma_catalogue(
-            "Aldi",
-            store_key="aldi",
-            workers=workers,
-            delay=delay,
-            include_alcohol_free=True,
-            cached_records=cached_records,
-            url_pairs=[(c["url"], bool(c["is_af"])) for c in ham_cards],
-            skip_urls=skip_urls,
-        )
-
-    # Merge De Grote Hamersma Aldi NL wines
-    hamersma_only_records: list[dict[str, Any]] = []
-
-    if not skip_hamersma:
-        matched_aldi_skus: set[str] = set(used_aldi_skus)
-        for h_rec in hamersma_records:
-            best_aldi = None
-            best_sc = 0.0
-            for a_rec in aldi_records:
-                if a_rec["sku"] in matched_aldi_skus:
-                    continue
-                sc = _score_aldi_hamersma_match(a_rec, h_rec)
-                if sc > best_sc:
-                    best_sc = sc
-                    best_aldi = a_rec
-            if best_aldi is not None and best_sc >= 0.72:
-                matched_aldi_skus.add(best_aldi["sku"])
-                best_aldi["source"] = "aldi_nl+hamersma"
-                # Prefer Hamersma's detailed score/sterwijn/tasted_date/vintage/ABV/region/grapes/note
-                if h_rec.get("hamersma_score") is not None:
-                    best_aldi["hamersma_score"] = h_rec["hamersma_score"]
-                    best_aldi["hamersma_score_label"] = h_rec["hamersma_score_label"]
-                    best_aldi["hamersma_sterwijn"] = h_rec["hamersma_sterwijn"]
-                if best_aldi["wine_type"] == "other" and h_rec.get("wine_type") not in (None, "other"):
-                    best_aldi["wine_type"] = h_rec["wine_type"]
-                best_aldi["tasted_date"] = h_rec.get("tasted_date")
-                best_aldi["hamersma_url"] = h_rec.get("hamersma_url")
-                if h_rec.get("vintage"):
-                    best_aldi["vintage"] = h_rec["vintage"]
-                if h_rec.get("abv") is not None and best_aldi.get("abv") is None:
-                    best_aldi["abv"] = h_rec["abv"]
-                if h_rec.get("grapes") and not best_aldi.get("grapes"):
-                    best_aldi["grapes"] = h_rec["grapes"]
-                if h_rec.get("region") and not best_aldi.get("region"):
-                    best_aldi["region"] = h_rec["region"]
-                    if best_aldi.get("country"):
-                        best_aldi["origin"] = f"{best_aldi['country']} / {h_rec['region']}"
-                    else:
-                        best_aldi["origin"] = h_rec.get("origin")
-                if h_rec.get("brand") and not best_aldi.get("brand"):
-                    best_aldi["brand"] = h_rec["brand"]
-                if h_rec.get("tasting_note"):
-                    best_aldi["hamersma_tasting_note"] = h_rec["tasting_note"]
-                if isinstance(best_aldi.get("_raw"), dict):
-                    best_aldi["_raw"]["hamersma_match_score"] = best_sc
-                    best_aldi["_raw"]["hamersma_post_id"] = (h_rec.get("_raw") or {}).get("hamersma_post_id")
-            else:
-                h_rec["in_online_catalogue"] = False
-                hamersma_only_records.append(h_rec)
-
-    merged = aldi_records + (hamersma_only_records if include_hamersma_only else [])
-    merged.sort(
-        key=lambda r: (
-            1 if r.get("in_online_catalogue") else 0,
-            1 if r.get("is_offer") else 0,
-            1 if r.get("upcoming_bonus") else 0,
-            r.get("hamersma_score") or 0.0,
-            r.get("tasted_date") or "",
-        ),
-        reverse=True,
-    )
-
-    return merged
+    return aldi_records
