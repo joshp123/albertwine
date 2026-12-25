@@ -665,6 +665,7 @@ def fetch_aldi_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
 
 # ---- 6. BeerRepublic (NL Craft Specialist) ----------------------------------
 
+BR_PRODUCT_PAGES_PER_DAY = 40
 _BR_META_RE = re.compile(
     r'class="product-meta__text rte"[^>]*>.*?(\d+(?:[.,]\d+)?)\s*%\s*\|\s*(\d+(?:[.,]\d+)?)\s*(ml|cl|l)\b',
     re.I | re.S,
@@ -694,12 +695,8 @@ def _fetch_br_meta(handle: str) -> tuple[float | None, int | None]:
 
 
 def fetch_beerrepublic_beers(
-    cached_meta: dict[str, tuple[float | None, int | None]] | None = None,
-    max_workers: int = 4,
-    enrich_delay: float = 0.08,
-    enrich_limit: int = 0,
+    cached: dict[str, tuple[float | None, int | None]],
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    cached = cached_meta or {}
     prods: list[dict[str, Any]] = []
 
     def _fetch_shopify_page(pg: int) -> list[dict[str, Any]]:
@@ -778,19 +775,17 @@ def fetch_beerrepublic_beers(
                 to_enrich.append((sku, handle))
 
     enriched: dict[str, tuple[float | None, int | None]] = dict(cached)
-    if enrich_limit > 0:
-        to_enrich = to_enrich[:enrich_limit]
-    if to_enrich and enrich_delay >= 0:
+    to_enrich = to_enrich[:BR_PRODUCT_PAGES_PER_DAY]
+    if to_enrich:
         print(f"  [beerrepublic] politely fetching volume/ABV for {len(to_enrich)} uncached singles...", file=sys.stderr, flush=True)
 
         def _enrich_one(pair: tuple[str, str]) -> tuple[str, float | None, int | None]:
             sku, handle = pair
-            if enrich_delay > 0:
-                time.sleep(enrich_delay)
+            time.sleep(0.08)
             abv, uml = _fetch_br_meta(handle)
             return sku, abv, uml
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(to_enrich)))) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
             for sku, abv, uml in ex.map(_enrich_one, to_enrich):
                 prev_abv, prev_uml = enriched.get(sku, (None, None))
                 enriched[sku] = (abv if abv is not None else prev_abv, uml if uml is not None else prev_uml)
@@ -1123,16 +1118,11 @@ def fetch_drankdozijn_beers(max_pages: int = 20) -> tuple[list[dict[str, Any]], 
     return records, {"pages_fetched": pages_fetched, "count": len(records), "in_stock": sum(1 for r in records if r["in_stock"])}
 
 
-# ---- Persistence ------------------------------------------------------------
-
-
 def run_store(
     store: str,
     *,
     picnic_token: str | None,
     cached_br: dict[str, tuple[float | None, int | None]],
-    br_enrich_delay: float = 0.08,
-    br_enrich_limit: int = 0,
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
     if store == "dirk":
         recs, meta = fetch_dirk_beers()
@@ -1149,11 +1139,7 @@ def run_store(
     elif store == "hanos":
         recs, meta = fetch_hanos_beers()
     elif store == "beerrepublic":
-        recs, meta = fetch_beerrepublic_beers(
-            cached_meta=cached_br,
-            enrich_delay=br_enrich_delay,
-            enrich_limit=br_enrich_limit,
-        )
+        recs, meta = fetch_beerrepublic_beers(cached_br)
     elif store == "drankdozijn":
         recs, meta = fetch_drankdozijn_beers()
     else:

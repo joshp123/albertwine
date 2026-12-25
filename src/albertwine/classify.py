@@ -21,8 +21,6 @@ from pathlib import Path
 from typing import Any
 
 from albertwine.delta import (
-    amsterdam_today,
-    default_data_dir,
     listing_identity_hash,
     replay_deltas,
     write_daily_delta,
@@ -77,8 +75,7 @@ def _call_openai_compat(
     api_url: str,
     model: str,
     api_key: str | None,
-    system_prompt: str = SYSTEM_PROMPT,
-    timeout: int = 180,
+    system_prompt: str,
 ) -> list[dict[str, Any]]:
     endpoint = api_url.rstrip("/")
     if not endpoint.endswith("/chat/completions"):
@@ -103,7 +100,7 @@ def _call_openai_compat(
         headers=headers,
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=180) as resp:
         data = json.loads(resp.read().decode("utf-8"))
 
     content = data["choices"][0]["message"]["content"]
@@ -115,19 +112,47 @@ def _call_openai_compat(
     raise ValueError("LLM response did not contain a `results` list")
 
 
+def _run_llm_batches(
+    payloads: list[list[dict[str, Any]]], *, system_prompt: str, label: str, workers: int
+) -> list[list[dict[str, Any]] | None]:
+    """Send each payload to the configured LLM. A batch that fails three times comes back as None."""
+    api_url = os.environ.get("ALBERTWINE_LLM_URL", "https://api.openai.com/v1").strip()
+    model = os.environ.get("ALBERTWINE_LLM_MODEL", "").strip()
+    api_key = os.environ.get("ALBERTWINE_LLM_API_KEY")
+    if not model:
+        raise RuntimeError(
+            f"{label} has work for an LLM, but ALBERTWINE_LLM_MODEL is not set. "
+            "Set ALBERTWINE_LLM_URL, ALBERTWINE_LLM_MODEL, and ALBERTWINE_LLM_API_KEY (any OpenAI-compatible API)."
+        )
+
+    def run(number_and_payload: tuple[int, list[dict[str, Any]]]) -> list[dict[str, Any]] | None:
+        number, payload = number_and_payload
+        for attempt in range(3):
+            try:
+                return _call_openai_compat(
+                    payload, api_url=api_url, model=model, api_key=api_key, system_prompt=system_prompt
+                )
+            except Exception as exc:
+                if attempt == 2:
+                    print(
+                        f"[{label}] batch {number}/{len(payloads)} failed: {type(exc).__name__}: {exc}", file=sys.stderr
+                    )
+        return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(run, enumerate(payloads, 1)))
+
+
 def classify_pending_wines(
     *,
-    data_dir: Path | None = None,
-    day: str | None = None,
+    data_dir: Path,
+    day: str,
     limit: int = 0,
     batch_size: int = 20,
     workers: int = 6,
     stores: set[str] | None = None,
 ) -> dict[str, int]:
     """Classify unseen or identity-changed wine listings and write daily match deltas."""
-    data_dir = data_dir or default_data_dir()
-    day = day or amsterdam_today()
-
     listings, _ = replay_deltas(data_dir / "listings", drink="wine")
     matches, _ = replay_deltas(data_dir / "matches", drink="wine")
 
@@ -147,15 +172,6 @@ def classify_pending_wines(
     if not pending:
         return {"pending": 0, "classified": 0, "matched": 0}
 
-    api_url = os.environ.get("ALBERTWINE_LLM_URL", "https://api.openai.com/v1").strip()
-    model = os.environ.get("ALBERTWINE_LLM_MODEL", "").strip()
-    api_key = os.environ.get("ALBERTWINE_LLM_API_KEY") or os.environ.get("OPENAI_API_KEY")
-    if not model:
-        raise RuntimeError(
-            f"{len(pending)} new/changed wine listings need classification, but ALBERTWINE_LLM_MODEL is not set. "
-            "Set ALBERTWINE_LLM_URL, ALBERTWINE_LLM_MODEL, and ALBERTWINE_LLM_API_KEY (any OpenAI-compatible API)."
-        )
-
     all_queries: list[str] = []
     for _, listing, _ in pending:
         all_queries.extend(_candidate_queries(listing))
@@ -167,17 +183,16 @@ def classify_pending_wines(
     matched = 0
     failed_batches = 0
 
-    chunks_data: list[tuple[int, list[tuple[tuple[str, str, str], dict[str, Any], str]], list[dict[str, Any]], dict[tuple[str, str], dict[int, dict[str, Any]]]]] = []
-    for idx, i in enumerate(range(0, len(pending), batch_size)):
-        chunk = pending[i : i + batch_size]
+    payloads: list[list[dict[str, Any]]] = []
+    allowed_cands: dict[tuple[str, str], dict[int, dict[str, Any]]] = {}
+    for i in range(0, len(pending), batch_size):
         batch_payload: list[dict[str, Any]] = []
-        allowed_cands: dict[tuple[str, str], dict[int, dict[str, Any]]] = {}
 
-        for (store, _drink, sku), listing, _lhash in chunk:
+        for (store, _drink, sku), listing, _lhash in pending[i : i + batch_size]:
             cands_by_id: dict[int, dict[str, Any]] = {}
             for q in _candidate_queries(listing):
                 for h in cand_by_query.get(q, []):
-                    if isinstance(h, dict) and h.get("id"):
+                    if h.get("id"):
                         cands_by_id.setdefault(int(h["id"]), h)
             allowed_cands[(store, sku)] = cands_by_id
             batch_payload.append(
@@ -197,49 +212,13 @@ def classify_pending_wines(
                     "vivino_candidates": list(cands_by_id.values())[:10],
                 }
             )
-        chunks_data.append((idx, chunk, batch_payload, allowed_cands))
+        payloads.append(batch_payload)
 
-    def _run_batch(
-        idx: int,
-        payload: list[dict[str, Any]],
-    ) -> tuple[int, list[dict[str, Any]] | None, str | None]:
-        for attempt in range(3):
-            try:
-                rows = _call_openai_compat(payload, api_url=api_url, model=model, api_key=api_key)
-                return idx, rows, None
-            except Exception as exc:
-                if attempt == 2:
-                    return idx, None, f"{type(exc).__name__}: {exc}"
-        return idx, None, "unknown error"
-
-    done_batches = 0
-    results_by_idx: dict[int, tuple[list[dict[str, Any]] | None, str | None]] = {}
-    if workers <= 1 or len(chunks_data) <= 1:
-        for idx, _chunk, payload, _allowed in chunks_data:
-            _, rows, err = _run_batch(idx, payload)
-            results_by_idx[idx] = (rows, err)
-            done_batches += 1
-            if err:
-                print(f"[classify] batch {idx + 1}/{len(chunks_data)} failed: {err}", file=sys.stderr)
-    else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            futs = [pool.submit(_run_batch, idx, payload) for idx, _chunk, payload, _allowed in chunks_data]
-            for fut in concurrent.futures.as_completed(futs):
-                idx, rows, err = fut.result()
-                results_by_idx[idx] = (rows, err)
-                done_batches += 1
-                if err:
-                    print(f"[classify] batch {idx + 1}/{len(chunks_data)} failed: {err}", file=sys.stderr)
-                elif done_batches % 5 == 0 or done_batches == len(chunks_data):
-                    print(f"[classify] {done_batches}/{len(chunks_data)} batches done", file=sys.stderr)
-
-    for idx, chunk, _payload, allowed_cands in chunks_data:
-        rows, err = results_by_idx[idx]
-        if err or rows is None:
+    hash_by_listing = {(store, sku): lhash for (store, _drink, sku), _, lhash in pending}
+    for rows in _run_llm_batches(payloads, system_prompt=SYSTEM_PROMPT, label="classify", workers=workers):
+        if rows is None:
             failed_batches += 1
             continue
-        hash_map = {(k[0], k[2]): h for k, _, h in chunk}
-
         for r in rows:
             if not isinstance(r, dict):
                 continue
@@ -258,20 +237,14 @@ def classify_pending_wines(
                 # Never accept hallucinated Vivino IDs not returned by Algolia search.
                 vid = None
 
-            cand_grapes = cand.get("grapes") if cand and isinstance(cand.get("grapes"), list) else []
-            raw_main_grape = r.get("main_grape")
-            if len(cand_grapes) == 1:
-                main_grape: str | None = cand_grapes[0]
-            elif isinstance(raw_main_grape, str) and raw_main_grape in cand_grapes:
-                main_grape = raw_main_grape
-            else:
-                main_grape = None
+            cand_grapes = (cand or {}).get("grapes") or []
+            main_grape = r.get("main_grape") if r.get("main_grape") in cand_grapes else None
 
             rec: dict[str, Any] = {
                 "store": st,
                 "drink": "wine",
                 "sku": sku,
-                "listing_hash": hash_map[(st, sku)],
+                "listing_hash": hash_by_listing[(st, sku)],
                 "sellable_wine": bool(r.get("sellable_wine")),
                 "color": r.get("color") or "other",
                 "volume_ml": r.get("volume_ml"),
@@ -299,29 +272,15 @@ def classify_pending_wines(
                 matched += 1
 
     if touched_scopes:
-        status_lines = [
-            {
-                "store": st,
-                "drink": dr,
-                "seen": sum(1 for k in updated_matches if (k[0], k[1]) == (st, dr)),
-            }
-            for st, dr in sorted(touched_scopes)
-        ]
-        write_daily_delta(
-            data_dir / "matches",
-            day,
-            updated_matches,
-            touched_scopes=touched_scopes,
-            status_lines=status_lines,
-        )
+        write_daily_delta(data_dir / "matches", day, updated_matches, touched_scopes=touched_scopes)
 
     return {"pending": len(pending), "classified": classified, "matched": matched, "failed_batches": failed_batches}
 
 
 def classify_main_grapes(
     *,
-    data_dir: Path | None = None,
-    day: str | None = None,
+    data_dir: Path,
+    day: str,
     limit: int = 0,
     batch_size: int = 40,
     workers: int = 6,
@@ -329,41 +288,27 @@ def classify_main_grapes(
     """Identify the dominant grape for multi-grape matched wines using an OpenAI-compatible LLM.
 
     Groups by unique `vivino_wine_id` so each distinct blend is classified once across all shops.
-    Single-grape wines are assigned deterministically without an LLM call.
+    A single-grape wine needs no answer: the exporter shows its only grape.
     """
-    data_dir = data_dir or default_data_dir()
-    day = day or amsterdam_today()
-
     matches, _ = replay_deltas(data_dir / "matches", drink="wine")
     updated = {k: dict(v) for k, v in matches.items()}
     touched_scopes: set[tuple[str, str]] = set()
 
-    auto_assigned = 0
     blends_by_vid: dict[int, dict[str, Any]] = {}
     keys_by_vid: dict[int, list[tuple[str, str, str]]] = {}
 
     for key, m in sorted(matches.items()):
         vid = m.get("vivino_wine_id")
         grapes = m.get("vivino_grapes")
-        if not vid or not isinstance(grapes, list) or not grapes:
-            continue
-        vid_int = int(vid)
-        if len(grapes) == 1:
-            if m.get("main_grape") != grapes[0]:
-                rec = dict(m)
-                rec["main_grape"] = grapes[0]
-                rec.pop("main_grape_checked", None)
-                updated[key] = rec
-                touched_scopes.add((key[0], "wine"))
-                auto_assigned += 1
+        if not vid or not grapes or len(grapes) == 1:
             continue
         if m.get("main_grape") in grapes or m.get("main_grape_checked"):
             continue
-        keys_by_vid.setdefault(vid_int, []).append(key)
+        keys_by_vid.setdefault(vid, []).append(key)
         blends_by_vid.setdefault(
-            vid_int,
+            vid,
             {
-                "vivino_wine_id": vid_int,
+                "vivino_wine_id": vid,
                 "winery": m.get("vivino_winery"),
                 "name": m.get("vivino_name"),
                 "region": m.get("vivino_region"),
@@ -381,104 +326,46 @@ def classify_main_grapes(
     null_blends = 0
     failed_batches = 0
 
-    if pending_vids:
-        api_url = os.environ.get("ALBERTWINE_LLM_URL", "https://api.openai.com/v1").strip()
-        model = os.environ.get("ALBERTWINE_LLM_MODEL", "").strip()
-        api_key = os.environ.get("ALBERTWINE_LLM_API_KEY") or os.environ.get("OPENAI_API_KEY")
-        if not model:
-            raise RuntimeError(
-                f"{len(pending_vids)} multi-grape Vivino wines need main_grape classification, "
-                "but ALBERTWINE_LLM_MODEL is not set."
-            )
-
-        chunks = [
-            [blends_by_vid[v] for v in pending_vids[i : i + batch_size]]
-            for i in range(0, len(pending_vids), batch_size)
-        ]
-
-        def _run_chunk(idx_chunk: tuple[int, list[dict[str, Any]]]) -> tuple[int, list[dict[str, Any]] | None, str | None]:
-            idx, payload = idx_chunk
-            for attempt in range(3):
+    chunks = [
+        [blends_by_vid[v] for v in pending_vids[i : i + batch_size]] for i in range(0, len(pending_vids), batch_size)
+    ]
+    if chunks:
+        results = _run_llm_batches(
+            chunks, system_prompt=MAIN_GRAPE_SYSTEM_PROMPT, label="classify-grapes", workers=workers
+        )
+        for chunk, rows in zip(chunks, results):
+            if rows is None:
+                failed_batches += 1
+                continue
+            result_by_vid: dict[int, Any] = {}
+            for r in rows:
                 try:
-                    rows = _call_openai_compat(
-                        payload,
-                        api_url=api_url,
-                        model=model,
-                        api_key=api_key,
-                        system_prompt=MAIN_GRAPE_SYSTEM_PROMPT,
-                        timeout=120,
-                    )
-                    return idx, rows, None
-                except Exception as exc:
-                    if attempt == 2:
-                        return idx, None, str(exc)
-            return idx, None, "unknown error"
-
-        done_chunks = 0
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            futs = [pool.submit(_run_chunk, (idx, ch)) for idx, ch in enumerate(chunks)]
-            for fut in concurrent.futures.as_completed(futs):
-                idx, rows, err = fut.result()
-                done_chunks += 1
-                if err or rows is None:
-                    failed_batches += 1
-                    print(f"[classify-grapes] batch {idx + 1}/{len(chunks)} failed: {err}", file=sys.stderr)
+                    result_by_vid[int(r["vivino_wine_id"])] = r.get("main_grape")
+                except (AttributeError, KeyError, TypeError, ValueError):
                     continue
-                result_by_vid: dict[int, Any] = {}
-                for r in rows:
-                    if not isinstance(r, dict) or r.get("vivino_wine_id") is None:
-                        continue
-                    try:
-                        result_by_vid[int(r["vivino_wine_id"])] = r.get("main_grape")
-                    except (TypeError, ValueError):
-                        continue
-                for item in chunks[idx]:
-                    vid_int = int(item["vivino_wine_id"])
-                    if vid_int not in result_by_vid:
-                        continue
-                    allowed = item["grapes"]
-                    cand_g = result_by_vid[vid_int]
-                    valid_g = cand_g if (isinstance(cand_g, str) and cand_g in allowed) else None
-                    if valid_g:
-                        picked_wines += 1
+            for item in chunk:
+                vid = item["vivino_wine_id"]
+                if vid not in result_by_vid:
+                    continue
+                main_grape = result_by_vid[vid] if result_by_vid[vid] in item["grapes"] else None
+                if main_grape:
+                    picked_wines += 1
+                else:
+                    null_blends += 1
+                for key in keys_by_vid[vid]:
+                    rec = dict(updated[key])
+                    if main_grape:
+                        rec["main_grape"] = main_grape
                     else:
-                        null_blends += 1
-                    for key in keys_by_vid[vid_int]:
-                        rec = dict(updated[key])
-                        if valid_g:
-                            rec["main_grape"] = valid_g
-                            rec.pop("main_grape_checked", None)
-                        else:
-                            rec.pop("main_grape", None)
-                            rec["main_grape_checked"] = True
-                        updated[key] = rec
-                        touched_scopes.add((key[0], "wine"))
-                if done_chunks % 10 == 0 or done_chunks == len(chunks):
-                    print(
-                        f"[classify-grapes] {done_chunks}/{len(chunks)} batches done "
-                        f"(picked={picked_wines}, equal_blends={null_blends}, failed={failed_batches})",
-                        file=sys.stderr,
-                    )
+                        rec.pop("main_grape", None)
+                        rec["main_grape_checked"] = True
+                    updated[key] = rec
+                    touched_scopes.add((key[0], "wine"))
 
     if touched_scopes:
-        status_lines = [
-            {
-                "store": st,
-                "drink": dr,
-                "seen": sum(1 for k in updated if (k[0], k[1]) == (st, dr)),
-            }
-            for st, dr in sorted(touched_scopes)
-        ]
-        write_daily_delta(
-            data_dir / "matches",
-            day,
-            updated,
-            touched_scopes=touched_scopes,
-            status_lines=status_lines,
-        )
+        write_daily_delta(data_dir / "matches", day, updated, touched_scopes=touched_scopes)
 
     return {
-        "auto_single_grape": auto_assigned,
         "pending_blends": len(pending_vids),
         "picked_blends": picked_wines,
         "equal_blends": null_blends,

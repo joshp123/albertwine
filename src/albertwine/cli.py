@@ -6,10 +6,8 @@ import argparse
 import concurrent.futures
 import functools
 import http.server
-import inspect
 import json
 import multiprocessing
-import subprocess
 import sys
 import time
 from contextlib import ExitStack
@@ -26,10 +24,10 @@ from albertwine.delta import (
     replay_deltas,
     write_daily_delta,
 )
-from albertwine.export_beer import build_beer_site
-from albertwine.export_wine import build_wine_site
+from albertwine.export_beer import MIN_RATINGS, build_beer_site
+from albertwine.export_wine import MIN_REVIEWS, build_wine_site
 from albertwine.ratings import untappd, vivino
-from albertwine.stores import collect_store, stores_for_drink
+from albertwine.stores import STORES_BY_DRINK, collect_store
 
 
 def _drinks_from_arg(drink: str) -> list[str]:
@@ -42,19 +40,12 @@ def _collect_one_store(
     store: str,
     drink: str,
     *,
-    cached_br: dict[str, tuple[float | None, int | None]] | None = None,
-    cached_records: dict[str, dict[str, Any]] | None = None,
-    daily_refresh: bool = True,
+    cached_records: dict[str, dict[str, Any]] | None,
+    daily_refresh: bool,
 ) -> tuple[str, str, list[dict[str, Any]] | None, str | None, float]:
     t0 = time.perf_counter()
     try:
-        sig = inspect.signature(collect_store)
-        kwargs: dict[str, Any] = {"cached_br": cached_br}
-        if "cached_records" in sig.parameters:
-            kwargs["cached_records"] = cached_records
-        if "daily_refresh" in sig.parameters:
-            kwargs["daily_refresh"] = daily_refresh
-        rows = collect_store(store, drink, **kwargs)
+        rows = collect_store(store, drink, cached_records=cached_records, daily_refresh=daily_refresh)
         return store, drink, rows, None, time.perf_counter() - t0
     except Exception as exc:
         return store, drink, None, f"{type(exc).__name__}: {exc}", time.perf_counter() - t0
@@ -66,8 +57,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
     day = args.date or amsterdam_today()
     drinks = _drinks_from_arg(args.drink)
     store_filter = {s.strip() for s in (args.stores or []) if s.strip()}
-    workers = max(1, int(getattr(args, "workers", 24) or 24))
-    use_cache = not bool(getattr(args, "no_cache", False))
+    use_cache = not args.no_cache
 
     day_file = data_dir / "listings" / day[:4] / f"{day}.jsonl"
     prev_state, prev_status = replay_deltas(data_dir / "listings", before_date=day)
@@ -95,23 +85,13 @@ def cmd_collect(args: argparse.Namespace) -> int:
 
     tasks: list[tuple[str, str]] = []
     for drink in drinks:
-        for store in stores_for_drink(drink):
+        for store in STORES_BY_DRINK[drink]:
             if not store_filter or store in store_filter:
                 tasks.append((store, drink))
 
-    def _build_args(
-        store: str, drink: str
-    ) -> tuple[dict[str, tuple[float | None, int | None]] | None, dict[str, dict[str, Any]] | None, bool]:
+    def _build_args(store: str, drink: str) -> dict[str, Any]:
         ran_today = cache_status.get((store, drink), {}).get("last_ok") == day
-        scoped = cache_by_scope.get((store, drink)) if use_cache else None
-        cached_br = None
-        if drink == "beer" and store == "beerrepublic" and use_cache and scoped:
-            cached_br = {
-                sku: (rec.get("abv"), rec.get("unit_ml"))
-                for sku, rec in scoped.items()
-                if ran_today or rec.get("unit_ml") is not None
-            }
-        return cached_br, scoped, not ran_today
+        return {"cached_records": cache_by_scope.get((store, drink)), "daily_refresh": not ran_today}
 
     # Start slowest / browser-backed shops first so they never queue behind fast shops
     slow_priority = {
@@ -137,12 +117,11 @@ def cmd_collect(args: argparse.Namespace) -> int:
     scheduled_tasks = sorted(tasks, key=lambda pair: (slow_priority.get(pair, 50), tasks.index(pair)))
 
     results: list[tuple[str, str, list[dict[str, Any]] | None, str | None, float]] = []
-    if workers <= 1 or len(tasks) <= 1:
+    if args.workers <= 1 or len(tasks) <= 1:
         for store, drink in tasks:
-            cbr, crecs, dref = _build_args(store, drink)
-            results.append(_collect_one_store(store, drink, cached_br=cbr, cached_records=crecs, daily_refresh=dref))
+            results.append(_collect_one_store(store, drink, **_build_args(store, drink)))
     else:
-        max_w = min(workers, len(tasks))
+        max_w = min(args.workers, len(tasks))
         with ExitStack() as stack:
             # Together, Makro's branch catalogue and Gall's HTML parser contend
             # for the GIL with the other shops during a full collection.
@@ -157,18 +136,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
             threads = stack.enter_context(concurrent.futures.ThreadPoolExecutor(max_workers=max_w))
             futs = []
             for store, drink in scheduled_tasks:
-                cbr, crecs, dref = _build_args(store, drink)
                 pool = processes if processes and (store, drink) in separate else threads
-                futs.append(
-                    pool.submit(
-                        _collect_one_store,
-                        store,
-                        drink,
-                        cached_br=cbr,
-                        cached_records=crecs,
-                        daily_refresh=dref,
-                    )
-                )
+                futs.append(pool.submit(_collect_one_store, store, drink, **_build_args(store, drink)))
             for fut in concurrent.futures.as_completed(futs):
                 results.append(fut.result())
 
@@ -216,7 +185,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
         print(f"[collect] Wrote {out_path} (total {time.perf_counter() - t_total:.1f}s)", file=sys.stderr)
 
     if failures:
-        if getattr(args, "allow_partial", False) and touched_scopes:
+        if args.allow_partial and touched_scopes:
             return 0
         return 1
     return 0
@@ -267,17 +236,7 @@ def _classify_pending_beers(
             matched_n += 1
 
     if touched_scopes:
-        status_lines = [
-            {"store": st, "drink": dr, "seen": sum(1 for k in updated_matches if (k[0], k[1]) == (st, dr))}
-            for st, dr in sorted(touched_scopes)
-        ]
-        write_daily_delta(
-            data_dir / "matches",
-            day,
-            updated_matches,
-            touched_scopes=touched_scopes,
-            status_lines=status_lines,
-        )
+        write_daily_delta(data_dir / "matches", day, updated_matches, touched_scopes=touched_scopes)
 
     return {"pending": len(pending), "classified": len(matched_rows), "matched": matched_n}
 
@@ -287,7 +246,6 @@ def cmd_classify(args: argparse.Namespace) -> int:
     day = args.date or amsterdam_today()
     stores = set(args.stores) if args.stores else None
     drinks = _drinks_from_arg(args.drink)
-    summary: dict[str, Any] = {}
 
     def _run_one(drink: str) -> tuple[str, dict[str, int]]:
         if drink == "wine":
@@ -305,14 +263,8 @@ def cmd_classify(args: argparse.Namespace) -> int:
             stores=stores,
         )
 
-    if len(drinks) <= 1:
-        for drink in drinks:
-            k, v = _run_one(drink)
-            summary[k] = v
-    else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=len(drinks)) as pool:
-            for k, v in pool.map(_run_one, drinks):
-                summary[k] = v
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(drinks)) as pool:
+        summary = dict(pool.map(_run_one, drinks))
 
     print(json.dumps(summary, indent=2))
     return 0
@@ -325,8 +277,6 @@ def cmd_classify_grapes(args: argparse.Namespace) -> int:
         data_dir=data_dir,
         day=day,
         limit=args.limit,
-        batch_size=args.batch_size,
-        workers=args.workers,
     )
     print(json.dumps(summary, indent=2))
     return 0
@@ -350,7 +300,7 @@ def _refresh_one_drink(data_dir: Path, day: str, drink: str) -> tuple[str, dict[
             new_r = f.get("rating")
             old_c = int(m.get("vivino_ratings_count") or 0)
             new_c = int(f.get("ratings_count") or 0)
-            crossed_threshold = (old_c < 100) != (new_c < 100)
+            crossed_threshold = (old_c < MIN_REVIEWS) != (new_c < MIN_REVIEWS)
             rating_changed = new_r is not None and (new_r != old_r or crossed_threshold)
 
             new_country = f.get("country")
@@ -360,7 +310,6 @@ def _refresh_one_drink(data_dir: Path, day: str, drink: str) -> tuple[str, dict[
                 (new_country and m.get("vivino_country") != new_country)
                 or (new_region and m.get("vivino_region") != new_region)
                 or (new_grapes and m.get("vivino_grapes") != new_grapes)
-                or (len(new_grapes) == 1 and m.get("main_grape") != new_grapes[0])
             )
 
             if rating_changed or meta_changed:
@@ -374,9 +323,6 @@ def _refresh_one_drink(data_dir: Path, day: str, drink: str) -> tuple[str, dict[
                     rec["vivino_region"] = new_region
                 if new_grapes:
                     rec["vivino_grapes"] = new_grapes
-                    if len(new_grapes) == 1:
-                        rec["main_grape"] = new_grapes[0]
-                        rec.pop("main_grape_checked", None)
                 updated[key] = rec
                 touched_scopes.add((key[0], drink))
                 changed += 1
@@ -393,7 +339,7 @@ def _refresh_one_drink(data_dir: Path, day: str, drink: str) -> tuple[str, dict[
             new_r = f.get("rating")
             old_c = int(m.get("ratings_count") or 0)
             new_c = int(f.get("ratings_count") or 0)
-            crossed_threshold = (old_c < 50) != (new_c < 50)
+            crossed_threshold = (old_c < MIN_RATINGS) != (new_c < MIN_RATINGS)
             rating_changed = new_r is not None and (new_r != old_r or crossed_threshold)
             new_country = f.get("country")
             country_changed = bool(new_country and m.get("country") != new_country)
@@ -410,17 +356,7 @@ def _refresh_one_drink(data_dir: Path, day: str, drink: str) -> tuple[str, dict[
         drink_report = {"checked_ids": len(set(bids)), "changed_rows": changed}
 
     if touched_scopes:
-        status_lines = [
-            {"store": st, "drink": dr, "seen": sum(1 for k in updated if (k[0], k[1]) == (st, dr))}
-            for st, dr in sorted(touched_scopes)
-        ]
-        write_daily_delta(
-            data_dir / "matches",
-            day,
-            updated,
-            touched_scopes=touched_scopes,
-            status_lines=status_lines,
-        )
+        write_daily_delta(data_dir / "matches", day, updated, touched_scopes=touched_scopes)
     return drink, drink_report
 
 
@@ -429,32 +365,26 @@ def cmd_refresh_ratings(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
     day = args.date or amsterdam_today()
     drinks = _drinks_from_arg(args.drink)
-    report: dict[str, Any] = {}
 
-    if len(drinks) <= 1:
-        for drink in drinks:
-            k, v = _refresh_one_drink(data_dir, day, drink)
-            report[k] = v
-    else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=len(drinks)) as pool:
-            for k, v in pool.map(lambda d: _refresh_one_drink(data_dir, day, d), drinks):
-                report[k] = v
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(drinks)) as pool:
+        report = dict(pool.map(lambda drink: _refresh_one_drink(data_dir, day, drink), drinks))
 
     print(json.dumps(report, indent=2))
     return 0
 
 
 def cmd_build(args: argparse.Namespace) -> int:
+    if args.out_dir and args.site == "all":
+        print("--out-dir takes one site: add --site wine or --site beer", file=sys.stderr)
+        return 2
     data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
-    root = default_repo_root()
+    sites = default_repo_root() / "sites"
     out: dict[str, Any] = {}
 
     if args.site in ("wine", "all"):
-        w_out = Path(args.out_dir) if args.out_dir and args.site == "wine" else root / "sites" / "albertwine" / "data"
-        out["wine"] = build_wine_site(data_dir=data_dir, out_dir=w_out)
+        out["wine"] = build_wine_site(data_dir=data_dir, out_dir=Path(args.out_dir or sites / "albertwine" / "data"))
     if args.site in ("beer", "all"):
-        b_out = Path(args.out_dir) if args.out_dir and args.site == "beer" else root / "sites" / "beerculator" / "data"
-        out["beer"] = build_beer_site(data_dir=data_dir, out_dir=b_out)
+        out["beer"] = build_beer_site(data_dir=data_dir, out_dir=Path(args.out_dir or sites / "beerculator" / "data"))
 
     print(json.dumps(out, indent=2))
     return 0
@@ -470,60 +400,6 @@ def cmd_serve(args: argparse.Namespace) -> int:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
-    return 0
-
-
-def cmd_run(args: argparse.Namespace) -> int:
-    """End-to-end daily job: collect -> classify -> refresh ratings -> build -> optional git commit."""
-    data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
-    day = args.date or amsterdam_today()
-
-    rc = cmd_collect(
-        argparse.Namespace(
-            drink=args.drink,
-            stores=args.stores,
-            date=day,
-            data_dir=str(data_dir),
-            workers=args.workers,
-            no_cache=args.no_cache,
-            no_shrink_guard=args.no_shrink_guard,
-        )
-    )
-    if rc != 0:
-        return rc
-
-    if not args.no_classify:
-        cmd_classify(
-            argparse.Namespace(
-                drink=args.drink,
-                stores=args.stores,
-                date=day,
-                data_dir=str(data_dir),
-                limit=0,
-            )
-        )
-
-    if not args.no_refresh:
-        cmd_refresh_ratings(
-            argparse.Namespace(
-                drink=args.drink,
-                date=day,
-                data_dir=str(data_dir),
-            )
-        )
-
-    site_arg = "all" if args.drink == "all" else ("wine" if args.drink == "wine" else "beer")
-    cmd_build(argparse.Namespace(site=site_arg, data_dir=str(data_dir), out_dir=None))
-
-    if args.commit:
-        root = default_repo_root()
-        subprocess.run(["git", "-C", str(root), "add", "data/listings", "data/matches"], check=True)
-        diff = subprocess.run(["git", "-C", str(root), "diff", "--cached", "--quiet"])
-        if diff.returncode != 0:
-            subprocess.run(
-                ["git", "-C", str(root), "commit", "-m", f"data: daily scrape {day}"],
-                check=True,
-            )
     return 0
 
 
@@ -556,8 +432,6 @@ def build_parser() -> argparse.ArgumentParser:
     cg = sub.add_parser("classify-grapes", help="Pick dominant main_grape for multi-grape matched wines via LLM")
     cg.add_argument("--date", default=None)
     cg.add_argument("--limit", type=int, default=0)
-    cg.add_argument("--batch-size", type=int, default=40)
-    cg.add_argument("--workers", type=int, default=6)
     cg.set_defaults(func=cmd_classify_grapes)
 
     rr = sub.add_parser("refresh-ratings", help="Refresh Vivino/Untappd ratings for already-matched IDs")
@@ -567,7 +441,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("build", help="Build static site JSON from git delta history")
     b.add_argument("--site", choices=["wine", "beer", "all"], default="all")
-    b.add_argument("--out-dir", default=None, help="Override output directory when building a single site")
+    b.add_argument("--out-dir", default=None, help="Write one site's JSON somewhere else")
     b.set_defaults(func=cmd_build)
 
     s = sub.add_parser("serve", help="Serve a built static site locally")
@@ -575,18 +449,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.set_defaults(func=cmd_serve)
-
-    r = sub.add_parser("run", help="Run collect -> classify -> refresh-ratings -> build end-to-end")
-    r.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
-    r.add_argument("--store", action="append", dest="stores", default=None)
-    r.add_argument("--date", default=None)
-    r.add_argument("--workers", type=int, default=24)
-    r.add_argument("--no-cache", action="store_true")
-    r.add_argument("--no-classify", action="store_true")
-    r.add_argument("--no-refresh", action="store_true")
-    r.add_argument("--no-shrink-guard", action="store_true")
-    r.add_argument("--commit", action="store_true", help="Commit changed daily delta files to git")
-    r.set_defaults(func=cmd_run)
 
     return p
 

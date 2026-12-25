@@ -302,8 +302,8 @@ def collect_nl_wine(
 def collect_nl_beer(
     store: str,
     *,
-    cached_br: dict[str, tuple[float | None, int | None]] | None = None,
-    br_enrich_limit: int = 40,
+    cached_records: dict[str, dict[str, Any]] | None = None,
+    daily_refresh: bool = True,
 ) -> list[dict[str, Any]]:
     if store == "ah":
         from albertwine.stores.nl.ah import collect
@@ -312,12 +312,17 @@ def collect_nl_beer(
     elif store in ("dirk", "jumbo", "picnic", "lidl", "aldi", "hanos", "drankdozijn", "beerrepublic"):
         from albertwine.stores.nl.beer import run_store
 
-        token = _picnic_token() if store == "picnic" else None
+        # BeerRepublic keeps ABV and volume on its product pages, so known ones are not fetched
+        # again. A page without a volume is retried once a day.
+        known_br = {
+            sku: (rec.get("abv"), rec.get("unit_ml"))
+            for sku, rec in (cached_records or {}).items()
+            if not daily_refresh or rec.get("unit_ml") is not None
+        }
         _, raw_rows, _ = run_store(
             store,
-            picnic_token=token,
-            cached_br=cached_br or {},
-            br_enrich_limit=br_enrich_limit,
+            picnic_token=_picnic_token() if store == "picnic" else None,
+            cached_br=known_br if store == "beerrepublic" else {},
         )
     else:
         raise ValueError(f"Unknown NL beer store: {store!r}")

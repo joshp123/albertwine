@@ -80,12 +80,6 @@ albertwine refresh-ratings --drink all
 albertwine build --site all
 ```
 
-Or run everything in one command (optionally committing the daily delta files):
-
-```sh
-albertwine run --drink all --commit
-```
-
 ### Optional dependencies & credentials
 
 - **Core (all NL stores, Vivino/Untappd search & refresh, site builder):** Python 3.9+ standard library only.

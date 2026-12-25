@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 from typing import Any
 
 from albertwine import classify, cli
 from albertwine.delta import replay_deltas, write_daily_delta
-from albertwine.stores import gb
 from albertwine.stores.gb import asda_ocado_common, common as gb_common, sainsburys, tesco
+from albertwine.stores.nl import beer
 
 
 def test_gb_normalize_sources_and_capture() -> None:
@@ -91,21 +90,11 @@ def test_gb_normalize_sources_and_capture() -> None:
     assert o_meta["sku_count"] == 1
 
 
-def test_collect_gb_lidl_min_ok_and_beerrepublic_cache(monkeypatch: Any, tmp_path: Path) -> None:
-    # Seed previous beerrepublic listing with unit_ml + abv and previous lidl_uk with 4 items.
+def test_collect_gb_accepts_a_small_lidl_and_reports_a_failed_shop(monkeypatch: Any, tmp_path: Path) -> None:
     write_daily_delta(
         tmp_path / "listings",
         "2026-12-01",
         {
-            ("beerrepublic", "beer", "br-1"): {
-                "store": "beerrepublic",
-                "drink": "beer",
-                "sku": "br-1",
-                "title": "Cached IPA",
-                "abv": 6.2,
-                "unit_ml": 440,
-                "price_eur": 4.5,
-            },
             ("lidl_uk", "beer_gb", "l-1"): {
                 "store": "lidl_uk",
                 "drink": "beer_gb",
@@ -114,28 +103,11 @@ def test_collect_gb_lidl_min_ok_and_beerrepublic_cache(monkeypatch: Any, tmp_pat
                 "price_gbp": 1.5,
             },
         },
-        touched_scopes={("beerrepublic", "beer"), ("lidl_uk", "beer_gb")},
-        status_lines=[
-            {"store": "beerrepublic", "drink": "beer", "seen": 1},
-            {"store": "lidl_uk", "drink": "beer_gb", "seen": 1},
-        ],
+        touched_scopes={("lidl_uk", "beer_gb")},
+        status_lines=[{"store": "lidl_uk", "drink": "beer_gb", "seen": 1}],
     )
 
-    seen_cached_br: dict[str, Any] = {}
-
-    def fake_collect_store(store: str, drink: str, *, cached_br: Any = None) -> list[dict[str, Any]]:
-        if store == "beerrepublic":
-            seen_cached_br.update(cached_br or {})
-            return [
-                {
-                    "store": "beerrepublic",
-                    "drink": "beer",
-                    "sku": f"br-{i}",
-                    "title": f"Beer {i}",
-                    "price_eur": 4.0,
-                }
-                for i in range(12)
-            ]
+    def fake_collect_store(store: str, drink: str, **_cache: Any) -> list[dict[str, Any]]:
         if store == "lidl_uk":
             return [
                 {"store": "lidl_uk", "drink": "beer_gb", "sku": f"l-{i}", "title": f"Lidl {i}", "price_gbp": 1.6}
@@ -145,45 +117,13 @@ def test_collect_gb_lidl_min_ok_and_beerrepublic_cache(monkeypatch: Any, tmp_pat
 
     monkeypatch.setattr(cli, "collect_store", fake_collect_store)
 
-    rc = cli.cmd_collect(
-        argparse.Namespace(
-            drink="beer",
-            stores=["beerrepublic"],
-            date="2026-12-02",
-            data_dir=str(tmp_path),
-            no_shrink_guard=False,
-        )
-    )
-    assert rc == 0
-    assert seen_cached_br == {"br-1": (6.2, 440)}
-
-    rc_gb = cli.cmd_collect(
-        argparse.Namespace(
-            drink="beer_gb",
-            stores=["lidl_uk", "aldi_uk"],
-            date="2026-12-02",
-            data_dir=str(tmp_path),
-            no_shrink_guard=False,
-        )
-    )
-    # Any failed shop makes cmd_collect return non-zero while still saving healthy shops + error status
-    assert rc_gb == 1
+    collect_gb = ["--data-dir", str(tmp_path), "collect", "--drink", "beer_gb", "--date", "2026-12-02"]
+    collect_gb += ["--store", "lidl_uk", "--store", "aldi_uk"]
+    # Any failed shop makes collect return non-zero while still saving healthy shops + error status
+    assert cli.main(collect_gb) == 1
     gb_state, gb_fresh = replay_deltas(tmp_path / "listings", drink="beer_gb")
     assert sum(1 for k in gb_state if k[0] == "lidl_uk") == 4
     assert "transient outage" in gb_fresh[("aldi_uk", "beer_gb")]["last_error"]
-
-
-def test_gb_store_dispatch_names() -> None:
-    assert set(gb.GB_BEER_STORES) == {
-        "aldi_uk",
-        "lidl_uk",
-        "asda_uk",
-        "ms_uk",
-        "ocado_uk",
-        "sainsburys_uk",
-        "tesco_uk",
-        "waitrose_uk",
-    }
 
 
 def test_classify_pending_wines_isolates_failed_batch(monkeypatch: Any, tmp_path: Path) -> None:
@@ -268,7 +208,7 @@ def test_cmd_collect_runs_stores_in_parallel_and_passes_cached_records(monkeypat
     lock = threading.Lock()
     received_caches: dict[str, set[str]] = {}
 
-    def fake_collect(store: str, drink: str, *, cached_br: Any = None, cached_records: Any = None) -> list[dict[str, Any]]:
+    def fake_collect(store: str, drink: str, *, cached_records: Any, **_kw: Any) -> list[dict[str, Any]]:
         nonlocal active, max_active
         with lock:
             active += 1
@@ -283,18 +223,8 @@ def test_cmd_collect_runs_stores_in_parallel_and_passes_cached_records(monkeypat
         ]
 
     monkeypatch.setattr(cli, "collect_store", fake_collect)
-    rc = cli.cmd_collect(
-        argparse.Namespace(
-            drink="wine",
-            stores=["ah", "dirk"],
-            date="2026-12-02",
-            data_dir=str(tmp_path),
-            workers=4,
-            no_cache=False,
-            no_shrink_guard=False,
-        )
-    )
-    assert rc == 0
+    collect = ["--data-dir", str(tmp_path), "collect", "--drink", "wine", "--date", "2026-12-02"]
+    assert cli.main([*collect, "--store", "ah", "--store", "dirk"]) == 0
     assert max_active == 2
     assert received_caches == {"ah": {"1"}, "dirk": {"2"}}
 
@@ -372,35 +302,26 @@ def test_beerrepublic_retries_incomplete_on_fresh_day_and_stays_idempotent_on_re
 
     seen_calls: list[dict[str, Any]] = []
 
-    def fake_collect(store: str, drink: str, *, cached_br: Any = None, cached_records: Any = None) -> list[dict[str, Any]]:
-        seen_calls.append(dict(cached_br or {}))
+    def fake_fetch(known: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        seen_calls.append(known)
         return [
             {
                 "store": "beerrepublic",
-                "drink": "beer",
                 "sku": f"br-{i}",
                 "title": f"Beer {i}",
                 "price_eur": 4.0,
                 **({"unit_ml": 440, "abv": 6.0} if i < 10 else {}),
             }
             for i in range(12)
-        ]
+        ], {}
 
-    monkeypatch.setattr(cli, "collect_store", fake_collect)
-    ns = argparse.Namespace(
-        drink="beer",
-        stores=["beerrepublic"],
-        date="2026-12-04",
-        data_dir=str(tmp_path),
-        workers=1,
-        no_cache=False,
-        no_shrink_guard=False,
-    )
-    assert cli.cmd_collect(ns) == 0
+    monkeypatch.setattr(beer, "fetch_beerrepublic_beers", fake_fetch)
+    collect = ["--data-dir", str(tmp_path), "collect", "--drink", "beer", "--store", "beerrepublic", "--date", "2026-12-04"]
+    assert cli.main(collect) == 0
     # Fresh run omits incomplete SKU (`br-missing`) so BeerRepublic retries its HTML page
     assert seen_calls[0] == {"br-ok": (6.0, 440)}
 
-    assert cli.cmd_collect(ns) == 0
+    assert cli.main(collect) == 0
     # Same-day rerun includes all SKUs seen today (including still-blank ones) to avoid backlog churn
     assert "br-11" in seen_calls[1]
 
@@ -483,7 +404,7 @@ def test_lidl_leaflet_pdf_cache_keys_by_url_and_content_hash(monkeypatch: Any, t
     assert used4 == "pypdf"
 
 
-def test_sainsburys_missing_payload_fails_run(monkeypatch: Any, tmp_path: Path) -> None:
+def test_sainsburys_missing_payload_fails_run(monkeypatch: Any) -> None:
     import pytest
 
     from albertwine.stores.gb import sainsburys_cffi
@@ -825,9 +746,9 @@ def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
     # delta intact, including a product added earlier that day.
     import urllib.error
 
-    args = argparse.Namespace(drink="wine", stores=["makro"], date="2026-12-05",
-                              data_dir=str(tmp_path), workers=1, no_shrink_guard=True)
-    assert cli.cmd_collect(args) == 0
+    args = ["--data-dir", str(tmp_path), "collect", "--drink", "wine", "--store", "makro", "--date", "2026-12-05",
+            "--no-shrink-guard"]
+    assert cli.main(args) == 0
     before, _ = replay_deltas(tmp_path / "listings")
     assert set(before) == {("makro", "wine", skus[0])}
     for fault in ("missing", "throttled"):
@@ -839,10 +760,10 @@ def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
             return api(path, **params)
 
         monkeypatch.setattr(makro, "_get", incomplete)
-        assert cli.cmd_collect(args) != 0
+        assert cli.main(args) != 0
         after, status = replay_deltas(tmp_path / "listings")
         assert after == before
-        assert status["makro", "wine"]["last_ok"] == args.date
+        assert status["makro", "wine"]["last_ok"] == "2026-12-05"
         assert status["makro", "wine"]["last_error"]
 
 
