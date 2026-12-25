@@ -23,7 +23,6 @@ node --test sites/albertwine/test/core.test.mjs
 
 ## Adding or fixing a store collector
 
-1. Keep core NL collectors on the Python standard library wherever possible.
-2. Return normalized listing dicts from your store module and wire it into `src/albertwine/stores/nl/__init__.py` or `src/albertwine/stores/gb/__init__.py`.
-3. Never commit built `sites/*/data/*.json`, SQLite caches, credentials, or raw HTML dumps.
-4. Keep frontend geometry tokens in `sites/shared/base.css`, per-site colours in `sites/<site>/styles/tokens.css`, and avoid middot (`·`) separators in UI source or generated metadata fields.
+1. Return normalized listing dicts from your store module and wire it into `src/albertwine/stores/nl/__init__.py` or `src/albertwine/stores/gb/__init__.py`.
+2. Never commit built `sites/*/data/*.json`, SQLite caches, credentials, or raw HTML dumps.
+3. Keep frontend geometry tokens in `sites/shared/base.css`, per-site colours in `sites/<site>/styles/tokens.css`, and avoid middot (`·`) separators in UI source or generated metadata fields.

@@ -11,19 +11,17 @@ prices, OP=OP badges, and stock status.
 from __future__ import annotations
 
 import concurrent.futures
-import gzip
 import html as html_mod
-import http.cookiejar
 import json
 import re
 import urllib.parse
-import urllib.request
 from typing import Any
 
 from albertwine.stores.common import (
     USER_AGENT,
     detect_alcohol_free,
     get_http_session,
+    http_request,
     infer_wine_type,
     parse_multibuy_mechanic,
     parse_volume_ml,
@@ -44,47 +42,18 @@ SECTIONS_PAYLOAD = json.dumps(
 ).encode("utf-8")
 
 
-def _open_url(
-    opener: urllib.request.OpenerDirector,
-    url: str,
-    *,
-    data: bytes | None = None,
-    headers: dict[str, str] | None = None,
-    timeout: int = 25,
-) -> str:
-    hdrs = {
-        "User-Agent": USER_AGENT,
-        "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
-        "Accept-Encoding": "gzip",
-    }
-    if headers:
-        hdrs.update(headers)
-    req = urllib.request.Request(url, data=data, headers=hdrs)
-    with opener.open(req, timeout=timeout) as resp:
-        raw = resp.read()
-        if resp.headers.get("Content-Encoding") == "gzip" or raw[:2] == b"\x1f\x8b":
-            raw = gzip.decompress(raw)
-        return raw.decode("utf-8", errors="replace")
-
-
 def init_mitra_session(url: str) -> tuple[dict[str, str], str, str]:
     """Open category page to establish anti-forgery cookies + token + categoryId."""
     sess = get_http_session(fresh=True)
-    if sess is not None:
-        resp = sess.get(
-            url,
-            headers={"User-Agent": USER_AGENT, "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8"},
-            timeout=25,
-        )
-        if resp.status_code >= 400:
-            raise RuntimeError(f"Mitra HTTP {resp.status_code} on {url}")
-        page_html = resp.text
-        cookies = {k: str(v) for k, v in sess.cookies.items()}
-    else:
-        cj = http.cookiejar.CookieJar()
-        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-        page_html = _open_url(opener, url)
-        cookies = {c.name: c.value for c in cj}
+    resp = sess.get(
+        url,
+        headers={"User-Agent": USER_AGENT, "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8"},
+        timeout=25,
+    )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Mitra HTTP {resp.status_code} on {url}")
+    page_html = resp.text
+    cookies = {k: str(v) for k, v in sess.cookies.items()}
     m_tok = re.search(r'name="__RequestVerificationToken"[^>]*value="([^"]+)"', page_html)
     m_cat = re.search(r'value="(\d+)"[^>]*id="__CategoryId"', page_html)
     if not (m_tok and m_cat):
@@ -107,8 +76,6 @@ def _mitra_post_page(
     url = f"{MITRA_ASYNC_URL}?{urllib.parse.urlencode(q)}"
     cookie_header = "; ".join(f"{k}={v}" for k, v in cookies.items())
     hdrs = {
-        "User-Agent": USER_AGENT,
-        "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
         "Content-Type": "application/json; charset=utf-8",
         "X-Requested-With": "XMLHttpRequest",
         "RequestVerificationToken": token,
@@ -116,14 +83,7 @@ def _mitra_post_page(
     }
     if cookie_header:
         hdrs["Cookie"] = cookie_header
-    sess = get_http_session()
-    if sess is not None:
-        resp = sess.post(url, data=SECTIONS_PAYLOAD, headers=hdrs, timeout=25)
-        if resp.status_code >= 400:
-            raise RuntimeError(f"Mitra HTTP {resp.status_code} on {url}")
-        return resp.json()
-    opener = urllib.request.build_opener()
-    return json.loads(_open_url(opener, url, data=SECTIONS_PAYLOAD, headers=hdrs))
+    return json.loads(http_request(url, data=SECTIONS_PAYLOAD, headers=hdrs))
 
 
 def parse_euro(val: str | None) -> float | None:

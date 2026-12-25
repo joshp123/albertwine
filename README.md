@@ -42,8 +42,8 @@ albertwine/
 │   └── beerculator/                     # Beerculator static frontend (NL + GB)
 ├── src/albertwine/
 │   ├── delta.py                         # Daily delta JSONL writer, replayer, and shrink guards
-│   ├── stores/nl/                       # 21 NL wine + 9 NL beer collectors (stdlib HTTP)
-│   ├── stores/gb/                       # 8 GB beer collectors (stdlib + optional browser extras)
+│   ├── stores/nl/                       # 21 NL wine + 9 NL beer collectors
+│   ├── stores/gb/                       # 8 GB beer collectors
 │   ├── ratings/                         # Vivino & Untappd public Algolia search + batch refresh
 │   ├── classify.py                      # OpenAI-compatible LLM wine classifier (unseen SKUs only)
 │   ├── export_wine.py                   # Replays data/ -> sites/albertwine/data/
@@ -55,7 +55,7 @@ albertwine/
 
 ### Relationship to `ah-catalogue`
 
-`albertwine` is standalone and has no runtime dependency on [`joshp123/ah-catalogue`](https://github.com/joshp123/ah-catalogue). `ah-catalogue` tracks the full ~25,000-SKU Albert Heijn grocery catalogue, receipt parsing, and full-store price history in Go/Protobuf/SQLite (`ah.jjpcodes.com`), whereas `albertwine` fetches only Albert Heijn's wine and beer shelves directly via Python stdlib HTTP (~8 seconds) alongside 30+ other Dutch and UK drink retailers.
+`albertwine` is standalone and has no runtime dependency on [`joshp123/ah-catalogue`](https://github.com/joshp123/ah-catalogue). `ah-catalogue` tracks the full ~25,000-SKU Albert Heijn grocery catalogue, receipt parsing, and full-store price history in Go/Protobuf/SQLite (`ah.jjpcodes.com`), whereas `albertwine` fetches only Albert Heijn's wine and beer shelves directly alongside 30+ other Dutch and UK drink retailers.
 
 ## Daily pipeline
 
@@ -80,11 +80,11 @@ albertwine refresh-ratings --drink all
 albertwine build --site all
 ```
 
-### Optional dependencies & credentials
+### Dependencies & credentials
 
-- **Core (all NL stores, Vivino/Untappd search & refresh, site builder):** Python 3.9+ standard library only.
+- Collecting needs Python 3.11 or later; `pip install` brings the three libraries it uses.
 - **Picnic NL:** requires `PICNIC_TOKEN_FILE`. Without it Picnic counts as a failed shop.
-- **UK browser-rendered stores (M&S, Waitrose, Sainsbury's, Tesco, Ocado):** `pip install -e ".[uk]"` (Aldi UK, Lidl UK, and Asda UK work with stdlib/optional extras).
+- **Tesco and Ocado:** need Chrome or Chromium, and a display (or Xvfb).
 - **Public search credentials:** Vivino's client-side Algolia search key is discovered dynamically from Vivino's web bundle (or set via `VIVINO_ALGOLIA_APP_ID` / `VIVINO_ALGOLIA_API_KEY`). Untappd's public read-only client search key is overridable via `UNTAPPD_ALGOLIA_APP_ID` / `UNTAPPD_ALGOLIA_API_KEY`.
 
 ## Testing & checks

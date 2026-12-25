@@ -10,31 +10,24 @@ import sys
 import threading
 import time
 import urllib.error
-import urllib.request
 from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from albertwine.delta import amsterdam_today
+from curl_cffi import requests
 
-try:
-    from curl_cffi import requests as _cffi_requests  # type: ignore[import-not-found]
-except Exception:
-    _cffi_requests = None
+from albertwine.delta import amsterdam_today
 
 _HTTP_TLS = threading.local()
 
 
-def get_http_session(*, fresh: bool = False, impersonate: str = "chrome131") -> Any | None:
-    """Return a thread-local pooled curl_cffi Session (HTTP/2 + keep-alive), or None if unavailable."""
-    if _cffi_requests is None:
-        return None
+def get_http_session(*, fresh: bool = False) -> requests.Session:
+    """Return this thread's pooled curl_cffi session (HTTP/2, keep-alive), or a new one."""
     if fresh:
-        return _cffi_requests.Session(impersonate=impersonate)
+        return requests.Session(impersonate="chrome131")
     sess = getattr(_HTTP_TLS, "session", None)
     if sess is None:
-        sess = _cffi_requests.Session(impersonate=impersonate)
-        _HTTP_TLS.session = sess
+        sess = _HTTP_TLS.session = requests.Session(impersonate="chrome131")
     return sess
 
 
@@ -117,8 +110,8 @@ def http_request(
     headers: dict[str, str] | None = None,
     timeout: int = 25,
     max_retries: int = 5,
-    use_pool: bool = True,
 ) -> bytes:
+    """Return the body, retrying busy and dropped requests. A refusal raises urllib's HTTPError."""
     req_headers = {
         "User-Agent": USER_AGENT,
         "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
@@ -126,68 +119,29 @@ def http_request(
     if headers:
         req_headers.update(headers)
 
-    sess = get_http_session() if use_pool else None
-    if sess is not None:
-        method = "POST" if data is not None else "GET"
-        for attempt in range(max_retries):
-            try:
-                resp = sess.request(
-                    method,
-                    url,
-                    data=data,
-                    headers=req_headers,
-                    timeout=timeout,
-                )
-                code = int(resp.status_code)
-                if 200 <= code < 300:
-                    return bytes(resp.content)
-                if code in (429, 500, 502, 503, 504) and attempt < max_retries - 1:
-                    ra = resp.headers.get("Retry-After")
-                    base = float(ra) if (ra and str(ra).isdigit()) else min(60.0, 1.5 * (2**attempt))
-                    sleep_s = base + random.uniform(0.2, 1.0)
-                    print(f"  [retry-{code}] {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
-                    time.sleep(sleep_s)
-                    continue
-                raise urllib.error.HTTPError(
-                    url,
-                    code,
-                    f"HTTP {code}",
-                    resp.headers,  # type: ignore[arg-type]
-                    io.BytesIO(bytes(resp.content)),
-                )
-            except urllib.error.HTTPError:
-                raise
-            except Exception as e:
-                if attempt < max_retries - 1:
-                    sleep_s = min(30.0, 1.5 * (2**attempt)) + random.uniform(0.2, 1.0)
-                    print(f"  [retry-net] {e} on {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
-                    time.sleep(sleep_s)
-                    continue
-                raise
-        raise RuntimeError(f"Exhausted retries for {url}")
-
+    sess = get_http_session()
+    method = "POST" if data is not None else "GET"
     for attempt in range(max_retries):
-        req = urllib.request.Request(url, data=data, headers=req_headers)
+        last = attempt == max_retries - 1
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.read()
-        except urllib.error.HTTPError as e:
-            if e.code in (429, 500, 502, 503, 504) and attempt < max_retries - 1:
-                ra = e.headers.get("Retry-After") if e.headers else None
-                base = float(ra) if (ra and ra.isdigit()) else min(60.0, 2.0 * (2**attempt))
-                sleep_s = base + random.uniform(0.3, 1.5)
-                print(f"  [retry-{e.code}] {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
-                time.sleep(sleep_s)
-                continue
-            raise
-        except (urllib.error.URLError, TimeoutError) as e:
-            if attempt < max_retries - 1:
-                sleep_s = 2.0 * (2**attempt) + random.uniform(0.3, 1.5)
-                print(f"  [retry-net] {e} on {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
-                time.sleep(sleep_s)
-                continue
-            raise
-    raise RuntimeError(f"Exhausted retries for {url}")
+            resp = sess.request(method, url, data=data, headers=req_headers, timeout=timeout)
+        except requests.exceptions.RequestException as e:
+            if last:
+                raise
+            sleep_s = min(30.0, 1.5 * (2**attempt)) + random.uniform(0.2, 1.0)
+            print(f"  [retry-net] {e} on {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
+            time.sleep(sleep_s)
+            continue
+        code = resp.status_code
+        if 200 <= code < 300:
+            return resp.content
+        if last or code not in (429, 500, 502, 503, 504):
+            raise urllib.error.HTTPError(url, code, f"HTTP {code}", resp.headers, io.BytesIO(resp.content))
+        ra = resp.headers.get("Retry-After")
+        base = float(ra) if (ra and ra.isdigit()) else min(60.0, 1.5 * (2**attempt))
+        sleep_s = base + random.uniform(0.2, 1.0)
+        print(f"  [retry-{code}] {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
+        time.sleep(sleep_s)
 
 
 def parse_volume_ml(unit_size: str | None, title: str | None = None) -> tuple[int | None, bool]:
