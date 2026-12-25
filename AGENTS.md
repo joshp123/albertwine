@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This is the public `albertwine` repository (`albertwine.jjpcodes.com` and `beerculator.jjpcodes.com`). Never commit secrets, API keys, personal paths, receipts, or generated `sites/*/data/*.json` outputs.
+This is the public `albertwine` repository (`albertwine.jjpcodes.com` and `beerculator.jjpcodes.com`). Never commit secrets, API keys, personal paths, or generated `sites/*/data/*.json` outputs.
 
 ## Repo layout
 
@@ -11,20 +11,8 @@ This is the public `albertwine` repository (`albertwine.jjpcodes.com` and `beerc
 - `src/albertwine/export_wine.py`, `export_beer.py`: build static frontend JSON from replayed delta history.
 - `sites/shared/`, `sites/albertwine/`, `sites/beerculator/`: static frontends sharing `sites/shared/` via relative symlinks (`sites/<site>/shared -> ../shared`).
 
-## Frontend contract
+## Rules and checks
 
-- Keep all non-colour geometry tokens (`--text-*`, `--radius-*`, `--space-*`, `--control-h`) in `sites/shared/base.css`.
-- Keep per-site colours and shadows only in `sites/<site>/styles/tokens.css`.
-- Keep middots (`·`) and bullets (`•`) out of `sites/shared/`, site HTML/CSS/JS, and generated metadata fields.
-- Linux publishers must dereference symlinks (`cp -rL`); `aws s3 sync` follows symlinks directly.
-
-## Required checks
-
-Run before committing changes:
-
-```sh
-pytest
-albertwine build --site all
-python3 scripts/check_tokens.py
-node --test sites/albertwine/test/core.test.mjs
-```
+- Before changing UI, copy, matching or product behaviour, read Josh's own words rather than a summary. `AGENTS.md` in [`ah-catalogue`](https://github.com/joshp123/ah-catalogue) lists the threads.
+- The frontend rules are in `sites/README.md`, the checks to run before a commit in `CONTRIBUTING.md`.
+- A daily job rebuilds and publishes both sites from `main`: whatever is pushed there is live the next morning.
