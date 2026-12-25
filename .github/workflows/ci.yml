@@ -31,5 +31,7 @@ jobs:
       - name: Check frontend design tokens and built JSON contracts
         run: python3 scripts/check_tokens.py
 
-      - name: Run Albert Wine frontend unit tests
-        run: node --test sites/albertwine/test/core.test.mjs
+      - name: Run frontend unit tests
+        run: |
+          node --test sites/albertwine/test/core.test.mjs
+          node --test sites/beerculator/test/core.test.mjs

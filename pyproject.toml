@@ -16,7 +16,7 @@ browser = ["playwright>=1.48", "websockets>=13.0"]
 uk = ["curl-cffi>=0.7"]
 pdf = ["pypdf>=4.0"]
 all = ["playwright>=1.48", "websockets>=13.0", "curl-cffi>=0.7", "pypdf>=4.0"]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "curl-cffi>=0.7"]
 
 [project.scripts]
 albertwine = "albertwine.cli:main"

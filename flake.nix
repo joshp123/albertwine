@@ -21,7 +21,7 @@
             src = self;
             build-system = [ py.pkgs.hatchling ];
             dependencies = [ ];
-            nativeCheckInputs = [ py.pkgs.pytest ];
+            nativeCheckInputs = [ py.pkgs.pytest py.pkgs.curl-cffi ];
             checkPhase = ''
               runHook preCheck
               pytest
