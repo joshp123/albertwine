@@ -772,6 +772,19 @@ def test_second_one_free_is_a_multibuy_at_albert_heijn() -> None:
     assert (offer["min_qualifying_qty"], offer["effective_unit_eur"]) == (2, 4.0)
 
 
+def test_aldi_beer_offer_shows_the_old_price(monkeypatch: Any) -> None:
+    from albertwine.stores.nl import aldi, collect_nl_beer
+
+    hit = {"objectID": "7", "name": "Schultenbräu Pils 0,5 l", "currentPrice": {
+        "priceValue": 0.79, "strikePrice": {"strikePriceValue": 0.99}}}
+    results = {"props": {"pageProps": {"algoliaState": {"initialResults": {"x": {"results": [{"hits": [hit]}]}}}}}}
+    page = f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(results)}</script>'
+    monkeypatch.setattr(aldi, "http_request", lambda url, **kw: page.encode())
+
+    beer_, = collect_nl_beer("aldi")
+    assert (beer_["price_eur"], beer_["price_was_eur"], beer_["is_offer"]) == (0.79, 0.99, True)
+
+
 def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
     from albertwine.stores.nl import makro
 

@@ -29,6 +29,7 @@ from albertwine.stores.common import (  # noqa: E402
     http_request,
     parse_multibuy_mechanic,
 )
+from albertwine.stores.nl.aldi import extract_aldi_primary_image, fetch_aldi_category_hits
 from albertwine.stores.nl.dirk import (  # noqa: E402
     PRODUCT_ASSORTMENT_FIELDS as DIRK_PRODUCT_FIELDS,
     SECTION_OFFER_FIELDS as DIRK_SECTION_OFFER_FIELDS,
@@ -528,16 +529,8 @@ def fetch_lidl_beers() -> list[dict[str, Any]]:
 # ---- 5. Aldi NL -------------------------------------------------------------
 
 def fetch_aldi_beers() -> list[dict[str, Any]]:
-    html = http_request("https://www.aldi.nl/producten/bier-en-likeuren/bier.html").decode("utf-8", "replace")
-    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
-    if not m:
-        raise RuntimeError("Could not locate __NEXT_DATA__ on aldi.nl/producten/bier-en-likeuren/bier.html")
-    nd = json.loads(m.group(1))
-    ir = nd["props"]["pageProps"]["algoliaState"]["initialResults"]
-    hits = next(iter(ir.values()))["results"][0]["hits"]
-
     records: list[dict[str, Any]] = []
-    for h in hits:
+    for h in fetch_aldi_category_hits("/producten/bier-en-likeuren/bier.html"):
         sku = str(h.get("objectID") or "").strip()
         name = (h.get("name") or "").strip()
         brand = (h.get("brandName") or "").strip() or None
@@ -551,7 +544,7 @@ def fetch_aldi_beers() -> list[dict[str, Any]]:
         if pval is None or float(pval) <= 0:
             continue
         price_eur = round(float(pval), 2)
-        was_val = cp.get("strikePriceValue") or cp.get("wasPriceValue")
+        was_val = (cp.get("strikePrice") or {}).get("strikePriceValue")
         was_eur = round(float(was_val), 2) if (was_val and float(was_val) > price_eur) else None
         regular_eur = was_eur or price_eur
         is_offer = was_eur is not None
@@ -559,11 +552,6 @@ def fetch_aldi_beers() -> list[dict[str, Any]]:
         unit = (h.get("salesUnit") or "").strip() or None
         pc, uml, vol_l = parse_beer_pack(unit, title)
 
-        img = None
-        for a in h.get("assets") or []:
-            if isinstance(a, dict) and a.get("type") == "primary" and a.get("url"):
-                img = a["url"]
-                break
         slug = h.get("productSlug") or ""
         product_url = f"https://www.aldi.nl/product/{slug}.html" if slug else "https://www.aldi.nl/producten/bier-en-likeuren/bier.html"
 
@@ -588,7 +576,7 @@ def fetch_aldi_beers() -> list[dict[str, Any]]:
                 "is_online_only": False,
                 "is_multibuy": False,
                 "min_qualifying_qty": 1,
-                "image_url": img,
+                "image_url": extract_aldi_primary_image(h.get("assets")),
                 "product_url": product_url,
             }
         )
