@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Collect the Ocado UK beer & cider catalogue in real Chrome via raw CDP + v6 JSON API.
 
 Ocado's AWS WAF blocks plain HTTP clients, so we open ONE Chrome tab (under Xvfb on
@@ -10,7 +9,6 @@ unchanged SKUs and fetched concurrently inside Chrome only for new or changed SK
 """
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 import os
@@ -29,7 +27,7 @@ from typing import Any
 import websockets
 
 from albertwine.stores.common import select_refresh_skus
-from albertwine.stores.gb import asda_ocado_common, common, ocado
+from albertwine.stores.gb import asda_ocado_common, common
 
 CATEGORY_IDS = {
     "beer": "964da0b4-6d94-4958-8442-1aa908da8167",
@@ -454,7 +452,7 @@ def collect_capture(
             "--no-sandbox",
             "--window-size=1366,900",
             f"--remote-debugging-port={port}",
-            next(iter(ocado.CATEGORIES.values())),
+            "https://www.ocado.com/categories/beer-wine-spirits/beer/964da0b4-6d94-4958-8442-1aa908da8167",
         ]
         stderr_fh = stderr_path.open("w", encoding="utf-8")
         if use_xvfb:
@@ -503,18 +501,3 @@ def scrape(*, cached_records: dict[str, dict[str, Any]] | None = None, daily_ref
     capture = collect_capture(cached_records=cached_records, daily_refresh=daily_refresh)
     beers, _ = asda_ocado_common.normalize_capture("ocado_uk", capture)
     return beers
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--chrome", default=None)
-    parser.add_argument("--xvfb-run", default=None)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-
-    capture = collect_capture(chrome=args.chrome, xvfb_run=args.xvfb_run)
-    asda_ocado_common.save("ocado_uk", capture, args.output)
-
-
-if __name__ == "__main__":
-    main()

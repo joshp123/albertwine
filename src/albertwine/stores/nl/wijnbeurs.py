@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Wijnbeurs (wijnbeurs.nl) & Wijnvoordeel (wijnvoordeel.nl) Adobe Commerce Catalog Service collector.
 
 Both storefronts run on the same Adobe Commerce Edge Delivery / Catalog Service
@@ -17,33 +16,19 @@ Pricing notes:
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import html as html_mod
 import json
-import os
 import re
-import sys
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     http_request,
     infer_wine_type,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 STORES_DOMAINS = {
     "wijnbeurs": "https://www.wijnbeurs.nl",
@@ -390,47 +375,3 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
         "skipped_non_wine": skipped_non_wine,
     }
     return records, meta
-
-
-def run_store_cli(default_store: str) -> None:
-    p = argparse.ArgumentParser(description=f"Sync {default_store} Dutch wine catalogue & promos")
-    p.add_argument("--store", default=default_store, choices=sorted(STORES_DOMAINS), help="Storefront to sync")
-    p.add_argument("--db", default=DEFAULT_STORES_DB, help="SQLite DB path (empty to skip DB write)")
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    args = p.parse_args()
-
-    store = args.store
-    conn = connect_store_db(args.db) if args.db else None
-    run_id = start_sync_run(conn, store) if conn else None
-    try:
-        records, meta = fetch_adobe_wines(store)
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store=store, records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records(store, records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as e:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(e))
-        print(f"ERROR: {e}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    run_store_cli("wijnbeurs")

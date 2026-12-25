@@ -1,15 +1,11 @@
-#!/usr/bin/env python3
 """Collect Hoogvliet's public wine category from its server-rendered pages."""
 
-import argparse
 import concurrent.futures
 import json
 import re
-from pathlib import Path
 
-from albertwine.stores.common import (USER_AGENT, atomic_write_json, detect_alcohol_free,
-                    http_request, infer_wine_type, parse_multibuy_mechanic, parse_volume_ml,
-                    summarize_records)
+from albertwine.stores.common import (USER_AGENT, detect_alcohol_free,
+                    http_request, infer_wine_type, parse_multibuy_mechanic, parse_volume_ml)
 
 BASE = "https://hoogvliet.nl"
 CATEGORY = "/bier-wijn-sterke-drank/wijn"
@@ -101,18 +97,3 @@ def fetch_hoogvliet_wines() -> list[dict]:
             f"Incomplete catalogue: expected {min_total}..{max_total} products, received {len(records)}"
         )
     return records
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--json-out", required=True)
-    args = parser.parse_args()
-    records = fetch_hoogvliet_wines()
-    summary = summarize_records("hoogvliet", records)
-    summary["source_url"] = BASE + CATEGORY
-    atomic_write_json(Path(args.json_out), {"summary": summary, "wines": records})
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
-
-
-if __name__ == "__main__":
-    main()

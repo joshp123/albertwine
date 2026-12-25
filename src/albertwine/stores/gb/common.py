@@ -1,16 +1,11 @@
-"""Snapshot normalization and browser runner shared by the UK grocery collectors."""
+"""Tesco and Sainsbury's normalization, and Xvfb displays for the Chrome collectors."""
 
-import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from decimal import Decimal
-import json
 import math
 import os
 from pathlib import Path
 import re
-import sys
-from tempfile import NamedTemporaryFile
 import threading
 from typing import Iterator
 
@@ -125,29 +120,6 @@ def normalize(store, p, current, regular, was, descriptions):
     }
 
 
-def browser_data(url, collect, cdp, channel):
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as playwright:
-        if cdp:
-            browser = playwright.chromium.connect_over_cdp(cdp)
-            context = browser.contexts[0]
-        else:
-            browser = playwright.chromium.launch(channel=channel)
-            context = browser.new_context()
-        page = context.new_page()
-        try:
-            response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
-            if response is None or not response.ok:
-                status = response.status if response is not None else "No response"
-                raise RuntimeError(f"{status} {url}: {page.title()}")
-            return page.evaluate(collect, {"url": url})
-        finally:
-            page.close()
-            if not cdp:
-                browser.close()
-
-
 def normalize_sources(store, sources, convert):
     meta = {
         "sources": [], "excluded_non_drinks": [], "excluded_unpriced": [], "marketplace_skus": [],
@@ -185,39 +157,3 @@ def normalize_sources(store, sources, convert):
     if not beers:
         raise ValueError(f"{store} returned no priced beer or cider")
     return list(beers.values()), meta
-
-
-def run(store, url, collect, convert):
-    parser = argparse.ArgumentParser(description=f"Save a {store} beer and cider snapshot.")
-    browser = parser.add_mutually_exclusive_group()
-    browser.add_argument("--browser-js", action="store_true", help="Print the expression for an open retailer tab.")
-    browser.add_argument("--input", type=Path, help="Normalize collected JSON. Use - for stdin.")
-    browser.add_argument("--cdp", help="Connect to an existing Chromium browser via its CDP URL.")
-    parser.add_argument("--channel", default="chrome", help="Playwright browser channel (default: chrome).")
-    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / f"{store}.json")
-    args = parser.parse_args()
-    if args.browser_js:
-        print(f"({collect})({json.dumps({'url': url})})")
-        return
-    if args.input == Path("-"):
-        sources = json.load(sys.stdin)
-    elif args.input:
-        sources = json.loads(args.input.read_text())
-    else:
-        sources = browser_data(url, collect, args.cdp, args.channel)
-
-    beers, meta = normalize_sources(store, sources, convert)
-    snapshot = {
-        "store": store, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "meta": meta, "beers": beers,
-    }
-    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent, delete=False) as temp:
-        temp_path = Path(temp.name)
-        try:
-            json.dump(snapshot, temp, ensure_ascii=False, allow_nan=False, indent=2)
-            temp.write("\n")
-            temp.flush()
-            temp_path.replace(args.output)
-        finally:
-            temp_path.unlink(missing_ok=True)
-    print(f"{store}: {len(beers)} SKUs written to {args.output}")

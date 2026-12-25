@@ -1,23 +1,18 @@
-#!/usr/bin/env python3
 """Collect Sainsbury's UK beer & cider catalogue over HTTP with curl_cffi (no browser needed).
 
-Uses the exact same Next.js flight payload parsing and normalization as sainsburys_uk.py.
+Reads the product data out of the Next.js flight payload in each category page.
 Written by AI on 2026.11.29 by model gemini 4 neon.
 """
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
 import math
 import random
 import re
-import subprocess
-import sys
 import threading
 import time
-from pathlib import Path
 from urllib.parse import urljoin
 
 from curl_cffi import requests
@@ -191,22 +186,3 @@ def scrape() -> list[dict]:
     catalogs = fetch_catalogs()
     beers, _ = common.normalize_sources(sainsburys.STORE, catalogs, sainsburys.convert)
     return beers
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--output", type=Path, required=True)
-    args = ap.parse_args()
-
-    catalogs = fetch_catalogs()
-    sainsburys_py = Path(__file__).resolve().parent / "sainsburys.py"
-    proc = subprocess.run(
-        [sys.executable, str(sainsburys_py), "--input", "-", "--output", str(args.output)],
-        input=json.dumps(catalogs).encode("utf-8"),
-        check=True,
-    )
-    raise SystemExit(proc.returncode)
-
-
-if __name__ == "__main__":
-    main()

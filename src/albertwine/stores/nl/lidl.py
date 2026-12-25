@@ -1,8 +1,3 @@
-#!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.10"
-# dependencies = ["pypdf>=4.0"]
-# ///
 """Lidl NL wine catalogue & live digital leaflet collector (plus shared De Grote Hamersma parser).
 
 Combines two public, no-login data sources for Lidl NL:
@@ -20,13 +15,10 @@ Cross-platform PDF extraction cascade (Linux + macOS):
   1. Python `pypdf` (in-process, exact (x, y) coordinates via visitor_text)
   2. `pdftotext -bbox-layout` (poppler-utils on Linux/macOS, exact (x, y) bounding boxes)
   3. `uv run --with pypdf` helper subprocess (when invoked with bare python3)
-
-Also supports `--store aldi` (delegating to `aldi_sync.py`) for convenience.
 """
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import hashlib
 import html as html_lib
@@ -42,7 +34,7 @@ import time
 import unicodedata
 import urllib.parse
 import xml.etree.ElementTree as ET
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -50,22 +42,13 @@ from albertwine.stores.common import (  # noqa: E402
     amsterdam_today,
     amsterdam_today_date,
     atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     http_request,
     infer_wine_type,
     parse_iso_date,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 HAMERSMA_BASE = "https://www.degrotehamersma.nl"
 LIDL_FOLDERS_URL = "https://www.lidl.nl/c/service-contact-folders/s10008124"
@@ -2015,66 +1998,3 @@ def fetch_lidl_wines(
         },
     }
     return merged, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync Lidl NL (or Aldi NL) wine catalogue & promos")
-    p.add_argument("--store", choices=["lidl", "aldi"], default="lidl", help="Target store (default: lidl)")
-    p.add_argument("--db", default=DEFAULT_STORES_DB, help="SQLite DB path (empty to skip DB write)")
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    p.add_argument("--workers", type=int, default=8, help="Concurrent workers for Hamersma detail pages")
-    p.add_argument("--delay", type=float, default=0.05, help="Per-request polite delay in seconds")
-    p.add_argument("--skip-leaflets", action="store_true", help="Lidl only: skip Schwarz digital leaflets")
-    p.add_argument("--skip-hamersma", action="store_true", help="Skip De Grote Hamersma scraping")
-    args = p.parse_args()
-
-    store = args.store
-    conn = connect_store_db(args.db) if args.db else None
-    run_id = start_sync_run(conn, store) if conn else None
-    try:
-        if store == "aldi":
-            from aldi_sync import fetch_aldi_wines  # noqa: E402
-
-            records, meta = fetch_aldi_wines(
-                workers=args.workers,
-                delay=args.delay,
-                skip_hamersma=args.skip_hamersma,
-            )
-        else:
-            records, meta = fetch_lidl_wines(
-                workers=args.workers,
-                delay=args.delay,
-                skip_leaflets=args.skip_leaflets,
-                skip_hamersma=args.skip_hamersma,
-            )
-
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store=store, records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records(store, records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as exc:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(exc))
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Vomar Voordeelmarkt (vomar.nl) wine catalogue collector.
 
 Fetches Vomar's SSR category page /producten/bier-wijn-sterke-drank/wijnen-port-sherry-s
@@ -11,34 +10,19 @@ Prices include BTW (21% Dutch retail).
 
 from __future__ import annotations
 
-import argparse
 import gzip
 import html as html_mod
-import json
-import os
 import re
-import sys
 import urllib.request
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (
     USER_AGENT,
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     infer_wine_type,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 VOMAR_BASE = "https://www.vomar.nl"
 VOMAR_WIJN_URL = f"{VOMAR_BASE}/producten/bier-wijn-sterke-drank/wijnen-port-sherry-s"
@@ -222,45 +206,3 @@ def fetch_vomar_wines() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         "skipped_non_wine": skipped_non_wine,
     }
     return records, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync Vomar Dutch wine catalogue")
-    p.add_argument("--db", default=DEFAULT_STORES_DB, help="SQLite DB path (empty to skip DB write)")
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    args = p.parse_args()
-
-    conn = connect_store_db(args.db) if args.db else None
-    run_id = start_sync_run(conn, "vomar") if conn else None
-    try:
-        records, meta = fetch_vomar_wines()
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store="vomar", records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records("vomar", records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as e:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(e))
-        print(f"ERROR: {e}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()

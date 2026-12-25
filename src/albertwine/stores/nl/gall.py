@@ -1,28 +1,23 @@
-#!/usr/bin/env python3
 """Collect Gall & Gall's public wine pages directly over HTTP with pooled concurrency.
 
 Fetches `/wijn/`, `/mousserende-wijn/`, and `/port-sherry/` with larger SFCC page
 sizes (`sz=48`) in parallel (no browser required) and extracts the exact `.ptile`
-product card payloads. The optional --cards input parses previously captured JSONL.
+product card payloads.
 """
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
 import re
 from html.parser import HTMLParser
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (
-    atomic_write_json,
     detect_alcohol_free,
     http_request,
     infer_wine_type,
     parse_multibuy_mechanic,
     parse_volume_ml,
-    summarize_records,
 )
 
 BASE = "https://www.gall.nl"
@@ -297,33 +292,3 @@ def collect_normalized() -> list[dict[str, Any]]:
     if not records:
         raise ValueError("Empty Gall & Gall catalogue")
     return list(records.values())
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--json-out", required=True)
-    parser.add_argument("--cards", help="JSONL arrays captured from the public catalogue")
-    args = parser.parse_args()
-    if args.cards:
-        with open(args.cards, encoding="utf-8") as f:
-            cards = [card for line in f for card in json.loads(line)]
-    else:
-        cards = collect()
-    records = {}
-    for card in cards:
-        record = normalize(card)
-        if record["sku"] in records and records[record["sku"]] != record:
-            raise ValueError(f"Conflicting product data for {record['sku']}")
-        records[record["sku"]] = record
-    wines = list(records.values())
-    if not wines:
-        raise ValueError("Empty catalogue")
-    summary = summarize_records("gall_full", wines)
-    summary["source_urls"] = [BASE + x for x in PATHS]
-    summary["premium_prices"] = sum(r["premium_price_eur"] is not None for r in wines)
-    atomic_write_json(Path(args.json_out), {"summary": summary, "wines": wines})
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
-
-
-if __name__ == "__main__":
-    main()

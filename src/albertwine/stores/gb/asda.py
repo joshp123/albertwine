@@ -20,7 +20,7 @@ from typing import Any
 from curl_cffi import requests as cffi_requests
 
 from albertwine.stores.common import select_refresh_skus
-from albertwine.stores.gb.asda_ocado_common import main, normalize_capture
+from albertwine.stores.gb.asda_ocado_common import normalize_capture
 
 ASDA_ORIGIN = "https://www.asda.com"
 ASDA_DEFAULT_STORE_ID = "4565"
@@ -364,12 +364,3 @@ def collect(
     capture = _collect_capture(cached_records=cached_records, workers=workers, daily_refresh=daily_refresh)
     beers, _ = normalize_capture("asda_uk", capture)
     return beers
-
-
-def scrape(_page: Any = None) -> dict[str, Any]:
-    """Return raw Asda capture dict for `asda_ocado_common.main` / `save`."""
-    return _collect_capture()
-
-
-if __name__ == "__main__":
-    main("asda_uk", scrape)

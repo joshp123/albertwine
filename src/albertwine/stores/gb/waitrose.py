@@ -1,6 +1,3 @@
-# /// script
-# dependencies = ["curl-cffi"]
-# ///
 """Collect Waitrose UK beer & cider catalogue over HTTP with curl_cffi (no browser required).
 
 Discovers Waitrose's browse category IDs from `__NEXT_DATA__`, paginates the public
@@ -20,7 +17,7 @@ from typing import Any
 from curl_cffi import requests as cffi_requests
 
 from albertwine.stores.common import select_refresh_skus
-from albertwine.stores.gb.catalogue import first_match, money, normalized, parser_for, write_snapshot
+from albertwine.stores.gb.catalogue import first_match, money, normalized
 
 STORE = "waitrose_uk"
 BASE = "https://www.waitrose.com"
@@ -322,25 +319,3 @@ def collect(
 
     beers = [rows_by_sku[sku] for sku in unique if sku not in NON_DRINK_SKUS]
     return beers, counts, unique
-
-
-def main() -> None:
-    parser = parser_for(STORE)
-    parser.add_argument("--browser", choices=("webkit", "firefox"), default="webkit")
-    args = parser.parse_args()
-    beers, counts, unique = collect(browser_name=args.browser)
-    write_snapshot(
-        args.output,
-        STORE,
-        {
-            "category_counts": counts,
-            "inventory_scope": "Waitrose.com online grocery listings without a postcode or booked slot",
-            "catalogue_count": len(unique),
-            "excluded_non_drink_skus": sorted(NON_DRINK_SKUS.intersection(unique)),
-        },
-        beers,
-    )
-
-
-if __name__ == "__main__":
-    main()

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Aldi NL wine catalogue & promo collector (aldi.nl + De Grote Hamersma merge).
 
 Pulls two public, no-login data sources for Aldi NL:
@@ -16,31 +15,20 @@ Pulls two public, no-login data sources for Aldi NL:
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
-import os
 import re
-import sys
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (  # noqa: E402
     AMSTERDAM_TZ,
     amsterdam_today,
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     http_request,
     infer_wine_type,
     parse_multibuy_mechanic,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 from albertwine.stores.nl.lidl import (  # noqa: E402
     discover_hamersma_cards,
@@ -50,9 +38,6 @@ from albertwine.stores.nl.lidl import (  # noqa: E402
     parse_hamersma_text_score,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 ALDI_BASE = "https://www.aldi.nl"
 
@@ -825,56 +810,3 @@ def fetch_aldi_wines(
         },
     }
     return merged, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync Aldi NL wine catalogue & promos")
-    p.add_argument("--db", default=DEFAULT_STORES_DB, help="SQLite DB path (empty to skip DB write)")
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    p.add_argument("--workers", type=int, default=8, help="Concurrent workers for Hamersma detail pages")
-    p.add_argument("--delay", type=float, default=0.05, help="Per-request polite delay in seconds")
-    p.add_argument("--no-fortified", action="store_true", help="Skip Port/Sherry/Vermouth from Mixdranken")
-    p.add_argument("--skip-hamersma", action="store_true", help="Skip De Grote Hamersma enrichment")
-    p.add_argument("--include-hamersma-only", action="store_true", help="Include Hamersma reviews not on live aldi.nl")
-    args = p.parse_args()
-
-    conn = connect_store_db(args.db) if args.db else None
-    run_id = start_sync_run(conn, "aldi") if conn else None
-    try:
-        records, meta = fetch_aldi_wines(
-            workers=args.workers,
-            delay=args.delay,
-            include_fortified=not args.no_fortified,
-            skip_hamersma=args.skip_hamersma,
-            include_hamersma_only=args.include_hamersma_only,
-        )
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store="aldi", records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records("aldi", records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as exc:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(exc))
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()

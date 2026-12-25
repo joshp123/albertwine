@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Valk Wijn (valkwijn.nl) public wine catalogue & promo collector.
 
 Dynamically extracts BigCommerce's public Storefront GraphQL JWT from
@@ -6,7 +5,7 @@ valkwijn.nl's wine catalogue page, then paginates `site.products` via
 `/graphql` to pull all active wines across:
   - Rood, Wit, Rosé, Mousserend (Champagne/Cava/Prosecco/Pet Nat),
     Dessertwijn, Alcoholvrij, Bijzondere formaten, and Wijnpakketten
-  - Port en Sherry (optional via --no-fortified)
+  - Port en Sherry
 
 VAT (BTW) & pricing notes:
   - Valk Wijn is a Dutch consumer webshop; `prices(includeTax: true)` returns
@@ -22,33 +21,19 @@ VAT (BTW) & pricing notes:
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
-import os
 import re
-import sys
 import time
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (  # noqa: E402
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     http_request,
     infer_wine_type,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 VALKWIJN_BASE = "https://www.valkwijn.nl"
 VALKWIJN_WIJNEN_URL = f"{VALKWIJN_BASE}/wijnen/"
@@ -652,68 +637,3 @@ def fetch_valkwijn_wines(
         "skipped_no_price": skipped_no_price,
     }
     return records, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync Valk Wijn (valkwijn.nl) wine catalogue")
-    p.add_argument(
-        "--db",
-        default=DEFAULT_STORES_DB,
-        help="SQLite DB path (empty to skip DB write)",
-    )
-    p.add_argument(
-        "--no-db",
-        action="store_true",
-        help="Skip writing to SQLite DB (emit JSON/summary only)",
-    )
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    p.add_argument(
-        "--no-fortified",
-        action="store_true",
-        help="Skip Port & Sherry wines",
-    )
-    p.add_argument("--page-size", type=int, default=50, help="GraphQL page size (max 50)")
-    p.add_argument("--delay", type=float, default=0.05, help="Delay between pages (seconds)")
-    args = p.parse_args()
-
-    use_db = bool(args.db) and not args.no_db
-    conn = connect_store_db(args.db) if use_db else None
-    run_id = start_sync_run(conn, "valkwijn") if conn else None
-    try:
-        records, meta = fetch_valkwijn_wines(
-            include_fortified=not args.no_fortified,
-            page_size=min(max(args.page_size, 1), 50),
-            delay=args.delay,
-        )
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(
-                conn, run_id=run_id, store="valkwijn", records=records
-            )
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records("valkwijn", records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as e:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(e))
-        print(f"ERROR: {e}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()

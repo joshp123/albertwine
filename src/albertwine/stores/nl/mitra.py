@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Mitra (mitra.nl) wine catalogue & promo collector.
 
 Fetches Mitra's public Umbraco AsyncContentSurface listing endpoint across:
@@ -11,39 +10,25 @@ prices, OP=OP badges, Hamersma scores, taste profiles, and stock status.
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import gzip
 import html as html_mod
 import http.cookiejar
 import json
-import os
 import re
-import sys
 import urllib.parse
 import urllib.request
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (
     USER_AGENT,
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     get_http_session,
     infer_wine_type,
     parse_multibuy_mechanic,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 MITRA_BASE = "https://www.mitra.nl"
 MITRA_WIJN_URL = f"{MITRA_BASE}/categorieen/wijn"
@@ -366,64 +351,6 @@ def parse_mitra_cards(
     return out
 
 
-def fetch_mitra_listing(
-    cookies: dict[str, str],
-    token: str,
-    referer: str,
-    params: dict[str, str],
-    *,
-    base_category: str,
-    extra_subcat: str | None = None,
-    page_size: int = 100,
-    workers: int = 5,
-) -> tuple[list[dict[str, Any]], int]:
-    first_payload = _mitra_post_page(cookies, token, referer, params, 0, page_size)
-    sections0 = first_payload.get("sections") or {}
-    m_cnt = re.search(r"(\d+)", sections0.get("articlelist_productcount") or "")
-    expected_total = int(m_cnt.group(1)) if m_cnt else 0
-    batch0 = parse_mitra_cards(
-        sections0.get("articlelist_container") or "",
-        base_category=base_category,
-        extra_subcat=extra_subcat,
-    )
-    if not batch0:
-        return [], expected_total
-
-    pager_html = sections0.get("articlelist_pager") or ""
-    page_nums = [int(x) for x in re.findall(r'data-page="(\d+)"', pager_html)]
-    max_page = max(page_nums) if page_nums else 0
-    if max_page <= 0:
-        return batch0, expected_total
-
-    pages = list(range(1, max_page + 1))
-    by_page: dict[int, list[dict[str, Any]]] = {0: batch0}
-    if workers <= 1 or len(pages) == 1:
-        for p in pages:
-            pl = _mitra_post_page(cookies, token, referer, params, p, page_size)
-            by_page[p] = parse_mitra_cards(
-                (pl.get("sections") or {}).get("articlelist_container") or "",
-                base_category=base_category,
-                extra_subcat=extra_subcat,
-            )
-    else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(pages))) as ex:
-            futs = {
-                ex.submit(_mitra_post_page, cookies, token, referer, params, p, page_size): p
-                for p in pages
-            }
-            for fut in concurrent.futures.as_completed(futs):
-                p = futs[fut]
-                pl = fut.result()
-                by_page[p] = parse_mitra_cards(
-                    (pl.get("sections") or {}).get("articlelist_container") or "",
-                    base_category=base_category,
-                    extra_subcat=extra_subcat,
-                )
-
-    all_items = [it for p in sorted(by_page) for it in by_page[p]]
-    return all_items, expected_total
-
-
 def fetch_mitra_wines(include_fortified: bool = True, workers: int = 10) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     init_urls = [MITRA_WIJN_URL] + ([MITRA_APERITIEVEN_URL] if include_fortified else [])
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(init_urls)) as ex:
@@ -546,46 +473,3 @@ def fetch_mitra_wines(include_fortified: bool = True, workers: int = 10) -> tupl
         "include_fortified": include_fortified,
     }
     return records, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync Mitra Dutch wine catalogue & promos")
-    p.add_argument("--db", default=DEFAULT_STORES_DB, help="SQLite DB path (empty to skip DB write)")
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    p.add_argument("--no-fortified", action="store_true", help="Skip Port/Sherry/Vermouth under Aperitieven")
-    args = p.parse_args()
-
-    conn = connect_store_db(args.db) if args.db else None
-    run_id = start_sync_run(conn, "mitra") if conn else None
-    try:
-        records, meta = fetch_mitra_wines(include_fortified=not args.no_fortified)
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store="mitra", records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records("mitra", records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as e:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(e))
-        print(f"ERROR: {e}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()

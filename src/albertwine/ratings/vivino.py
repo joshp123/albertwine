@@ -10,7 +10,6 @@ import concurrent.futures
 import json
 import os
 import re
-import sys
 import urllib.request
 from functools import lru_cache
 from typing import Any
@@ -322,21 +321,3 @@ def fetch_wines_by_ids(
             for res in pool.map(_fetch_batch, batches):
                 merged.update(res)
     return merged
-
-
-def main() -> None:
-    """CLI helper compatible with pipe-based agent classification."""
-    if len(sys.argv) > 1:
-        print(json.dumps(search(" ".join(sys.argv[1:])), ensure_ascii=False, indent=2))
-        return
-    raw = json.load(sys.stdin)
-    if isinstance(raw, list):
-        print(json.dumps(search_batch([str(q) for q in raw if q]), ensure_ascii=False))
-    elif isinstance(raw, dict):
-        items = list(raw.items())
-        res_by_q = search_batch([str(v) for _, v in items])
-        print(json.dumps({k: res_by_q.get(str(v).strip(), []) for k, v in items}, ensure_ascii=False))
-
-
-if __name__ == "__main__":
-    main()

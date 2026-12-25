@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Fetch UK beer & cider catalogues from Aldi UK (public JSON API) and Lidl UK (SSR grid JSON).
 
 Written by AI on 2026.11.28 by model gemini 4 neon.
@@ -6,15 +5,12 @@ Written by AI on 2026.11.28 by model gemini 4 neon.
 
 from __future__ import annotations
 
-import argparse
 import html as htmllib
 import json
 import re
-import sys
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.nl.beer import extract_abv_from_text, is_non_beer_noise, make_pack_label, parse_beer_pack
@@ -23,10 +19,6 @@ UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
-
-
-def utcnow() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def http_get(url: str, accept: str = "*/*") -> bytes:
@@ -292,28 +284,3 @@ def fetch_lidl_uk() -> tuple[list[dict[str, Any]], dict[str, Any]]:
 
     beers = sorted(by_sku.values(), key=lambda x: (x["title"].lower(), x["sku"]))
     return beers, {"terms": list(terms), "kept": len(beers)}
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out-dir", type=Path, required=True)
-    args = ap.parse_args()
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-
-    aldi_beers, aldi_meta = fetch_aldi_uk()
-    lidl_beers, lidl_meta = fetch_lidl_uk()
-
-    ts = utcnow()
-    (args.out_dir / "aldi_uk.json").write_text(
-        json.dumps({"store": "aldi_uk", "fetched_at": ts, "meta": aldi_meta, "beers": aldi_beers}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    (args.out_dir / "lidl_uk.json").write_text(
-        json.dumps({"store": "lidl_uk", "fetched_at": ts, "meta": lidl_meta, "beers": lidl_beers}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    print(json.dumps({"aldi_uk": aldi_meta, "lidl_uk": lidl_meta}, indent=2))
-
-
-if __name__ == "__main__":
-    main()

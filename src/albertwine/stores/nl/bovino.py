@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Bovino (bovino.nl) public wine catalogue & promo collector.
 
 Uses Bovino's public Tweakwise Navigator JSON API (instance key dynamically
@@ -25,34 +24,20 @@ VAT (BTW) & pricing notes:
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
-import os
 import re
-import sys
 import time
 import urllib.parse
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (  # noqa: E402
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     http_request,
     infer_wine_type,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 BOVINO_BASE = "https://www.bovino.nl"
 BOVINO_WIJN_URL = f"{BOVINO_BASE}/wijn"
@@ -115,54 +100,6 @@ def tw_fetch_page(
         timeout=30,
     )
     return json.loads(raw.decode("utf-8"))
-
-
-def tw_fetch_all(
-    instance_key: str,
-    base_params: dict[str, Any],
-    *,
-    page_size: int = 1000,
-    workers: int = 4,
-    delay: float = 0.03,
-) -> tuple[int, list[dict[str, Any]]]:
-    """Fetch all pages for a Tweakwise navigation query."""
-    p1_params = {**base_params, "tn_ps": page_size, "tn_p": 1, "format": "json"}
-    first = tw_fetch_page(instance_key, p1_params, delay=delay)
-    props = first.get("properties") or {}
-    total = int(props.get("nrofitems") or 0)
-    nrofpages = int(props.get("nrofpages") or 1)
-    items = list(first.get("items") or [])
-    if nrofpages <= 1:
-        return total, items
-
-    pages = list(range(2, nrofpages + 1))
-    if workers <= 1:
-        for p in pages:
-            d = tw_fetch_page(
-                instance_key,
-                {**base_params, "tn_ps": page_size, "tn_p": p, "format": "json"},
-                delay=delay,
-            )
-            items.extend(d.get("items") or [])
-        return total, items
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {
-            ex.submit(
-                tw_fetch_page,
-                instance_key,
-                {**base_params, "tn_ps": page_size, "tn_p": p, "format": "json"},
-                delay=delay,
-            ): p
-            for p in pages
-        }
-        by_page: dict[int, list[dict[str, Any]]] = {}
-        for fut in concurrent.futures.as_completed(futs):
-            p = futs[fut]
-            by_page[p] = list((fut.result() or {}).get("items") or [])
-        for p in sorted(by_page):
-            items.extend(by_page[p])
-    return total, items
 
 
 def parse_item_attrs(item: dict[str, Any]) -> dict[str, list[str]]:
@@ -532,70 +469,3 @@ def fetch_bovino_wines(
         "skipped_no_price": skipped_no_price,
     }
     return records, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync Bovino (bovino.nl) wine catalogue")
-    p.add_argument(
-        "--db",
-        default=DEFAULT_STORES_DB,
-        help="SQLite DB path (empty to skip DB write)",
-    )
-    p.add_argument(
-        "--no-db",
-        action="store_true",
-        help="Skip writing to SQLite DB (emit JSON/summary only)",
-    )
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    p.add_argument(
-        "--no-fortified",
-        action="store_true",
-        help="Skip Versterkt (Port/Sherry/Madeira/Vermouth) wines",
-    )
-    p.add_argument("--page-size", type=int, default=1000, help="Tweakwise page size (max 1000)")
-    p.add_argument("--workers", type=int, default=4, help="Concurrent page fetch workers")
-    p.add_argument("--delay", type=float, default=0.03, help="Per-request delay (seconds)")
-    args = p.parse_args()
-
-    use_db = bool(args.db) and not args.no_db
-    conn = connect_store_db(args.db) if use_db else None
-    run_id = start_sync_run(conn, "bovino") if conn else None
-    try:
-        records, meta = fetch_bovino_wines(
-            include_fortified=not args.no_fortified,
-            page_size=min(max(args.page_size, 1), 1000),
-            workers=max(args.workers, 1),
-            delay=args.delay,
-        )
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(
-                conn, run_id=run_id, store="bovino", records=records
-            )
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records("bovino", records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as e:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(e))
-        print(f"ERROR: {e}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()

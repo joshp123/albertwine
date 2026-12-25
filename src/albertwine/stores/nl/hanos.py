@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """HANOS NL wine catalogue & promo collector.
 
 Uses HANOS's public Algolia product index (`hanos-product-nl_nl`) and public
@@ -6,7 +5,7 @@ SAP Commerce OCC price proxy (`/api/proxy/occ/v2/hanos-nl/hanosProducts/prices`)
 — no login required — to pull all active wines across:
   - Rode wijn, Witte wijn, Rosé, Mousserende wijn, Dessertwijn, Grand Cru's,
     Alcoholvrije wijn (excluding Kookwijn)
-  - Port, Sherry, and Vermouth (optional via --no-fortified)
+  - Port, Sherry, and Vermouth
 
 VAT (BTW) handling:
   HANOS is a Dutch horeca wholesaler whose batch price API returns ex-BTW EUR
@@ -24,38 +23,24 @@ VAT (BTW) handling:
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
 import math
-import os
 import re
-import sys
 import time
 import urllib.parse
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (  # noqa: E402
     AMSTERDAM_TZ,
     amsterdam_today,
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     http_request,
     infer_wine_type,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 HANOS_WEB_BASE = "https://www.hanos.nl"
 HANOS_ALGOLIA_APP_ID = "WZ02525496"
@@ -685,58 +670,3 @@ def fetch_hanos_wines(
         "skipped_no_price": skipped_no_price,
     }
     return records, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync HANOS NL wine catalogue & promos")
-    p.add_argument("--db", default=DEFAULT_STORES_DB, help="SQLite DB path (empty to skip DB write)")
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    p.add_argument(
-        "--no-fortified",
-        action="store_true",
-        help="Skip Port, Sherry, and Vermouth categories",
-    )
-    p.add_argument("--batch-size", type=int, default=50, help="SKU batch size for HANOS price API")
-    p.add_argument("--workers", type=int, default=4, help="Concurrent workers for price batches")
-    p.add_argument("--delay", type=float, default=0.03, help="Per-batch delay in seconds")
-    args = p.parse_args()
-
-    conn = connect_store_db(args.db) if args.db else None
-    run_id = start_sync_run(conn, "hanos") if conn else None
-    try:
-        records, meta = fetch_hanos_wines(
-            include_fortified=not args.no_fortified,
-            batch_size=args.batch_size,
-            workers=args.workers,
-            delay=args.delay,
-        )
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store="hanos", records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records("hanos", records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as e:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(e))
-        print(f"ERROR: {e}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()

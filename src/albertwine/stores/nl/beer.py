@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Unified multi-store Dutch beer catalogue & promo collector.
+"""Dutch beer listings from every shop except Albert Heijn (see ah.py).
 
 Collects active beer & cider catalogues from:
   - dirk          (Dirk van den Broek GraphQL webGroup 49 + dept 5 offers)
@@ -7,39 +6,28 @@ Collects active beer & cider catalogues from:
   - picnic        (Picnic Storefront API L2 beer categories 33897..33900)
   - lidl          (Lidl NL JSON search API category 10096268)
   - aldi          (Aldi NL Next.js Algolia state for categoryIDs:bier)
+  - hanos         (HANOS Algolia index + price proxy)
   - beerrepublic  (BeerRepublic public Shopify JSON + cached product ABV/volume)
   - drankdozijn   (Drankdozijn Nuxt SSR /groep/bier pages)
-
-Persists current snapshots and strictly append-only price/promo observations into
-a dedicated WAL SQLite database (`beer_stores.sqlite`) so beer syncs never collide
-with `albertwine`'s `stores.sqlite`.
 """
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
-import os
 import re
-import sqlite3
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (  # noqa: E402
     amsterdam_today,
-    atomic_write_json,
     detect_alcohol_free,
     http_request,
-    parse_dutch_day_month,
-    parse_iso_date,
     parse_multibuy_mechanic,
-    utcnow,
 )
 from albertwine.stores.nl.dirk import (  # noqa: E402
     PRODUCT_ASSORTMENT_FIELDS as DIRK_PRODUCT_FIELDS,
@@ -60,7 +48,6 @@ from albertwine.stores.nl.jumbo import (  # noqa: E402
 )
 from albertwine.stores.nl.hanos import (  # noqa: E402
     build_hanos_product_url,
-    ex_to_incl_btw as hanos_ex_to_incl_btw,
     extract_hanos_brand,
     extract_hanos_image,
     extract_hanos_pricing,
@@ -70,15 +57,9 @@ from albertwine.stores.nl.hanos import (  # noqa: E402
 from albertwine.stores.nl.picnic import (  # noqa: E402
     api_get as picnic_api_get,
     extract_cards as picnic_extract_cards,
-    load_token as picnic_load_token,
     parse_card as picnic_parse_card,
 )
 
-DEFAULT_BEER_DB = os.environ.get(
-    "BEER_STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "beer_stores.sqlite")
-)
-
-ALL_STORES = ("dirk", "jumbo", "picnic", "lidl", "aldi", "hanos", "beerrepublic", "drankdozijn")
 
 HANOS_BEER_FACETS: list[tuple[str, str]] = [
     ("Alcoholvrij & -arm", "Assortiment|001 > Dranken|001011 > Bieren|001011001 > Alcoholvrij en -arm bier|001011001001"),
@@ -129,100 +110,6 @@ PICNIC_BEER_CATEGORIES: list[tuple[str, str, str]] = [
     ("radler_mix", "33899", "Radler, cider & mix"),
     ("non_alcoholic", "33900", "Alcoholvrij bier"),
 ]
-
-BEER_SCHEMA_SQL = """
-PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
-PRAGMA foreign_keys = ON;
-PRAGMA busy_timeout = 60000;
-
-CREATE TABLE IF NOT EXISTS beer_sync_runs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    store TEXT NOT NULL,
-    started_at TEXT NOT NULL,
-    finished_at TEXT,
-    status TEXT NOT NULL DEFAULT 'running',
-    items_seen INTEGER NOT NULL DEFAULT 0,
-    observations_added INTEGER NOT NULL DEFAULT 0,
-    meta_json TEXT,
-    error TEXT
-);
-
-CREATE TABLE IF NOT EXISTS beer_store_products (
-    store TEXT NOT NULL,
-    sku TEXT NOT NULL,
-    title TEXT NOT NULL,
-    brand TEXT,
-    category TEXT,
-    subcategories_json TEXT,
-    style_hint TEXT,
-    is_alcohol_free INTEGER NOT NULL DEFAULT 0,
-    pack_count INTEGER NOT NULL DEFAULT 1,
-    unit_ml INTEGER,
-    volume_l REAL,
-    size TEXT,
-    abv REAL,
-    in_stock INTEGER NOT NULL DEFAULT 1,
-    availability TEXT,
-    price_eur REAL NOT NULL,
-    regular_price_eur REAL NOT NULL,
-    promo_price_eur REAL,
-    price_was_eur REAL,
-    eur_per_litre REAL,
-    is_offer INTEGER NOT NULL DEFAULT 0,
-    is_online_only INTEGER NOT NULL DEFAULT 0,
-    is_multibuy INTEGER NOT NULL DEFAULT 0,
-    min_qualifying_qty INTEGER NOT NULL DEFAULT 1,
-    multibuy_desc TEXT,
-    multibuy_effective_unit_eur REAL,
-    discount_desc TEXT,
-    bonus_start_date TEXT,
-    bonus_end_date TEXT,
-    upcoming_bonus_json TEXT,
-    ean TEXT,
-    image_url TEXT,
-    product_url TEXT,
-    active INTEGER NOT NULL DEFAULT 1,
-    first_seen_at TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL,
-    raw_json TEXT,
-    PRIMARY KEY (store, sku)
-);
-
-CREATE INDEX IF NOT EXISTS idx_bsp_store_active ON beer_store_products(store, active, in_stock);
-
-CREATE TABLE IF NOT EXISTS beer_price_observations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id INTEGER REFERENCES beer_sync_runs(id),
-    store TEXT NOT NULL,
-    sku TEXT NOT NULL,
-    observed_at TEXT NOT NULL,
-    in_stock INTEGER NOT NULL DEFAULT 1,
-    price_eur REAL NOT NULL,
-    regular_price_eur REAL NOT NULL,
-    promo_price_eur REAL,
-    is_offer INTEGER NOT NULL DEFAULT 0,
-    is_multibuy INTEGER NOT NULL DEFAULT 0,
-    min_qualifying_qty INTEGER NOT NULL DEFAULT 1,
-    multibuy_desc TEXT,
-    multibuy_effective_unit_eur REAL,
-    discount_desc TEXT,
-    bonus_start_date TEXT,
-    bonus_end_date TEXT,
-    upcoming_bonus_json TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_bpo_store_sku_time
-    ON beer_price_observations(store, sku, id DESC);
-"""
-
-
-def connect_beer_db(db_path: str) -> sqlite3.Connection:
-    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=60.0)
-    conn.row_factory = sqlite3.Row
-    conn.executescript(BEER_SCHEMA_SQL)
-    return conn
 
 
 def _unit_to_ml(val: float, unit: str) -> int:
@@ -1238,154 +1125,6 @@ def fetch_drankdozijn_beers(max_pages: int = 20) -> tuple[list[dict[str, Any]], 
 
 # ---- Persistence ------------------------------------------------------------
 
-def save_beer_snapshot(conn: sqlite3.Connection, *, run_id: int, store: str, records: list[dict[str, Any]]) -> int:
-    if not records:
-        raise RuntimeError(f"Refusing empty snapshot for store '{store}'")
-
-    seen_skus = {str(rec["sku"]) for rec in records}
-    prev_active = int(
-        conn.execute(
-            "SELECT COUNT(*) FROM beer_store_products WHERE store = ? AND active = 1",
-            (store,),
-        ).fetchone()[0]
-    )
-    if prev_active >= 20 and len(seen_skus) < prev_active * 0.5:
-        raise RuntimeError(
-            f"Refusing snapshot wipe for store '{store}': {len(seen_skus)} SKUs seen vs {prev_active} previously active (<50%)"
-        )
-
-    ts = utcnow()
-    obs_added = 0
-
-    try:
-        for rec in records:
-            sku = str(rec["sku"])
-            up_json = json.dumps(rec["upcoming_bonus"], ensure_ascii=False, sort_keys=True) if rec.get("upcoming_bonus") else None
-            sub_json = json.dumps(rec.get("subcategories") or [], ensure_ascii=False)
-            raw_json = json.dumps(rec.get("_raw"), ensure_ascii=False) if rec.get("_raw") is not None else None
-
-            conn.execute(
-                """
-                INSERT INTO beer_store_products (
-                    store, sku, title, brand, category, subcategories_json, style_hint,
-                    is_alcohol_free, pack_count, unit_ml, volume_l, size, abv,
-                    in_stock, availability, price_eur, regular_price_eur, promo_price_eur,
-                    price_was_eur, eur_per_litre, is_offer, is_online_only,
-                    is_multibuy, min_qualifying_qty, multibuy_desc, multibuy_effective_unit_eur,
-                    discount_desc, bonus_start_date, bonus_end_date, upcoming_bonus_json,
-                    ean, image_url, product_url, active, first_seen_at, last_seen_at, raw_json
-                ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?, 1, ?, ?, ?
-                )
-                ON CONFLICT(store, sku) DO UPDATE SET
-                    title = excluded.title,
-                    brand = excluded.brand,
-                    category = excluded.category,
-                    subcategories_json = excluded.subcategories_json,
-                    style_hint = excluded.style_hint,
-                    is_alcohol_free = excluded.is_alcohol_free,
-                    pack_count = excluded.pack_count,
-                    unit_ml = COALESCE(excluded.unit_ml, beer_store_products.unit_ml),
-                    volume_l = COALESCE(excluded.volume_l, beer_store_products.volume_l),
-                    size = excluded.size,
-                    abv = COALESCE(excluded.abv, beer_store_products.abv),
-                    in_stock = excluded.in_stock,
-                    availability = excluded.availability,
-                    price_eur = excluded.price_eur,
-                    regular_price_eur = excluded.regular_price_eur,
-                    promo_price_eur = excluded.promo_price_eur,
-                    price_was_eur = excluded.price_was_eur,
-                    eur_per_litre = excluded.eur_per_litre,
-                    is_offer = excluded.is_offer,
-                    is_online_only = excluded.is_online_only,
-                    is_multibuy = excluded.is_multibuy,
-                    min_qualifying_qty = excluded.min_qualifying_qty,
-                    multibuy_desc = excluded.multibuy_desc,
-                    multibuy_effective_unit_eur = excluded.multibuy_effective_unit_eur,
-                    discount_desc = excluded.discount_desc,
-                    bonus_start_date = excluded.bonus_start_date,
-                    bonus_end_date = excluded.bonus_end_date,
-                    upcoming_bonus_json = excluded.upcoming_bonus_json,
-                    ean = COALESCE(excluded.ean, beer_store_products.ean),
-                    image_url = excluded.image_url,
-                    product_url = excluded.product_url,
-                    active = 1,
-                    last_seen_at = excluded.last_seen_at,
-                    raw_json = excluded.raw_json
-                """,
-                (
-                    store, sku, rec["title"], rec.get("brand"), rec.get("category"), sub_json, rec.get("style_hint"),
-                    1 if rec.get("is_alcohol_free") else 0, int(rec.get("pack_count") or 1), rec.get("unit_ml"), rec.get("volume_l"),
-                    rec.get("size"), rec.get("abv"), 1 if rec.get("in_stock", True) else 0, rec.get("availability"),
-                    rec["price_eur"], rec["regular_price_eur"], rec.get("promo_price_eur"), rec.get("price_was_eur"),
-                    rec.get("eur_per_litre"), 1 if rec.get("is_offer") else 0, 1 if rec.get("is_online_only") else 0,
-                    1 if rec.get("is_multibuy") else 0, int(rec.get("min_qualifying_qty") or 1), rec.get("multibuy_desc"),
-                    rec.get("multibuy_effective_unit_eur"), rec.get("discount_desc"), rec.get("bonus_start_date"),
-                    rec.get("bonus_end_date"), up_json, rec.get("ean"), rec.get("image_url"), rec.get("product_url"),
-                    ts, ts, raw_json,
-                ),
-            )
-
-            last_obs = conn.execute(
-                """
-                SELECT in_stock, price_eur, regular_price_eur, promo_price_eur,
-                       is_offer, is_multibuy, min_qualifying_qty, multibuy_desc,
-                       multibuy_effective_unit_eur, discount_desc,
-                       bonus_start_date, bonus_end_date, upcoming_bonus_json
-                FROM beer_price_observations
-                WHERE store = ? AND sku = ?
-                ORDER BY id DESC LIMIT 1
-                """,
-                (store, sku),
-            ).fetchone()
-
-            cur_tuple = (
-                1 if rec.get("in_stock", True) else 0,
-                rec["price_eur"], rec["regular_price_eur"], rec.get("promo_price_eur"),
-                1 if rec.get("is_offer") else 0, 1 if rec.get("is_multibuy") else 0,
-                int(rec.get("min_qualifying_qty") or 1), rec.get("multibuy_desc"),
-                rec.get("multibuy_effective_unit_eur"), rec.get("discount_desc"),
-                rec.get("bonus_start_date"), rec.get("bonus_end_date"), up_json,
-            )
-            if last_obs is None or tuple(last_obs) != cur_tuple:
-                conn.execute(
-                    """
-                    INSERT INTO beer_price_observations (
-                        run_id, store, sku, observed_at,
-                        in_stock, price_eur, regular_price_eur, promo_price_eur,
-                        is_offer, is_multibuy, min_qualifying_qty, multibuy_desc,
-                        multibuy_effective_unit_eur, discount_desc,
-                        bonus_start_date, bonus_end_date, upcoming_bonus_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (run_id, store, sku, ts, *cur_tuple),
-                )
-                obs_added += 1
-
-        placeholders = ",".join("?" for _ in seen_skus)
-        conn.execute(
-            f"UPDATE beer_store_products SET active = 0 WHERE store = ? AND sku NOT IN ({placeholders})",
-            (store, *sorted(seen_skus)),
-        )
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return obs_added
-
-
-def load_cached_br_meta(conn: sqlite3.Connection) -> dict[str, tuple[float | None, int | None]]:
-    rows = conn.execute(
-        "SELECT sku, abv, unit_ml FROM beer_store_products WHERE store = 'beerrepublic' AND unit_ml IS NOT NULL"
-    ).fetchall()
-    return {str(r["sku"]): (r["abv"], r["unit_ml"]) for r in rows}
-
 
 def run_store(
     store: str,
@@ -1420,86 +1159,3 @@ def run_store(
     else:
         raise ValueError(f"Unknown store: {store}")
     return store, recs, meta
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--db", default=DEFAULT_BEER_DB, help="SQLite DB path for beer_stores.sqlite")
-    ap.add_argument("--stores", default=",".join(ALL_STORES), help="Comma-separated store names")
-    ap.add_argument("--picnic-token-file", default=os.environ.get("PICNIC_TOKEN_FILE", ""), help="Optional Picnic token JSON file")
-    ap.add_argument("--out-dir", default="", help="Optional directory to write per-store clean JSON snapshots")
-    ap.add_argument("--br-enrich-delay", type=float, default=0.65, help="Delay between BeerRepublic HTML volume fetches (-1 to skip HTML)")
-    ap.add_argument("--br-enrich-limit", type=int, default=0, help="Max uncached BeerRepublic SKUs to enrich per run (0=all)")
-    args = ap.parse_args()
-
-    stores = [s.strip().lower() for s in args.stores.split(",") if s.strip()]
-    conn = connect_beer_db(args.db)
-    cached_br = load_cached_br_meta(conn) if "beerrepublic" in stores else {}
-
-    picnic_token: str | None = None
-    if "picnic" in stores:
-        if args.picnic_token_file and Path(args.picnic_token_file).expanduser().exists():
-            picnic_token = picnic_load_token(Path(args.picnic_token_file).expanduser())
-        elif os.environ.get("PICNIC_AUTH_KEY"):
-            picnic_token = os.environ["PICNIC_AUTH_KEY"].strip()
-
-    run_ids: dict[str, int] = {}
-    for st in stores:
-        cur = conn.execute(
-            "INSERT INTO beer_sync_runs (store, started_at, status) VALUES (?, ?, 'running')",
-            (st, utcnow()),
-        )
-        run_ids[st] = int(cur.lastrowid)
-    conn.commit()
-
-    results: dict[str, dict[str, Any]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(stores)) as pool:
-        futs = {
-            pool.submit(
-                run_store,
-                st,
-                picnic_token=picnic_token,
-                cached_br=cached_br,
-                br_enrich_delay=args.br_enrich_delay,
-                br_enrich_limit=args.br_enrich_limit,
-            ): st
-            for st in stores
-        }
-        for fut in concurrent.futures.as_completed(futs):
-            st = futs[fut]
-            try:
-                _, recs, meta = fut.result()
-                obs = save_beer_snapshot(conn, run_id=run_ids[st], store=st, records=recs)
-                conn.execute(
-                    "UPDATE beer_sync_runs SET finished_at=?, status='ok', items_seen=?, observations_added=?, meta_json=? WHERE id=?",
-                    (utcnow(), len(recs), obs, json.dumps(meta, ensure_ascii=False), run_ids[st]),
-                )
-                conn.commit()
-                if args.out_dir:
-                    clean = [{k: v for k, v in r.items() if not k.startswith("_")} for r in recs]
-                    atomic_write_json(Path(args.out_dir) / f"{st}.json", {"store": st, "meta": meta, "beers": clean})
-                results[st] = {
-                    "status": "ok",
-                    "skus": len(recs),
-                    "in_stock": sum(1 for r in recs if r["in_stock"]),
-                    "with_volume": sum(1 for r in recs if r["volume_l"]),
-                    "offers": sum(1 for r in recs if r["is_offer"]),
-                    "multibuys": sum(1 for r in recs if r["is_multibuy"]),
-                    "observations_added": obs,
-                    "meta": meta,
-                }
-            except Exception as exc:
-                conn.execute(
-                    "UPDATE beer_sync_runs SET finished_at=?, status='error', error=? WHERE id=?",
-                    (utcnow(), str(exc), run_ids[st]),
-                )
-                conn.commit()
-                results[st] = {"status": "error", "error": str(exc)}
-                print(f"ERROR [{st}]: {exc}", file=sys.stderr, flush=True)
-
-    conn.close()
-    print(json.dumps(results, ensure_ascii=False, indent=2))
-
-
-if __name__ == "__main__":
-    main()

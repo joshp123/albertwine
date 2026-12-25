@@ -1,38 +1,21 @@
-#!/usr/bin/env python3
 """Pull the Dutch wine catalogue from Picnic's storefront API.
 
-Reads a verified Picnic auth token JSON file (`{"authKey": "..."}`) from
---token-file or $PICNIC_TOKEN_FILE and fetches all
+Reads a verified Picnic auth token JSON file (`{"authKey": "..."}`) and fetches all
 wine subcategories under L1 "Wijn & bubbels" (category 33826).
-
-Persists into the shared append-only stores.sqlite via stores/common.py and/or
-writes normalized JSON aligned with dirk_sync.py and jumbo_sync.py.
 """
 
 from __future__ import annotations
 
-import argparse
 import base64
 import binascii
 import json
-import os
 import re
-import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
-from albertwine.stores.common import (  # noqa: E402
-    atomic_write_json,
-    connect_store_db,
-    finish_sync_run,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
-)
 
 BASE_URL = "https://storefront-prod.nl.picnicinternational.com/api/15"
 IMAGE_CDN = "https://storefront-prod.nl.picnicinternational.com/static/images/{image_id}/medium.png"
@@ -308,46 +291,3 @@ def fetch_picnic_wines(token: str, delay_s: float = 0.25) -> list[dict[str, Any]
         if delay_s > 0:
             time.sleep(delay_s)
     return sorted(by_sku.values(), key=lambda x: (x["wine_type"], x["price_eur"], x["title"]))
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Sync Picnic NL wine catalogue")
-    parser.add_argument(
-        "--token-file",
-        default=os.environ.get("PICNIC_TOKEN_FILE", ""),
-        help="Path to Picnic token JSON file (or set PICNIC_TOKEN_FILE)",
-    )
-    parser.add_argument("--db", default="", help="Optional stores.sqlite path")
-    parser.add_argument("--json-out", "--out", dest="json_out", default="", help="Output JSON path")
-    parser.add_argument("--delay", type=float, default=0.25, help="Delay between category fetches")
-    args = parser.parse_args()
-
-    token = load_token(Path(args.token_file).expanduser())
-    records = fetch_picnic_wines(token, delay_s=args.delay)
-
-    obs_added = 0
-    if args.db:
-        conn = connect_store_db(args.db)
-        run_id = start_sync_run(conn, "picnic", {"categories": len(WINE_L2_CATEGORIES)})
-        try:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store="picnic", records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added)
-        except Exception as exc:
-            finish_sync_run(conn, run_id, "error", len(records), obs_added, error=str(exc))
-            raise
-        finally:
-            conn.close()
-
-    clean_records = strip_private_fields(records)
-    summary = summarize_records("picnic", clean_records)
-    summary["observations_added"] = obs_added
-
-    if args.json_out:
-        atomic_write_json(Path(args.json_out), {"summary": summary, "wines": clean_records})
-
-    print(json.dumps(summary, indent=2))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

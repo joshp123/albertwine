@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Jumbo Dutch wine catalogue & promo collector.
 
 Uses Jumbo's public GraphQL endpoint (https://www.jumbo.com/api/graphql) with
@@ -12,36 +11,23 @@ the JUMBO_WEB-search Apollo client headers (no login required) to pull:
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
-import os
 import sys
 import time
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (
     amsterdam_today,
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     http_request,
     infer_wine_type,
     parse_dutch_day_month,
     parse_iso_date,
     parse_multibuy_mechanic,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 JUMBO_GRAPHQL_URL = "https://www.jumbo.com/api/graphql"
 JUMBO_WEB_BASE = "https://www.jumbo.com"
@@ -628,60 +614,3 @@ def fetch_jumbo_wines(
         "promotion_tab_runtimes": runtimes,
     }
     return records, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync Jumbo Dutch wine catalogue & promos")
-    p.add_argument("--db", default=DEFAULT_STORES_DB, help="SQLite DB path (empty to skip DB write)")
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    p.add_argument(
-        "--no-fortified",
-        action="store_true",
-        help="Skip Port, sherry en vermouth category",
-    )
-    p.add_argument(
-        "--enrich-details",
-        action="store_true",
-        help="Fetch productDetail per SKU for EAN, ABV, and origin (slower)",
-    )
-    p.add_argument("--delay", type=float, default=0.05, help="Delay between GraphQL requests in seconds")
-    args = p.parse_args()
-
-    conn = connect_store_db(args.db) if args.db else None
-    run_id = start_sync_run(conn, "jumbo") if conn else None
-    try:
-        records, meta = fetch_jumbo_wines(
-            include_fortified=not args.no_fortified,
-            enrich_details=args.enrich_details,
-            delay=args.delay,
-        )
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store="jumbo", records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records("jumbo", records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as e:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(e))
-        print(f"ERROR: {e}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()

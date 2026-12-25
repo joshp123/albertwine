@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Colaris (colaris.nl) public wine catalogue & promo collector.
 
 Uses Colaris's public Magento 2 GraphQL endpoint (`/graphql` with header
@@ -24,35 +23,21 @@ VAT (BTW) & case-pricing notes:
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
-import os
 import re
-import sys
 import time
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (  # noqa: E402
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     http_request,
     infer_wine_type,
     parse_iso_date,
     parse_volume_ml,
-    save_store_snapshot,
     select_refresh_skus,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 COLARIS_BASE = "https://www.colaris.nl"
 COLARIS_GRAPHQL_URL = f"{COLARIS_BASE}/graphql"
@@ -246,56 +231,6 @@ def colaris_graphql(
     if body.get("errors") and not body.get("data"):
         raise RuntimeError(f"Colaris GraphQL errors: {body['errors'][:2]}")
     return body["data"]
-
-
-def fetch_category_pages(
-    cat_id: str,
-    *,
-    page_size: int = 100,
-    workers: int = 8,
-    delay: float = 0.0,
-    query: str = PRODUCTS_QUERY,
-) -> tuple[int, list[dict[str, Any]]]:
-    first_data = colaris_graphql(
-        query,
-        {"catId": cat_id, "pageSize": page_size, "page": 1},
-        delay=delay,
-    )
-    prods = first_data.get("products") or {}
-    total = int(prods.get("total_count") or 0)
-    total_pages = int((prods.get("page_info") or {}).get("total_pages") or 1)
-    items = list(prods.get("items") or [])
-    if total_pages <= 1:
-        return total, items
-
-    pages = list(range(2, total_pages + 1))
-    if workers <= 1:
-        for p in pages:
-            d = colaris_graphql(
-                query,
-                {"catId": cat_id, "pageSize": page_size, "page": p},
-                delay=delay,
-            )
-            items.extend((d.get("products") or {}).get("items") or [])
-        return total, items
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(pages))) as ex:
-        futs = {
-            ex.submit(
-                colaris_graphql,
-                query,
-                {"catId": cat_id, "pageSize": page_size, "page": p},
-                delay=delay,
-            ): p
-            for p in pages
-        }
-        by_page: dict[int, list[dict[str, Any]]] = {}
-        for fut in concurrent.futures.as_completed(futs):
-            p = futs[fut]
-            by_page[p] = list(((fut.result() or {}).get("products") or {}).get("items") or [])
-        for p in sorted(by_page):
-            items.extend(by_page[p])
-    return total, items
 
 
 def _fetch_all_categories_parallel(
@@ -877,70 +812,3 @@ def fetch_colaris_wines(
         "skipped_no_price": skipped_no_price,
     }
     return records, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync Colaris (colaris.nl) wine catalogue")
-    p.add_argument(
-        "--db",
-        default=DEFAULT_STORES_DB,
-        help="SQLite DB path (empty to skip DB write)",
-    )
-    p.add_argument(
-        "--no-db",
-        action="store_true",
-        help="Skip writing to SQLite DB (emit JSON/summary only)",
-    )
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    p.add_argument(
-        "--no-fortified",
-        action="store_true",
-        help="Skip Port / Sherry / fortified wines",
-    )
-    p.add_argument("--page-size", type=int, default=100, help="GraphQL page size")
-    p.add_argument("--workers", type=int, default=3, help="Concurrent page fetch workers")
-    p.add_argument("--delay", type=float, default=0.05, help="Per-page delay (seconds)")
-    args = p.parse_args()
-
-    use_db = bool(args.db) and not args.no_db
-    conn = connect_store_db(args.db) if use_db else None
-    run_id = start_sync_run(conn, "colaris") if conn else None
-    try:
-        records, meta = fetch_colaris_wines(
-            include_fortified=not args.no_fortified,
-            page_size=min(max(args.page_size, 1), 200),
-            workers=max(args.workers, 1),
-            delay=args.delay,
-        )
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(
-                conn, run_id=run_id, store="colaris", records=records
-            )
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records("colaris", records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as e:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(e))
-        print(f"ERROR: {e}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()

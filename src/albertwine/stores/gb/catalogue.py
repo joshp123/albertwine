@@ -1,47 +1,6 @@
-"""Shared browser reads and normalization for the UK catalogue scrapers."""
+"""Pack, price and category parsing shared by the M&S and Waitrose collectors."""
 
-import argparse
-from datetime import datetime, timezone
-import json
-from pathlib import Path
 import re
-
-
-def next_data(page, url):
-    response = page.goto(url, wait_until="domcontentloaded")
-    body = page.locator("body").inner_text()
-    check_response(url, response.status, body)
-    return page.locator("#__NEXT_DATA__").evaluate(
-        "(el) => JSON.parse(el.textContent).props.pageProps"
-    )
-
-
-def check_response(url, status, body):
-    for line in body.splitlines()[:35]:
-        if re.search(r"verify (?:that )?you(?:'re| are) (?:a )?(?:human|not a robot)|complete the captcha|checking if you are human", line, re.I):
-            raise RuntimeError(f"{url}: HTTP {status}: {line.strip()[:240]}")
-    if status != 200:
-        raise RuntimeError(f"{url}: HTTP {status}: {body.strip()[:240]}")
-
-
-def fetch(page, url, options=None, detail_key=None):
-    status, body = page.evaluate(
-        """async ([url, options, detailKey]) => {
-            const response = await window.fetch(url, {...options, signal: AbortSignal.timeout(30_000)});
-            const text = await response.text();
-            if (!detailKey || !response.ok) return [response.status, text];
-            const doc = new DOMParser().parseFromString(text, 'text/html');
-            const next = doc.querySelector('#__NEXT_DATA__');
-            if (!next) return [response.status, doc.body.innerText || doc.body.textContent];
-            const product = JSON.parse(next.textContent).props.pageProps[detailKey];
-            return [response.status, JSON.stringify({
-                product, canonical: doc.querySelector('link[rel=canonical]')?.href
-            })];
-        }""",
-        [url, options, detail_key],
-    )
-    check_response(url, status, body)
-    return json.loads(body)
 
 
 def first_match(pattern, text):
@@ -135,23 +94,3 @@ def normalized(*, store, sku, title, brand, category, size, abv, origin, brewer,
         "is_offer": bool(offer or was), "discount_desc": offer,
         "image_url": image, "product_url": url,
     }
-
-
-def parser_for(store):
-    parser = argparse.ArgumentParser(description=f"Snapshot the live {store} catalogue.")
-    parser.add_argument("--output", type=Path,
-                        default=Path(__file__).resolve().parents[1] / f"{store}.json")
-    return parser
-
-
-def write_snapshot(path, store, meta, beers):
-    if not beers or len({row["sku"] for row in beers}) != len(beers):
-        raise ValueError("Snapshot must have priced items with unique SKUs")
-    if any(row["price_gbp"] is None or row["regular_price_gbp"] is None for row in beers):
-        raise ValueError("Priced items must have a current and regular price")
-    data = {"store": store, "fetched_at": datetime.now(timezone.utc).isoformat(),
-            "meta": meta, "beers": beers}
-    scratch = path.with_suffix(".tmp")
-    scratch.write_text(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
-    scratch.replace(path)
-    print(f"{store}: wrote {len(beers)} priced products to {path}", flush=True)

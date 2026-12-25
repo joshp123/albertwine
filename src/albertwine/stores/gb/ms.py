@@ -1,6 +1,3 @@
-# /// script
-# dependencies = ["curl-cffi"]
-# ///
 """Collect M&S UK beer & cider catalogue over HTTP with curl_cffi (no browser required).
 
 Selects the Southbank Place (SE1 7ND, store id 919) Foodhall via the `MS_FOOD_STORE`
@@ -21,7 +18,7 @@ from urllib.parse import quote, urlencode, urljoin
 from curl_cffi import requests as cffi_requests
 
 from albertwine.stores.common import select_refresh_skus
-from albertwine.stores.gb.catalogue import first_match, money, normalized, parser_for, write_snapshot
+from albertwine.stores.gb.catalogue import first_match, money, normalized
 
 STORE = "ms_uk"
 BASE = "https://www.marksandspencer.com"
@@ -376,31 +373,3 @@ def collect(
         row = rows_by_sku[sku]
         (beers if row["price_gbp"] is not None else unpriced).append(row)
     return beers, categories, unique, unpriced
-
-
-def main() -> None:
-    parser = parser_for(STORE)
-    parser.add_argument("--channel", help="Ignored (HTTP collector)")
-    parser.add_argument("--executable-path", help="Ignored (HTTP collector)")
-    args = parser.parse_args()
-    beers, categories, unique, unpriced = collect(
-        executable_path=args.executable_path,
-        channel=args.channel,
-    )
-    write_snapshot(
-        args.output,
-        STORE,
-        {
-            "store_name": FOODHALL,
-            "store_postcode": POSTCODE,
-            "category_counts": categories,
-            "catalogue_count": len(unique),
-            "unpriced_count": len(unpriced),
-            "unpriced_products": unpriced,
-        },
-        beers,
-    )
-
-
-if __name__ == "__main__":
-    main()
