@@ -114,6 +114,7 @@ const state = {
   selectedStyles: getDefaultStyleKeys(),
   selectedCountries: new Set(),
   stores: loadSavedStores(initCfg.country),
+  availableStoreIds: [],
   storePickerCleared: false,
   bonusMode: "current",
   minPrice: initMeta.defaultMin,
@@ -131,7 +132,17 @@ const state = {
 // "No limit": the right edge of the chart moves when shops are added, so it can't stand for that.
 const NO_MAX_PRICE = 99;
 
+// Dutch supermarkets come first, so the page can draw while the larger file downloads. Fetching
+// both at once would share a phone's bandwidth and show the first beer about 0.4 s later.
+const CATALOGUE_URLS = {
+  nl: ["./data/beers-supermarkets.json.gz", "./data/beers-extra.json.gz"],
+  gb: ["./data/gb/beers.json"],
+};
+
 let allBeers = [];
+let catalogueLoaded = false;
+let catalogueFailed = false;
+let latestBeerLoad = 0;
 let countryNotice = "";
 let lastVm = null;
 let chart = null;
@@ -1620,7 +1631,9 @@ function renderSavedNavAndDrawer(vm) {
           ? `${sym}${(pk.eur_per_litre ?? pk.price_eur).toFixed(2)}${pk.eur_per_litre ? "/L" : ""} at ${getStoreMeta(pk.store).label} (unchecked in Shops)`
           : !pk
             ? missingShop
-              ? `No longer listed at ${missingShop.label}`
+              ? catalogueLoaded
+                ? `No longer listed at ${missingShop.label}`
+                : `Not loaded yet (${missingShop.label})`
               : "No longer listed"
             : "";
       const heartHtml = buildHeartBtnHtml({
@@ -1768,6 +1781,7 @@ function render({ rebuildChart = true } = {}) {
   document.body.dataset.beerTab = vm.primaryTab;
 
   renderCountrySwitch();
+  renderCatalogueBanner();
   renderSavedNavAndDrawer(vm);
   if (rebuildChart) {
     renderTypeNav(vm);
@@ -1790,6 +1804,11 @@ function render({ rebuildChart = true } = {}) {
   renderTableAndMobile(vm);
 }
 
+function refreshOpenSearch() {
+  if (state.mobileSearchOpen) $("mobile-search-input").dispatchEvent(new Event("input"));
+  if (!$("desktop-search-results").hidden) $("desktop-search").dispatchEvent(new Event("input"));
+}
+
 async function loadCountryData(country) {
   state.country = country;
   state.stores = loadSavedStores(country);
@@ -1809,27 +1828,52 @@ async function loadCountryData(country) {
   state.minPrice = nm.defaultMin;
   state.maxPrice = nm.defaultMax;
 
-  const url = country === "gb" ? "./data/gb/beers.json" : "./data/beers.json.gz";
+  await loadBeers(country);
+}
+
+function isAnyOtherShopSelected() {
+  return [...state.stores].some((id) => getStoreMeta(id).group !== "supermarket");
+}
+
+async function loadBeers(country) {
+  // Retry and quick country switches can start a load while an older one is still running.
+  const thisLoad = ++latestBeerLoad;
+  catalogueLoaded = false;
+  catalogueFailed = false;
+  const beers = [];
   try {
-    const json = await fetchCatalogueJson(url);
-    if (state.country !== country) return;
-    allBeers = json.beers || [];
-    const present = new Set();
-    for (const b of allBeers) {
-      for (const pk of b.packs) present.add(pk.store);
-    }
-    const valid = [...state.stores].filter((id) => present.has(id));
-    if (!valid.length && present.size > 0) {
-      state.stores = new Set(getDefaultStoreIds(country).filter((id) => present.has(id)));
-      if (!state.stores.size) state.stores = new Set(present);
+    for (const url of CATALOGUE_URLS[country]) {
+      const part = await fetchCatalogueJson(url);
+      if (thisLoad !== latestBeerLoad) return;
+      beers.push(...part.beers);
+      state.availableStoreIds = part.stores;
+      catalogueLoaded = url === CATALOGUE_URLS[country].at(-1);
+      if (![...state.stores].some((id) => part.stores.includes(id))) {
+        state.stores = new Set(getDefaultStoreIds(country).filter((id) => part.stores.includes(id)));
+      }
+      // Supermarket beers alone give the wrong top picks when other shops are selected.
+      if (!catalogueLoaded && isAnyOtherShopSelected()) continue;
+      allBeers = [...beers];
+      render({ rebuildChart: true });
+      refreshOpenSearch();
     }
   } catch (err) {
-    if (state.country !== country) return;
+    if (thisLoad !== latestBeerLoad) return;
     console.error(err);
-    allBeers = [];
-    countryNotice = country === "gb" ? "Could not load UK beers." : "Could not load beer catalogue.";
+    allBeers = beers;
+    catalogueFailed = true;
+    if (!beers.length) countryNotice = country === "gb" ? "Could not load UK beers." : "Could not load beer catalogue.";
+    render({ rebuildChart: true });
   }
-  render({ rebuildChart: true });
+}
+
+/** Say so while the list is missing shops, whether they are still downloading or failed to. */
+function renderCatalogueBanner() {
+  $("catalogue-banner").hidden = !catalogueFailed && (catalogueLoaded || !isAnyOtherShopSelected());
+  $("catalogue-banner-text").textContent = catalogueFailed
+    ? "Could not load beers from every shop."
+    : "Loading beers from the other shops...";
+  $("catalogue-retry-btn").hidden = !catalogueFailed;
 }
 
 function wireEvents() {
@@ -1841,6 +1885,10 @@ function wireEvents() {
     $(ids.panel).addEventListener("click", (e) => e.stopPropagation());
   }
 
+  $("catalogue-retry-btn").addEventListener("click", () => {
+    countryNotice = "";
+    loadBeers(state.country);
+  });
   $("sheet-scrim").addEventListener("click", () => closeAllOverlays({ restoreFocus: true }));
   $("drawer-close").addEventListener("click", () => closeAllOverlays());
   $("saved-drawer-close")?.addEventListener("click", () => closeAllOverlays());

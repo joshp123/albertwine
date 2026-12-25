@@ -19,6 +19,7 @@ from albertwine.export_common import (
     freshness_by_store,
     utcnow,
 )
+from albertwine.export_wine import SUPERMARKETS
 
 MIN_RATINGS = 50
 STYLE_MAP_PATH = Path(__file__).resolve().parent / "ratings" / "style_map.json"
@@ -488,9 +489,14 @@ def _build_nl_beer(
         "styles": dict(sorted(style_counts.items())),
         "promos": dict(promo_stats),
     }
-    payload = {"generated_at": generated_at, "today_nl": today_nl, "beers": beers}
-    atomic_write_json(out_dir / "beers.json", payload, compact=True)
-    atomic_write_json_gz(out_dir / "beers.json.gz", payload)
+    atomic_write_json(out_dir / "beers.json", {"generated_at": generated_at, "today_nl": today_nl, "beers": beers}, compact=True)
+    # The page draws the supermarkets' beers, its default view, while the larger rest downloads.
+    # `stores` lists every shop in both files, so the shop picker is complete from the start.
+    stores = sorted(store_beer_counts)
+    in_supermarkets = [b for b in beers if not SUPERMARKETS.isdisjoint(b["stores"])]
+    elsewhere = [b for b in beers if SUPERMARKETS.isdisjoint(b["stores"])]
+    atomic_write_json_gz(out_dir / "beers-supermarkets.json.gz", {"stores": stores, "beers": in_supermarkets})
+    atomic_write_json_gz(out_dir / "beers-extra.json.gz", {"stores": stores, "beers": elsewhere})
     atomic_write_json(out_dir / "summary.json", summary, compact=True)
     return summary
 
@@ -615,6 +621,7 @@ def _build_gb_beer(
             "symbol": "£",
             "generated_at": generated_at,
             "today_nl": today_uk,
+            "stores": sorted(store_beer_counts),
             "beers": beers,
         },
         compact=True,

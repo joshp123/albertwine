@@ -413,7 +413,12 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
     )
 
     res = build_beer_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02", today_uk="2026-12-02")
-    assert gzip.decompress((out_dir / "beers.json.gz").read_bytes()) == (out_dir / "beers.json").read_bytes()
+    first, rest = (
+        json.loads(gzip.decompress((out_dir / f"beers-{part}.json.gz").read_bytes())) for part in ("supermarkets", "extra")
+    )
+    assert first["stores"] == rest["stores"] == ["ah"]
+    assert [b["bid"] for b in first["beers"]] == [4010]
+    assert rest["beers"] == []
     assert res["nl"]["published_beers"] == 1
     assert res["nl"]["stores_sku_coverage"]["ah"]["excluded_keg"] == 1
     assert res["gb"]["published_beers"] == 1

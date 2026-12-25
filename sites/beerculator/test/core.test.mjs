@@ -71,6 +71,7 @@ function makeState(overrides = {}) {
     selectedStyles: getDefaultStyleKeys(),
     selectedCountries: new Set(),
     stores: new Set(getDefaultStoreIds(country)),
+    availableStoreIds: getDefaultStoreIds(country),
     bonusMode: "current",
     minPrice: 1.0,
     maxPrice: 8.0,

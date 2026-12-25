@@ -68,6 +68,7 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
     fixed_beers = {
         "generated_at": "2026-12-04T17:59:00Z",
         "today_nl": "2026-12-04",
+        "stores": ["ah"],
         "beers": [
             {
                 "bid": 5860,
@@ -138,7 +139,8 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
 
     try:
         page.clock.set_fixed_time("2026-12-04T17:59:00Z")
-        _answer_catalogue(page, "**/data/beers.json*", fixed_beers)
+        _answer_catalogue(page, "**/data/beers-supermarkets.json.gz", fixed_beers)
+        _answer_catalogue(page, "**/data/beers-extra.json.gz", {"stores": ["ah"], "beers": []})
         page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/beerculator/", wait_until="networkidle")
         page.wait_for_selector("#beer-tbody tr")

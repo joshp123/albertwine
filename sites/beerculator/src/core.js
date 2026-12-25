@@ -669,13 +669,7 @@ export function computeViewModel(allBeers, state) {
   const selectedCountries = state.selectedCountries || new Set();
   const bonusMode = country === "gb" ? "current" : state.bonusMode || "current";
 
-  const availableStoresSet = new Set();
-  for (const b of allBeers) {
-    for (const pk of b.packs || []) {
-      availableStoresSet.add(pk.store);
-    }
-  }
-  const availableStores = countryStores.filter((s) => availableStoresSet.has(s.id));
+  const availableStores = countryStores.filter((s) => state.availableStoreIds.includes(s.id));
 
   const tabCounts = { beer: 0, cider_radler: 0, na: 0 };
   const storeCounts = {};
