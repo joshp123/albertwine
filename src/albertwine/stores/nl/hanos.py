@@ -306,10 +306,10 @@ def build_hanos_product_url(hit: dict[str, Any], code: str) -> str:
     return f"{HANOS_WEB_BASE}/nl/p/{code}"
 
 
-def extract_hanos_image(hit: dict[str, Any]) -> str | None:
+def extract_hanos_image(hit: dict[str, Any], *, preferred_size: str = "914Wx914H") -> str | None:
     imgs = hit.get("images") or {}
     if isinstance(imgs, dict):
-        return imgs.get("914Wx914H") or imgs.get("256Wx256H") or imgs.get("main") or imgs.get("96Wx96H")
+        return imgs.get(preferred_size) or imgs.get("914Wx914H") or imgs.get("256Wx256H") or imgs.get("main") or imgs.get("96Wx96H")
     return None
 
 

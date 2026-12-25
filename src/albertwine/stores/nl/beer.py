@@ -872,7 +872,8 @@ def fetch_hanos_beers() -> list[dict[str, Any]]:
                 "bonus_start_date": pricing["bonus_start_date"],
                 "bonus_end_date": pricing["bonus_end_date"],
                 "upcoming_bonus": pricing["upcoming_bonus"],
-                "image_url": extract_hanos_image(hit),
+                # Beerculator shows a picture at most 216 screen pixels high, on a phone.
+                "image_url": extract_hanos_image(hit, preferred_size="256Wx256H"),
                 "product_url": build_hanos_product_url(hit, code),
             }
         )
