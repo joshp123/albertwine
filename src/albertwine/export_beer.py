@@ -489,10 +489,14 @@ def _build_nl_beer(
         "styles": dict(sorted(style_counts.items())),
         "promos": dict(promo_stats),
     }
-    atomic_write_json(out_dir / "beers.json", {"generated_at": generated_at, "today_nl": today_nl, "beers": beers}, compact=True)
+    stores = sorted(store_beer_counts)
+    atomic_write_json(
+        out_dir / "beers.json",
+        {"generated_at": generated_at, "today_nl": today_nl, "stores": stores, "beers": beers},
+        compact=True,
+    )
     # The page draws the supermarkets' beers, its default view, while the larger rest downloads.
     # `stores` lists every shop in both files, so the shop picker is complete from the start.
-    stores = sorted(store_beer_counts)
     in_supermarkets = [b for b in beers if not SUPERMARKETS.isdisjoint(b["stores"])]
     elsewhere = [b for b in beers if SUPERMARKETS.isdisjoint(b["stores"])]
     atomic_write_json_gz(out_dir / "beers-supermarkets.json.gz", {"stores": stores, "beers": in_supermarkets})

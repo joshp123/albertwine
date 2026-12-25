@@ -1841,13 +1841,17 @@ async function loadBeers(country) {
   catalogueLoaded = false;
   catalogueFailed = false;
   const beers = [];
+  const urls =
+    country === "nl" && typeof DecompressionStream !== "function"
+      ? ["./data/beers.json"]
+      : CATALOGUE_URLS[country];
   try {
-    for (const url of CATALOGUE_URLS[country]) {
+    for (const url of urls) {
       const part = await fetchCatalogueJson(url);
       if (thisLoad !== latestBeerLoad) return;
       beers.push(...part.beers);
       state.availableStoreIds = part.stores;
-      catalogueLoaded = url === CATALOGUE_URLS[country].at(-1);
+      catalogueLoaded = url === urls.at(-1);
       if (![...state.stores].some((id) => part.stores.includes(id))) {
         state.stores = new Set(getDefaultStoreIds(country).filter((id) => part.stores.includes(id)));
       }

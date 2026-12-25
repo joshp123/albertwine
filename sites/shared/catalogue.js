@@ -5,8 +5,9 @@
  * uncompressed and compresses files over about 1 MB poorly. The page unpacks those itself.
  */
 export async function fetchCatalogueJson(url) {
-  const res = await fetch(url);
+  const useGz = url.endsWith(".gz") && typeof DecompressionStream === "function";
+  const res = await fetch(useGz ? url : url.replace(/\.gz$/, ""));
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  if (!url.endsWith(".gz")) return res.json();
+  if (!useGz) return res.json();
   return new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).json();
 }
