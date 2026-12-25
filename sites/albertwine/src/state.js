@@ -29,7 +29,7 @@ import {
 } from "./core.js";
 import { loadSavedCookie, persistSavedCookie } from "../shared/saved.js";
 
-const STORAGE_KEY_STORES = "albertwine_selected_stores_v1";
+const STORAGE_KEY_STORES = "albertwine_selected_stores_v2";
 const SAVED_COOKIE_PREFIX = "aw_saved_";
 const KNOWN_STORE_SET = new Set(ALL_STORE_IDS);
 
@@ -67,8 +67,7 @@ export function loadPersistedStores(storage = typeof localStorage !== "undefined
     const raw = storage.getItem(STORAGE_KEY_STORES);
     if (!raw) return null;
     const arr = JSON.parse(raw);
-    if (!Array.isArray(arr) || !arr.length) return null;
-    return arr.filter((id) => typeof id === "string");
+    return arr.filter((id) => KNOWN_STORE_SET.has(id));
   } catch {
     return null;
   }
@@ -100,7 +99,6 @@ export function persistSavedWines(savedMap, cookieTarget = typeof document !== "
 }
 
 export function createInitialState(persistedStores = null, persistedSaved = null) {
-  const initialSaved = Array.isArray(persistedStores) && persistedStores.length ? persistedStores : null;
   const initialSavedWines = persistedSaved instanceof Map ? new Map(persistedSaved) : new Map();
   return {
     catalog: {
@@ -120,8 +118,7 @@ export function createInitialState(persistedStores = null, persistedSaved = null
     selectedCountries: new Set(),
     selectedRegions: new Set(),
     selectedGrapes: new Set(),
-    selectedStores: new Set(initialSaved || []),
-    hasPersistedStores: Boolean(initialSaved),
+    selectedStores: new Set(persistedStores || []),
     priceWindow: {
       min: null,
       max: 8,

@@ -24,6 +24,7 @@ import {
   getListingKey,
   getOriginParts,
   getStoreMeta,
+  getWineGroupKey,
   getWineTypeMeta,
   isSavedWineCheaperNow,
   isValidVolume,
@@ -73,6 +74,7 @@ let lastVm = null;
 let lastChartKey = "";
 let lastStoreDomKey = "";
 let extraWinesPromise = null;
+let supermarketsFailed = false;
 let chart = null;
 let currentHoverKey = null;
 let lastTriggerEl = null;
@@ -105,7 +107,8 @@ function dispatch(action) {
   const next = reduce(appState, action);
   if (next === appState) return;
   appState = next;
-  if (appState.selectedStores !== prevStores && appState.selectedStores.size > 0) {
+  // Loading wines also sets the shops. Only a choice the visitor made is worth remembering.
+  if (action.type !== "CATALOG_MERGED" && appState.selectedStores !== prevStores) {
     persistSelectedStores(appState.selectedStores);
   }
   if (appState.savedWines !== prevSaved) {
@@ -133,6 +136,12 @@ function setHoverKey(nextKey) {
   chart?.setHoveredKey(currentHoverKey);
 }
 
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
 async function ensureExtraWinesLoaded() {
   if (appState.catalog.extraLoaded) return;
   if (appState.catalog.summary && appState.catalog.summary.extra_skus === 0) {
@@ -144,11 +153,7 @@ async function ensureExtraWinesLoaded() {
     return;
   }
   dispatch({ type: "EXTRA_LOAD_STATE", status: "loading", error: null });
-  extraWinesPromise = fetch("./data/wines-extra.json")
-    .then((res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
-    })
+  extraWinesPromise = fetchJson("./data/wines-extra.json")
     .then((data) => {
       extraWinesPromise = null;
       dispatch({
@@ -172,11 +177,24 @@ async function ensureExtraWinesLoaded() {
   await extraWinesPromise;
 }
 
+async function loadSupermarketWines() {
+  supermarketsFailed = false;
+  try {
+    const { wines } = await fetchJson("./data/wines-supermarkets.json");
+    dispatch({ type: "CATALOG_MERGED", wines, superLoaded: true });
+  } catch (err) {
+    console.error(err);
+    supermarketsFailed = true;
+    render();
+  }
+}
+
 function formatPriceRange(vm) {
   if (vm.isUnboundedMin && vm.isUnboundedMax) return "all prices";
-  if (vm.isUnboundedMin) return `under €${Math.round(vm.effMax)}`;
-  if (vm.isUnboundedMax) return `€${Math.round(vm.effMin)}+`;
-  return `€${Math.round(vm.effMin)}–€${Math.round(vm.effMax)}`;
+  const euros = (v) => `€${Number.isInteger(v) ? v : v.toFixed(2)}`;
+  if (vm.isUnboundedMin) return `under ${euros(vm.effMax)}`;
+  if (vm.isUnboundedMax) return `${euros(vm.effMin)}+`;
+  return `${euros(vm.effMin)}–${euros(vm.effMax)}`;
 }
 
 function formatShortDate(isoDate) {
@@ -226,11 +244,12 @@ function openInlineHandleEdit(which, box) {
     which === "min"
       ? appState.priceWindow.min == null
         ? 0
-        : Math.round(appState.priceWindow.min)
+        : appState.priceWindow.min
       : appState.priceWindow.max == null
         ? Math.round(lastVm.axisMaxPrice)
-        : Math.round(appState.priceWindow.max);
+        : appState.priceWindow.max;
   input.value = String(curVal);
+  input.dataset.openedValue = input.value;
   input.style.left = `${Math.max(4, Math.round(box.left - 4))}px`;
   input.style.top = `${Math.round(box.top - 2)}px`;
   input.style.width = `${Math.max(52, Math.round(box.width))}px`;
@@ -246,6 +265,7 @@ function commitInlineHandleEdit() {
   editingHandleWhich = null;
   const str = input.value.trim();
   input.hidden = true;
+  if (str === input.dataset.openedValue) return;
   const maxCap = lastVm?.maxUniversePrice || 100;
   const num = str === "" ? null : Number(str);
   if (num !== null && !Number.isFinite(num)) return;
@@ -686,13 +706,11 @@ function renderStorePicker(vm) {
 
   const errBanner = $("extra-error-banner");
   const extraStatus = appState.catalog.extraStatus;
-  if (extraStatus === "error" && needsExtraStores(appState.selectedStores)) {
-    $("extra-error-text").textContent =
-      appState.catalog.extraError || "Could not load wholesale and specialist shops.";
-    errBanner.hidden = false;
-  } else {
-    errBanner.hidden = true;
-  }
+  const extraFailed = extraStatus === "error" && needsExtraStores(appState.selectedStores);
+  errBanner.hidden = !supermarketsFailed && !extraFailed;
+  $("extra-error-text").textContent = supermarketsFailed
+    ? "Could not load all supermarket wines."
+    : appState.catalog.extraError;
 
   const statusBar = $("store-dd-status");
   if (statusBar) {
@@ -731,7 +749,6 @@ function renderStorePicker(vm) {
     appState.selectedRegions.size > 0 ||
     appState.selectedGrapes.size > 0;
   const allCountsForType = summary?.store_eligible_counts?.[appState.wineType] || {};
-  const extraCountsForType = summary?.extra_store_counts?.[appState.wineType] || {};
 
   for (const grp of STORE_GROUPS) {
     const grpStores = availableStores.filter((s) => s.group === grp.id);
@@ -750,11 +767,8 @@ function renderStorePicker(vm) {
     const isLastChecked = checked && appState.selectedStores.size <= 1;
     const isLoadedForStore =
       s.group === "supermarket" ? appState.catalog.superLoaded : appState.catalog.extraLoaded;
-    const cnt = isLoadedForStore
-      ? vm.storeCounts[s.id] || 0
-      : hasContentFilters
-        ? vm.storeCounts[s.id] || 0
-        : allCountsForType[s.id] ?? extraCountsForType[s.id] ?? vm.storeCounts[s.id] ?? 0;
+    const cnt =
+      isLoadedForStore || hasContentFilters ? vm.storeCounts[s.id] : (allCountsForType[s.id] ?? 0);
 
     row.classList.toggle("is-checked", checked);
     const cb = row.querySelector("input");
@@ -769,8 +783,8 @@ function renderStorePicker(vm) {
   }
 
   const foot = $("store-dd-foot");
-  if (foot && summary?.total_matched_eligible) {
-    foot.textContent = `${summary.total_matched_eligible.toLocaleString("en-US")} rated wines across supermarkets, wholesale & specialists`;
+  if (foot && summary?.total_distinct_rated) {
+    foot.textContent = `${summary.total_distinct_rated.toLocaleString("en-US")} rated wines across supermarkets, wholesale & specialists`;
   }
 }
 
@@ -813,7 +827,7 @@ function renderLegendAndSummary(vm) {
     superAvailIds.length > 0 &&
     appState.selectedStores.size === superAvailIds.length &&
     superAvailIds.every((id) => appState.selectedStores.has(id));
-  const totalAllShops = appState.catalog.summary?.total_matched_eligible || 0;
+  const totalAllShops = appState.catalog.summary?.total_distinct_rated || 0;
   const rangeTxt = formatPriceRange(vm);
 
   const summaryEl = $("chart-summary");
@@ -833,36 +847,21 @@ function renderLegendAndSummary(vm) {
     summaryEl.appendChild(budgetSpan);
   }
 
-  if (exactSupersSelected && totalAllShops > vm.universe.length) {
-    const allLink = document.createElement("button");
-    allLink.type = "button";
-    allLink.className = "chart-scale-link";
-    allLink.textContent = `Include wholesale & specialists (${totalAllShops.toLocaleString("en-US")})`;
-    allLink.addEventListener("click", async () => {
+  const scopeLink = document.createElement("button");
+  scopeLink.type = "button";
+  scopeLink.className = "chart-scale-link";
+  if (allShopsSelected) {
+    scopeLink.textContent = "Supermarkets only";
+    scopeLink.addEventListener("click", () => dispatch({ type: "SELECT_SUPERMARKETS" }));
+  } else {
+    const label = exactSupersSelected ? "Include wholesale & specialists" : "All shops";
+    scopeLink.textContent = `${label} (${totalAllShops.toLocaleString("en-US")})`;
+    scopeLink.addEventListener("click", async () => {
       dispatch({ type: "SELECT_ALL_STORES" });
       await ensureExtraWinesLoaded();
     });
-    summaryEl.appendChild(allLink);
-  } else if (allShopsSelected) {
-    const superLink = document.createElement("button");
-    superLink.type = "button";
-    superLink.className = "chart-scale-link";
-    superLink.textContent = "Supermarkets only";
-    superLink.addEventListener("click", () => {
-      dispatch({ type: "SELECT_SUPERMARKETS" });
-    });
-    summaryEl.appendChild(superLink);
-  } else if (!allShopsSelected && totalAllShops > vm.universe.length) {
-    const allLink = document.createElement("button");
-    allLink.type = "button";
-    allLink.className = "chart-scale-link";
-    allLink.textContent = `All shops (${totalAllShops.toLocaleString("en-US")})`;
-    allLink.addEventListener("click", async () => {
-      dispatch({ type: "SELECT_ALL_STORES" });
-      await ensureExtraWinesLoaded();
-    });
-    summaryEl.appendChild(allLink);
   }
+  summaryEl.appendChild(scopeLink);
 
   // Mobile list header count (separate flex items, zero middots)
   $("mobile-list-count").innerHTML =
@@ -910,7 +909,7 @@ function renderPriceAndBonusControls(vm) {
   if (appState.bonusMode === "next_week") {
     const startLabel = vm.nextWeekStartDate ? ` from ${formatShortDate(vm.nextWeekStartDate)}` : "";
     $("next-week-banner-text").textContent =
-      `Previewing next week's Bonus prices${startLabel} (Albert Heijn, Gall & Gall, and Dirk; regular prices elsewhere).`;
+      `Previewing next week's Bonus prices${startLabel}.`;
     previewBanner.hidden = false;
   } else {
     previewBanner.hidden = true;
@@ -1448,8 +1447,14 @@ function renderDetailDrawer(vm) {
     appState.selectedGrapes.size > 0
   ) {
     valueNote = "Hidden by active filters";
+  } else if (w.wine_type !== appState.wineType) {
+    const tab = WINE_TYPES.find((t) => t.id === w.wine_type);
+    valueNote = tab ? `See the ${tab.label} tab` : "Not plotted on chart";
   } else {
-    valueNote = "Not plotted on chart";
+    const cheapest = vm.universe.find((u) => getWineGroupKey(u) === getWineGroupKey(w));
+    valueNote = cheapest
+      ? `Cheaper at ${formatStore(cheapest)} (€${cheapest.checkout_price_eur.toFixed(2)})`
+      : "Not plotted on chart";
   }
 
   renderBetterAlt(
@@ -2027,7 +2032,9 @@ function wireEvents() {
       }
     });
   }
-  $("extra-retry-btn").addEventListener("click", () => ensureExtraWinesLoaded());
+  $("extra-retry-btn").addEventListener("click", () =>
+    supermarketsFailed ? loadSupermarketWines() : ensureExtraWinesLoaded()
+  );
 
   // Inline handle pill editor
   const inlineIn = $("handle-inline-input");
@@ -2176,51 +2183,18 @@ async function init() {
   });
   wireEvents();
 
-  const [frontierRes, summaryRes] = await Promise.all([
-    fetch("./data/wines-frontier.json").catch(() => null),
-    fetch("./data/summary.json").catch(() => null),
+  const [{ wines }, summary] = await Promise.all([
+    fetchJson("./data/wines-frontier.json"),
+    fetchJson("./data/summary.json"),
   ]);
-  const summary = summaryRes && summaryRes.ok ? await summaryRes.json() : null;
-
-  if (frontierRes && frontierRes.ok) {
-    const frontierJson = await frontierRes.json();
-    dispatch({
-      type: "CATALOG_MERGED",
-      wines: frontierJson.wines || [],
-      summary,
-      superLoaded: false,
-    });
-
-    if (needsExtraStores(appState.selectedStores)) {
-      ensureExtraWinesLoaded();
-    }
-
-    fetch("./data/wines-supermarkets.json")
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((data) => {
-        dispatch({ type: "CATALOG_MERGED", wines: data.wines || [], superLoaded: true });
-      })
-      .catch(() => {});
-  } else {
-    const winesRes = await fetch("./data/wines.json");
-    const winesJson = await winesRes.json();
-    dispatch({
-      type: "CATALOG_MERGED",
-      wines: winesJson.wines || [],
-      summary,
-      superLoaded: true,
-    });
-    if (needsExtraStores(appState.selectedStores)) {
-      ensureExtraWinesLoaded();
-    }
-  }
+  dispatch({ type: "CATALOG_MERGED", wines, summary });
+  if (needsExtraStores(appState.selectedStores)) ensureExtraWinesLoaded();
+  loadSupermarketWines();
 }
 
 init().catch((err) => {
   console.error(err);
   $("empty-state").hidden = false;
   $("empty-msg").textContent = `Could not load wine catalogue: ${err.message}`;
+  $("reset-range-btn").hidden = true;
 });

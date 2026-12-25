@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -291,28 +292,25 @@ def build_wine_site(
     tier2 = [w for w in sup_rows if (w["store"], w["sku"]) not in frontier_keys]
 
     by_store = Counter(w["store"] for w in raw_rows)
-    store_elig: dict[str, Counter[str]] = {wt: Counter() for wt in VALID_CHART_TYPES}
-    sup_dedup: dict[str, set[tuple[int, int | None]]] = {wt: set() for wt in VALID_CHART_TYPES}
+    # The page shows a wine once however many shops sell it, so the counts are of distinct wines.
+    store_wines: dict[str, dict[str, set[tuple[int, int]]]] = {wt: defaultdict(set) for wt in VALID_CHART_TYPES}
+    for w in filter(chart_eligible, raw_rows):
+        store_wines[w["wine_type"]][w["store"]].add((w["vivino_wine_id"], w["volume_ml"]))
 
-    for w in raw_rows:
-        if chart_eligible(w):
-            wt = w["wine_type"]
-            store_elig[wt][w["store"]] += 1
-            if w["store"] in SUPERMARKETS:
-                sup_dedup[wt].add((w["vivino_wine_id"], w.get("volume_ml")))
+    def distinct(wine_type: str, stores: Iterable[str]) -> int:
+        return len(set().union(*(store_wines[wine_type][st] for st in stores)))
 
     now_iso = utcnow()
     summary = {
         "generated_at": now_iso,
         "total_active_skus": len(raw_rows),
         "unclassified_skus": unclassified_count,
-        "total_matched_eligible": sum(sum(c.values()) for c in store_elig.values()),
+        "total_distinct_rated": sum(distinct(wt, list(store_wines[wt])) for wt in VALID_CHART_TYPES),
         "by_store": dict(sorted(by_store.items())),
-        "supermarket_type_totals": {wt: len(sup_dedup[wt]) for wt in sorted(VALID_CHART_TYPES)},
-        "store_eligible_counts": {wt: dict(sorted(c.items())) for wt, c in sorted(store_elig.items())},
-        "extra_store_counts": {
-            wt: {st: cnt for st, cnt in sorted(c.items()) if st not in SUPERMARKETS}
-            for wt, c in sorted(store_elig.items())
+        "supermarket_type_totals": {wt: distinct(wt, SUPERMARKETS) for wt in sorted(VALID_CHART_TYPES)},
+        "store_eligible_counts": {
+            wt: {st: len(wines) for st, wines in sorted(store_wines[wt].items()) if wines}
+            for wt in sorted(VALID_CHART_TYPES)
         },
         "store_freshness": freshness_by_store(store_freshness),
         "frontier_skus": len(tier1),

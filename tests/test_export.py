@@ -111,7 +111,7 @@ def test_wine_export_drops_unrated_and_keeps_gall_ah_separate(tmp_path: Path) ->
     summary = build_wine_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02")
     assert summary["total_active_skus"] == 3  # gall and gall_ah stay separate per shop until shop choice is known
     assert summary["unclassified_skus"] == 1
-    assert summary["total_matched_eligible"] == 2
+    assert summary["total_distinct_rated"] == 1
     assert "ah" in summary["store_freshness"]
 
     wines = json.loads((out_dir / "wines.json").read_text(encoding="utf-8"))["wines"]

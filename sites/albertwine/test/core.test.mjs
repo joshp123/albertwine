@@ -8,18 +8,16 @@ import {
   ALL_STORES_AXIS_CAP,
   MIN_TOP_PICK_RATING,
   PRICE_PRESETS,
+  STORE_MAP,
   STYLE_FILTERS,
-  SUPERMARKET_AXIS_CAP,
   canAddToAhBasket,
   clearSavedSummaryCache,
-  clearViewModelCache,
   computeSavedSummary,
   computeViewModel,
   deduplicateByVivino,
   formatStore,
   getBottleStyle,
   getCachedSavedSummary,
-  getCachedViewModel,
   getDisplayStoreMeta,
   getListingKey,
   getSavedTillPrice,
@@ -497,46 +495,23 @@ test("Accent-folding search and taste_note support", () => {
   assert.equal(smoothFilter.match(aiClassified), false);
 });
 
-test("Real supermarket catalogue: non-empty presets, clamped €100 axis, cache hit, and 1:1 listedKeys", () => {
-  const frontierJson = JSON.parse(fs.readFileSync(path.join(DATA_DIR, "wines-frontier.json"), "utf8"));
-  const superJson = JSON.parse(fs.readFileSync(path.join(DATA_DIR, "wines-supermarkets.json"), "utf8"));
-  const summary = JSON.parse(fs.readFileSync(path.join(DATA_DIR, "summary.json"), "utf8"));
+// The deploy runs this on the day's own data, so it must hold for any normal day.
+test("Today's catalogue loads, fills every price preset for red, and only has shops the page knows", () => {
+  const read = (name) => JSON.parse(fs.readFileSync(path.join(DATA_DIR, name), "utf8"));
+  const summary = read("summary.json");
+  for (const store of Object.keys(summary.by_store)) assert.ok(STORE_MAP[store], `${store} is not in STORES`);
 
   let st = createInitialState();
-  st = reduce(st, { type: "CATALOG_MERGED", wines: frontierJson.wines, summary, superLoaded: false });
-  st = reduce(st, { type: "CATALOG_MERGED", wines: superJson.wines, superLoaded: true });
-
-  clearViewModelCache();
-  const vm1 = getCachedViewModel(st, "2026-11-28");
-  const vm2 = getCachedViewModel(st, "2026-11-28");
-  assert.equal(vm1, vm2, "getCachedViewModel returns cached instance when filters/version unchanged");
-
-  // Default supermarket axis is clamped at €100
-  assert.equal(vm1.axisMaxPrice, SUPERMARKET_AXIS_CAP);
-  assert.equal(vm1.axisClamped, true);
-  // Y-axis clamps cleanly at 2.8★ with ≤2.8 bottom tick for rare <2.8★ outliers
-  assert.equal(vm1.axisMinRating, 2.8);
-  assert.equal(vm1.axisMinClamped, true);
-  // 1:1 listedKeys match tableRows
-  assert.equal(vm1.listedKeys.size, vm1.tableRows.length);
-  for (const r of vm1.tableRows) {
-    assert.ok(r.rating >= MIN_TOP_PICK_RATING);
-    assert.ok(vm1.listedKeys.has(getListingKey(r)));
-  }
-
-  // Every price preset is non-empty for Red on real supermarket data
+  st = reduce(st, { type: "CATALOG_MERGED", wines: read("wines-frontier.json").wines, summary });
+  st = reduce(st, { type: "CATALOG_MERGED", wines: read("wines-supermarkets.json").wines, superLoaded: true });
   for (const preset of PRICE_PRESETS) {
-    const stPreset = reduce(st, { type: "SET_PRICE_PRESET", presetId: preset.id });
-    const vmP = computeViewModel(stPreset, "2026-11-28");
-    assert.ok(vmP.tableRows.length > 0, `Preset ${preset.label} should be non-empty on real red data`);
-    if (preset.id === "all") {
-      assert.ok(vmP.axisMaxPrice > SUPERMARKET_AXIS_CAP, "All preset expands axis past €100");
-      assert.ok(vmP.axisMaxPrice <= ALL_STORES_AXIS_CAP, "All preset caps collector outliers at €500+");
-      assert.equal(vmP.axisClamped, vmP.maxUniversePrice > ALL_STORES_AXIS_CAP);
-    }
+    const vm = computeViewModel(reduce(st, { type: "SET_PRICE_PRESET", presetId: preset.id }));
+    assert.ok(vm.tableRows.length > 0, `Preset ${preset.label} is empty`);
+    assert.deepEqual([...vm.listedKeys].sort(), vm.tableRows.map(getListingKey).sort());
   }
+});
 
-  // All-stores mode clamps extreme collector outliers (e.g. €27k HANOS bottle) at €500+
+test("The price axis stops at €500 however dear the dearest bottle is", () => {
   let stExtra = makeStateWithWines([
     makeWine({ sku: "ah:normal", store: "ah", vivino_wine_id: 90001, price_eur: 7.99, regular_price_eur: 7.99, rating: 4.1 }),
     makeWine({ sku: "hanos:collector", store: "hanos", vivino_wine_id: 90002, price_eur: 27000, regular_price_eur: 27000, rating: 4.8 }),

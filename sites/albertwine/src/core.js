@@ -332,7 +332,7 @@ export function formatOrigin(w) {
 }
 
 export function getStoreMeta(storeId) {
-  return STORE_MAP[storeId] || STORE_MAP.ah;
+  return STORE_MAP[storeId];
 }
 
 export function isAhProductUrl(w) {
