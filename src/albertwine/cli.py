@@ -156,6 +156,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
         by_store: dict[str, list[dict[str, Any]]] = {}
         for r in rows:
             by_store.setdefault(str(r["store"]), []).append(r)
+        if (store, drink) == ("ah", "wine") and prev_counts.get(("gall_ah", "wine")):
+            by_store.setdefault("gall_ah", [])  # so that the guard below notices when they are all gone
 
         for actual_store, srows in sorted(by_store.items()):
             prev_cnt = prev_counts.get((actual_store, drink), 0)

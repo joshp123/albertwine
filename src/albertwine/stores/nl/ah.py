@@ -74,6 +74,9 @@ def _get_json(url: str, token: str) -> dict[str, Any]:
     return json.loads(raw.decode("utf-8"))
 
 
+RE_FIXED_PRICE = re.compile(r"^voor\s+(\d+[.,]\d{2})$", re.I)
+
+
 def evaluate_discount(prod: dict[str, Any]) -> dict[str, Any]:
     """Port of AH promo eligibility, qualifying quantity, and effective unit price."""
     now_eur = prod.get("currentPrice")
@@ -244,6 +247,12 @@ def collect(drink: str) -> list[dict[str, Any]]:
         regular_f = price_was_f or price_now_f
 
         disc = evaluate_discount(p)
+        # On the last day of an offer AH already returns the normal price beside "VOOR 3.99".
+        m_fixed = RE_FIXED_PRICE.match(disc["discount_desc"] or "")
+        if m_fixed and disc["promo_eligibility"] != "GALL_CARD":
+            fixed = float(m_fixed.group(1).replace(",", "."))
+            if fixed < price_now_f:
+                price_was_f, price_now_f = regular_f, fixed
         min_qty = int(disc["min_qualifying_qty"] or 1)
         is_multibuy = min_qty > 1
         eff_unit = disc["effective_unit_eur"]

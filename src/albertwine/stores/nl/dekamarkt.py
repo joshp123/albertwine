@@ -13,7 +13,6 @@ from __future__ import annotations
 import gzip
 import json
 import re
-import sys
 import urllib.request
 from typing import Any
 
@@ -102,18 +101,14 @@ def fetch_dekamarkt_wines() -> list[dict[str, Any]]:
         if pid:
             by_pid[pid] = p
 
-    try:
-        aper_prods = extract_nuxt_products(_fetch_html(DEKA_APER_URL))
-        for p in aper_prods:
-            title_l = (p.get("headerText") or "").lower()
-            if any(k in title_l for k in FORTIFIED_KEYWORDS) and not any(
-                ex in title_l for ex in ("cocktail", "sir james", "passionfruit", "espresso")
-            ):
-                pid = str(p.get("productId") or "").strip()
-                if pid and pid not in by_pid:
-                    by_pid[pid] = p
-    except Exception as e:
-        print(f"  [warn] DekaMarkt aperitieven-mixen fetch skipped: {e}", file=sys.stderr)
+    for p in extract_nuxt_products(_fetch_html(DEKA_APER_URL)):
+        title_l = (p.get("headerText") or "").lower()
+        if any(k in title_l for k in FORTIFIED_KEYWORDS) and not any(
+            ex in title_l for ex in ("cocktail", "sir james", "passionfruit", "espresso")
+        ):
+            pid = str(p.get("productId") or "").strip()
+            if pid and pid not in by_pid:
+                by_pid[pid] = p
 
     records: list[dict[str, Any]] = []
     for pid in sorted(by_pid):

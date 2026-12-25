@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import sys
 import time
 from typing import Any
 
@@ -42,52 +43,28 @@ WINE_CATEGORIES: list[tuple[str, str, str]] = [
     ("fortified", "Port, sherry en vermouth", "bier-en-wijn/port,-sherry-en-vermouth/"),
 ]
 
-# Sub-tiles worth querying (small SKU counts) for exact alcohol-free and style tagging
-TAG_SUBTILES: list[tuple[str, str]] = [
-    ("Alcoholvrij", "bier-en-wijn/witte-wijn/alcoholvrij/"),
-    ("Alcoholvrij", "bier-en-wijn/rode-wijn/alcoholvrij/"),
-    ("Alcoholvrij", "bier-en-wijn/rose-wijn/alcoholvrij/"),
-    ("Alcoholvrij", "bier-en-wijn/bubbels/alcoholvrij/"),
-    ("Champagne", "bier-en-wijn/bubbels/champagne/"),
-    ("Cava", "bier-en-wijn/bubbels/cava/"),
-    ("Prosecco", "bier-en-wijn/bubbels/prosecco/"),
-    ("Hugo", "bier-en-wijn/bubbels/hugo/"),
-    ("Rosé bubbels", "bier-en-wijn/bubbels/rose-bubbels/"),
-    ("Port", "bier-en-wijn/port,-sherry-en-vermouth/port/"),
-    ("Sherry", "bier-en-wijn/port,-sherry-en-vermouth/sherry/"),
-    ("Vermouth", "bier-en-wijn/port,-sherry-en-vermouth/vermouth/"),
+# Some alcohol-free wines don't say so in their title.
+ALCOHOL_FREE_CATEGORIES: list[str] = [
+    "bier-en-wijn/witte-wijn/alcoholvrij/",
+    "bier-en-wijn/rode-wijn/alcoholvrij/",
+    "bier-en-wijn/rose-wijn/alcoholvrij/",
+    "bier-en-wijn/bubbels/alcoholvrij/",
 ]
 
 SEARCH_PRODUCTS_QUERY = """
 query SearchProducts($input: ProductSearchInput!) {
   searchProducts(input: $input) {
-    start
     count
-    categoryId
-    categoryTiles {
-      count
-      catId
-      name
-      friendlyUrl
-    }
     products {
-      id
       sku
       brand
       category: rootCategory
       subtitle: packSizeDisplay
       title
       image
-      inAssortment
-      assortmentEligibility {
-        orderable
-        orderabilityStatus
-      }
       availability {
         availability
         isAvailable
-        label
-        reason
       }
       link
       retailSet
@@ -95,47 +72,24 @@ query SearchProducts($input: ProductSearchInput!) {
       price {
         price
         promoPrice
-        pricePerUnit {
-          price
-          unit
-        }
       }
       promotions {
-        id
         group
-        isKiesAndMix
         tags {
           text
           inverse
         }
         start {
-          dayShort
           date
           monthShort
         }
         end {
-          dayShort
           date
           monthShort
-        }
-        primaryBadges {
-          alt
-          image
         }
         volumeDiscounts {
           discount
           volume
-        }
-        durationTexts {
-          shortTitle
-        }
-        maxPromotionQuantity
-        url
-      }
-      characteristics {
-        tags {
-          name
-          value
         }
       }
     }
@@ -216,6 +170,8 @@ def crawl_category(
             if sku not in by_sku or (by_sku[sku].get("sponsored") and not p.get("sponsored")):
                 by_sku[sku] = p
 
+    if len(by_sku) != reported_total:
+        print(f"  [jumbo] {friendly_url}: got {len(by_sku)} of {reported_total} products", file=sys.stderr)
     return list(by_sku.values())
 
 
@@ -290,13 +246,12 @@ def extract_promo_info(
 def fetch_jumbo_wines() -> list[dict[str, Any]]:
     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
         cat_futs = [ex.submit(crawl_category, url, workers=6) for _, _, url in WINE_CATEGORIES]
-        sub_futs = [ex.submit(crawl_category, url, query=SUBTILE_SKUS_QUERY, workers=4) for _, url in TAG_SUBTILES]
+        sub_futs = [ex.submit(crawl_category, url, query=SUBTILE_SKUS_QUERY, workers=4) for url in ALCOHOL_FREE_CATEGORIES]
         cat_results = [f.result() for f in cat_futs]
-        sub_results = [f.result() for f in sub_futs]
+        alcohol_free = {str(p["sku"]) for f in sub_futs for p in f.result()}
 
     products_by_sku: dict[str, dict[str, Any]] = {}
     primary_cat_by_sku: dict[str, tuple[str, str]] = {}
-    subcats_by_sku: dict[str, list[str]] = {}
 
     for (wtype_hint, cat_label, _url), prods in zip(WINE_CATEGORIES, cat_results):
         for p in prods:
@@ -304,18 +259,6 @@ def fetch_jumbo_wines() -> list[dict[str, Any]]:
             if sku not in products_by_sku:
                 products_by_sku[sku] = p
                 primary_cat_by_sku[sku] = (wtype_hint, cat_label)
-            subs = subcats_by_sku.setdefault(sku, [])
-            if cat_label not in subs:
-                subs.append(cat_label)
-
-    # Tag exact sub-tile memberships (Alcoholvrij, Champagne, Cava, Prosecco, Port, Sherry, Vermouth)
-    for (tag_label, _url), tag_prods in zip(TAG_SUBTILES, sub_results):
-        for tp in tag_prods:
-            sku = str(tp["sku"])
-            if sku in products_by_sku:
-                subs = subcats_by_sku.setdefault(sku, [])
-                if tag_label not in subs:
-                    subs.append(tag_label)
 
     today_nl = amsterdam_today()
     records: list[dict[str, Any]] = []
@@ -336,7 +279,6 @@ def fetch_jumbo_wines() -> list[dict[str, Any]]:
             continue
 
         wtype_hint, cat_label = primary_cat_by_sku[sku]
-        subs = subcats_by_sku.get(sku, [cat_label])
         category = f"Bier en wijn / {cat_label}"
         brand = (p.get("brand") or "").strip() or None
         size = (p.get("subtitle") or "").strip() or None
@@ -347,7 +289,7 @@ def fetch_jumbo_wines() -> list[dict[str, Any]]:
 
         promo_info = extract_promo_info(p, regular_price, today_nl)
 
-        is_af = detect_alcohol_free(title, subs)
+        is_af = sku in alcohol_free or detect_alcohol_free(title)
         if p.get("retailSet") and vol_ml is None:
             wtype = "other"
         else:

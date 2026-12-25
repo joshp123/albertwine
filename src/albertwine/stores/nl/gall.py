@@ -23,7 +23,12 @@ from albertwine.stores.common import (
 BASE = "https://www.gall.nl"
 # The part of a sticker that is an offer. Stickers also carry taste words and "Gratis verzending".
 OFFER_RE = re.compile(
-    r"\d+\s*\+\s*\d+\s*gratis|2e\s+halve\s+prijs|\d+\s+voor\s+€?\s*\d+(?:[.,]\d{1,2})?|\d+%\s*korting", re.I
+    r"\d+\s*\+\s*\d+\s*gratis"
+    r"|2e\s+(?:halve\s+prijs|gratis|(?:voor\s+|met\s+)?\d+%(?:\s*korting)?)"
+    r"|\d+\s+voor\s+€?\s*\d+(?:[.,]\d{1,2})?"
+    r"|\d+%\s*korting"
+    r"|(?:€\s*)?\d+(?:[.,]\d{1,2})?\s*(?:euro\s*)?korting",
+    re.I,
 )
 PATHS = ("/wijn/", "/mousserende-wijn/", "/port-sherry/")
 VOID_TAGS = frozenset(

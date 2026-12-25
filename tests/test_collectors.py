@@ -774,6 +774,7 @@ def test_shop_text_is_cleaned_to_what_the_shop_means() -> None:
     sticker = gall.normalize({**card, "labels": ["Zacht &\n Fruitig 2e halve prijs Nieuw"]})
     assert (sticker["multibuy_desc"], sticker["multibuy_effective_unit_eur"]) == ("2e halve prijs", 7.5)
     assert gall.normalize({**card, "labels": ["Wijnbox Gratis verzending"]})["discount_desc"] is None
+    assert gall.normalize({**card, "labels": ["2e 50% korting"]})["min_qualifying_qty"] == 2
 
 
 def test_second_one_free_is_a_multibuy_at_albert_heijn() -> None:
@@ -899,3 +900,12 @@ def test_low_alcohol_beers_match_their_own_untappd_entry() -> None:
     full_strength = {"beer_name": "Ghost Ship", "brewery_name": "Adnams", "type_name": "Pale Ale - English", "beer_abv": 4.5, "rating_count": 90000}
     assert untappd.score_candidate(ghost_ship, alcohol_free)[0] > 0.72
     assert untappd.score_candidate(ghost_ship, full_strength)[0] < 0
+
+
+def test_albert_heijn_offer_still_applies_on_its_last_day(monkeypatch: Any) -> None:
+    from albertwine.stores.nl import ah
+
+    wine = {"webshopId": 1, "title": "Campo Viejo", "currentPrice": 7.29, "bonusMechanism": "VOOR 5.49", "salesUnitSize": "0,75 l"}
+    monkeypatch.setattr(ah, "_sweep_taxonomies", lambda taxonomies: [(wine, "red")])
+    [row] = ah.collect("wine")
+    assert (row["price_eur"], row["price_was_eur"], row["is_offer"]) == (5.49, 7.29, True)

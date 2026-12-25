@@ -609,8 +609,8 @@ def _fetch_br_meta(handle: str) -> tuple[float | None, int | None]:
             abv = extract_abv_from_text(txt)
             _, uml, _ = parse_beer_pack(txt)
             return abv, uml
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"  [beerrepublic] {handle}: {type(exc).__name__}: {exc}", file=sys.stderr)
     return None, None
 
 
@@ -920,10 +920,9 @@ def fetch_drankdozijn_beers() -> list[dict[str, Any]]:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(pages)) as ex:
             batch_results = list(ex.map(_fetch_dd_page, pages))
         done = False
-        for parsed_items in batch_results:
+        for pg, parsed_items in zip(pages, batch_results):
             if parsed_items is None:
-                done = True
-                break
+                raise RuntimeError(f"Drankdozijn page {pg} has no product data")
             page_new = 0
             for p in parsed_items:
                 sku = str(p.get("id") or "").strip()
