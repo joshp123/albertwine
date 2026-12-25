@@ -87,3 +87,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 The code in this repository is licensed under the [MIT License](LICENSE).
 
 Third-party product metadata, images, and community ratings referenced in `data/` (supermarket catalogues, Vivino, and Untappd) remain the property of their respective owners and are not covered by the MIT code licence.
+
+---
+
+[For AI agents](https://jjpcodes.com/agents/albert-wine/)
