@@ -21,8 +21,7 @@
 {"store":"hoogvliet","drink":"wine","seen":245}
 {"store":"jumbo","drink":"beer","seen":473}
 {"store":"jumbo","drink":"wine","seen":510}
-{"store":"lidl","drink":"beer","seen":53}
-{"store":"lidl","drink":"beer","error":"shrink_guard: count shrank from 53 to 16 (< 50%)"}
+{"store":"lidl","drink":"beer","seen":16}
 {"store":"lidl","drink":"wine","seen":161}
 {"store":"lidl_uk","drink":"beer_gb","seen":3}
 {"store":"makro","drink":"wine","seen":668}
@@ -7540,17 +7539,53 @@
 {"store":"jumbo","drink":"wine","sku":"773962FLS","discount_desc":null}
 {"store":"jumbo","drink":"wine","sku":"775626FLS","discount_desc":null}
 {"store":"lidl","drink":"beer","sku":"11003757","gone":true}
+{"store":"lidl","drink":"beer","sku":"11003785","gone":true}
 {"store":"lidl","drink":"beer","sku":"11003869","gone":true}
-{"store":"lidl","drink":"beer","sku":"11008566","title":"FR Bordeaux AOP","category":"Bier","size":"750 ml","pack_count":1,"unit_ml":750,"volume_l":0.75,"is_alcohol_free":false,"price_eur":4.99,"regular_price_eur":4.99,"is_offer":false,"is_multibuy":false,"min_qualifying_qty":1,"is_online_only":false,"image_url":"https://www.lidl.nl/assets/gcpc25517baf3794502ba945bf9d6712729.png","product_url":"https://www.lidl.nl/p/fr-bordeaux-aop/p11008566","in_stock":true}
-{"store":"lidl","drink":"beer","sku":"11011153","title":"CEPA LEBREL ES Rioja DOCa Crianza","brand":"CEPA LEBREL","category":"Bier","size":"750 ml","pack_count":1,"unit_ml":750,"volume_l":0.75,"is_alcohol_free":false,"price_eur":4.99,"regular_price_eur":4.99,"is_offer":false,"is_multibuy":false,"min_qualifying_qty":1,"is_online_only":false,"image_url":"https://www.lidl.nl/assets/gcp6702771f7a9b4d2a861ca31211b97843.png","product_url":"https://www.lidl.nl/p/cepa-lebrel-es-rioja-doca-crianza/p11011153","in_stock":true}
+{"store":"lidl","drink":"beer","sku":"11005803","gone":true}
+{"store":"lidl","drink":"beer","sku":"11007310","gone":true}
+{"store":"lidl","drink":"beer","sku":"11007515","abv":7.9}
+{"store":"lidl","drink":"beer","sku":"11007896","gone":true}
+{"store":"lidl","drink":"beer","sku":"11008453","gone":true}
+{"store":"lidl","drink":"beer","sku":"11008621","gone":true}
+{"store":"lidl","drink":"beer","sku":"11008660","gone":true}
+{"store":"lidl","drink":"beer","sku":"11009326","gone":true}
+{"store":"lidl","drink":"beer","sku":"11024656","gone":true}
+{"store":"lidl","drink":"beer","sku":"11030383","gone":true}
+{"store":"lidl","drink":"beer","sku":"11062402","gone":true}
+{"store":"lidl","drink":"beer","sku":"11139608","gone":true}
+{"store":"lidl","drink":"beer","sku":"11139783","gone":true}
+{"store":"lidl","drink":"beer","sku":"11139961","gone":true}
+{"store":"lidl","drink":"beer","sku":"11150429","gone":true}
+{"store":"lidl","drink":"beer","sku":"11150458","gone":true}
 {"store":"lidl","drink":"beer","sku":"11151390","gone":true}
-{"store":"lidl","drink":"beer","sku":"11253190","title":"DELUXE AUS Prem Shiraz Barossa","brand":"DELUXE","category":"Bier","size":"750 ml","pack_count":1,"unit_ml":750,"volume_l":0.75,"is_alcohol_free":false,"price_eur":4.99,"regular_price_eur":4.99,"is_offer":false,"is_multibuy":false,"min_qualifying_qty":1,"is_online_only":false,"image_url":"https://www.lidl.nl/assets/gcpf1c5e582e0c44eb59724456e7a05192c.png","product_url":"https://www.lidl.nl/p/deluxe-aus-prem-shiraz-barossa/p11253190","in_stock":true}
+{"store":"lidl","drink":"beer","sku":"11252893","gone":true}
+{"store":"lidl","drink":"beer","sku":"11254196","gone":true}
+{"store":"lidl","drink":"beer","sku":"11254642","gone":true}
+{"store":"lidl","drink":"beer","sku":"11254686","gone":true}
+{"store":"lidl","drink":"beer","sku":"11255318","gone":true}
+{"store":"lidl","drink":"beer","sku":"11274525","gone":true}
 {"store":"lidl","drink":"beer","sku":"11303886","title":"Leffe Blond","category":"Bier","size":"500 ml","pack_count":1,"unit_ml":500,"volume_l":0.5,"is_alcohol_free":false,"price_eur":2.34,"regular_price_eur":2.34,"is_offer":false,"is_multibuy":false,"min_qualifying_qty":1,"is_online_only":false,"image_url":"https://www.lidl.nl/assets/gcpf8e0cb819bfa41a18d0e42cd3c7d8d6c.png","product_url":"https://www.lidl.nl/p/leffe-blond/p11303886","in_stock":true}
+{"store":"lidl","drink":"beer","sku":"11305372","gone":true}
 {"store":"lidl","drink":"beer","sku":"11305849","title":"Gerardus vonkenregen blond","category":"Bier","size":"300 ml","pack_count":1,"unit_ml":300,"volume_l":0.3,"is_alcohol_free":false,"price_eur":1.59,"regular_price_eur":1.59,"is_offer":false,"is_multibuy":false,"min_qualifying_qty":1,"is_online_only":false,"image_url":"https://www.lidl.nl/assets/gcpd9552cf74c694c079980a8f2803bbf21.png","product_url":"https://www.lidl.nl/p/gerardus-vonkenregen-blond/p11305849","in_stock":true}
+{"store":"lidl","drink":"beer","sku":"11305852","gone":true}
 {"store":"lidl","drink":"beer","sku":"11305853","title":"Gerardus craft NEIPA wolken","category":"Bier","size":"300 ml","pack_count":1,"unit_ml":300,"volume_l":0.3,"is_alcohol_free":false,"price_eur":1.59,"regular_price_eur":1.59,"is_offer":false,"is_multibuy":false,"min_qualifying_qty":1,"is_online_only":false,"image_url":"https://www.lidl.nl/assets/gcped7530bbce1f4f17a3a9758145c4002d.png","product_url":"https://www.lidl.nl/p/gerardus-craft-neipa-wolken/p11305853","in_stock":true}
 {"store":"lidl","drink":"beer","sku":"11310050","gone":true}
+{"store":"lidl","drink":"beer","sku":"11317758","abv":4.8}
+{"store":"lidl","drink":"beer","sku":"11317759","abv":4.8}
+{"store":"lidl","drink":"beer","sku":"11318061","abv":4.8}
+{"store":"lidl","drink":"beer","sku":"11323473","abv":4.8}
 {"store":"lidl","drink":"beer","sku":"11323712","gone":true}
 {"store":"lidl","drink":"beer","sku":"11323784","price_eur":4.09,"regular_price_eur":4.09}
+{"store":"lidl","drink":"beer","sku":"11328032","gone":true}
+{"store":"lidl","drink":"beer","sku":"11331426","gone":true}
+{"store":"lidl","drink":"beer","sku":"11345657","gone":true}
+{"store":"lidl","drink":"beer","sku":"11350189","gone":true}
+{"store":"lidl","drink":"beer","sku":"11351792","gone":true}
+{"store":"lidl","drink":"beer","sku":"11354277","gone":true}
+{"store":"lidl","drink":"beer","sku":"11362625","gone":true}
+{"store":"lidl","drink":"beer","sku":"11366986","gone":true}
+{"store":"lidl","drink":"beer","sku":"11504433","gone":true}
+{"store":"lidl","drink":"beer","sku":"11563115","gone":true}
 {"store":"lidl","drink":"beer","sku":"11563566","gone":true}
 {"store":"lidl","drink":"wine","sku":"dgh-175250","gone":true}
 {"store":"lidl","drink":"wine","sku":"leaflet-bakkerij-oliebollen-brismand-brut-reserve-750","gone":true}
