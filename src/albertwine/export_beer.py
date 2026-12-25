@@ -277,12 +277,7 @@ def _publishable_beers(
         tab_counts[tab] += 1
         style_counts[f"{tab}:{style_group}"] += 1
 
-        clean_packs = []
-        for p in packs:
-            cp = {k: v for k, v in p.items() if k not in ("image_url", "_is_na_hint")}
-            if p["store"] == "ah":
-                cp["ah_url"] = p["url"]
-            clean_packs.append(cp)
+        clean_packs = [{k: v for k, v in p.items() if k not in ("image_url", "_is_na_hint")} for p in packs]
 
         beers.append(
             {

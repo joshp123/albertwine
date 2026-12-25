@@ -5,7 +5,7 @@
  * country-aware store registries & currency (€ for NL, £ for UK),
  * two-week true-frontier Bonus pricing (matching Albert Wine),
  * pure Pareto 0.15★ best-value band, matching-pack cross-store comparison,
- * sorting, and aisle lookup.
+ * and sorting.
  */
 
 import {
@@ -29,9 +29,9 @@ export const BEER_TABS = [
 export const DEFAULT_TAB_IDS = ["beer"];
 
 export const STORE_GROUPS = [
-  { id: "supermarket", label: "Supermarkets", defaultOn: true },
-  { id: "wholesale", label: "Wholesale", defaultOn: false },
-  { id: "specialist", label: "Specialists", defaultOn: false },
+  { id: "supermarket", label: "Supermarkets" },
+  { id: "wholesale", label: "Wholesale" },
+  { id: "specialist", label: "Specialists" },
 ];
 
 export const STORES_BY_COUNTRY = {
@@ -43,7 +43,6 @@ export const STORES_BY_COUNTRY = {
     { id: "lidl", group: "supermarket", label: "Lidl", shortLabel: "Lidl" },
     { id: "aldi", group: "supermarket", label: "Aldi", shortLabel: "Aldi" },
     { id: "hanos", group: "wholesale", label: "HANOS", shortLabel: "HANOS" },
-    { id: "sligro", group: "wholesale", label: "Sligro", shortLabel: "Sligro" },
     { id: "drankdozijn", group: "specialist", label: "Drankdozijn", shortLabel: "Drankdozijn" },
     { id: "beerrepublic", group: "specialist", label: "BeerRepublic", shortLabel: "BeerRepublic" },
   ],
@@ -62,14 +61,11 @@ export const STORES_BY_COUNTRY = {
 export const STORES = [...STORES_BY_COUNTRY.nl, ...STORES_BY_COUNTRY.gb];
 export const ALL_STORE_IDS = STORES.map((s) => s.id);
 const KNOWN_STORE_SET = new Set(ALL_STORE_IDS);
-export const DEFAULT_STORE_IDS = STORES_BY_COUNTRY.nl
-  .filter((s) => s.group === "supermarket")
-  .map((s) => s.id);
 const STORE_MAP = new Map(STORES.map((s) => [s.id, s]));
 
 export function getPackListingKey(pk) {
   if (!pk) return null;
-  return makeListingKey(pk.store || "ah", pk.sku);
+  return makeListingKey(pk.store, pk.sku);
 }
 
 export function loadPersistedSavedBeers(cookieTarget = typeof document !== "undefined" ? document : null) {
@@ -99,13 +95,12 @@ export function getBeerCatalogIndex(allBeers) {
   const byStoreUrl = new Map();
   for (const b of allBeers || []) {
     for (const pk of b.packs || []) {
-      if (isTapKegPack(pk)) continue;
-      const store = pk.store || "ah";
+      const { store } = pk;
       const lid = makeListingKey(store, pk.sku);
       if (lid && !byListingId.has(lid)) {
         byListingId.set(lid, { beer: b, pack: pk });
       }
-      const urlKey = makeListingUrlKey(store, pk.url || pk.ah_url);
+      const urlKey = makeListingUrlKey(store, pk.url);
       if (urlKey && !byStoreUrl.has(urlKey)) {
         byStoreUrl.set(urlKey, { beer: b, pack: pk });
       }
@@ -214,11 +209,11 @@ export function toggleSavedBeerPack(
         : null;
   next.set(key, {
     key,
-    store: rawPack.store || "ah",
+    store: rawPack.store,
     sku: String(rawPack.sku),
     title: rawBeer?.display_name || "",
     pack_label: rawPack.pack_label || "",
-    product_url: safeHttpUrl(rawPack.url || rawPack.ah_url),
+    product_url: safeHttpUrl(rawPack.url),
     saved_price_eur: shelfPrice,
     saved_at: dateStr,
   });
@@ -293,9 +288,6 @@ export function computeSavedBeerSummary(
       if (savedPrice != null && typeof currentShelf === "number" && currentShelf < savedPrice - 0.005) {
         priceDrop = {
           fromPrice: savedPrice,
-          toPrice: currentShelf,
-          savedAt: meta.saved_at || null,
-          deltaEur: +(savedPrice - currentShelf).toFixed(2),
           pctOff: Math.round((1 - currentShelf / savedPrice) * 100),
         };
       }
@@ -560,18 +552,6 @@ export function safeHttpUrl(raw) {
   }
 }
 
-const TAP_KEG_URL_RE = /\b(tapvat|biervat|partyvat|partytap|vaatje|vaatjes|fust|keykeg|perfect[-_ ]?draft|blade|mini[-_ ]?keg|lager[-_ ]?kegs|beer[-_ ]?kegs?|torp|draught[-_ ]?master)\b/i;
-
-export function isTapKegPack(pk) {
-  if (!pk) return false;
-  const url = String(pk.url || pk.ah_url || "");
-  if (TAP_KEG_URL_RE.test(url)) return true;
-  const pc = Number(pk.pack_count || 1);
-  const uml = Number(pk.unit_ml || 0);
-  if (pc === 1 && uml >= 4000) return true;
-  return false;
-}
-
 export function samePackSize(a, b) {
   if (!a || !b) return false;
   const pcA = Number(a.pack_count || 1);
@@ -581,52 +561,24 @@ export function samePackSize(a, b) {
   return Math.abs(Number(a.volume_l || 0) - Number(b.volume_l || 0)) <= 0.015;
 }
 
-function detectLoyaltyLabel(discountDesc) {
-  const dd = String(discountDesc || "");
-  if (/clubcard/i.test(dd)) return "Clubcard";
-  if (/nectar/i.test(dd)) return "Nectar";
-  if (/lidl\s+plus/i.test(dd)) return "Lidl Plus";
-  return null;
-}
-
 export function resolvePackPricing(pk, abv, todayIso = getAmsterdamToday(), { bonusMode = "current" } = {}) {
-  const reg = pk.regular_price_eur ?? (pk.price_was_eur || pk.price_eur);
+  const reg = pk.regular_price_eur;
   const curStart = pk.bonus_start_date || null;
   const curEnd = pk.bonus_end_date || null;
-  const curInverted = Boolean(curStart && curEnd && curEnd < curStart);
-  const curNotStarted = !curInverted && Boolean(curStart && curStart > todayIso);
-  const curExpired = !curInverted && Boolean(curEnd && curEnd < todayIso);
+  const curNotStarted = Boolean(curStart && curStart > todayIso);
+  const curExpired = Boolean(curEnd && curEnd < todayIso);
 
   let eur = pk.price_eur;
   let was = pk.price_was_eur;
   let isBonus = Boolean(pk.is_bonus);
-  let cardPriceEur = pk.card_price_eur ?? null;
-  let cardLabel = pk.card_label || null;
   let multibuy = pk.multibuy || null;
   let upcoming = pk.upcoming_bonus || null;
   let isNextWeekPreview = false;
-
-  // Follow Wine: UK loyalty card prices (Clubcard / Nectar / Lidl Plus) stay a note underneath shelf price
-  if (cardPriceEur == null) {
-    const inferredCard = detectLoyaltyLabel(pk.discount_desc);
-    if (inferredCard && eur < reg - 0.001) {
-      cardPriceEur = eur;
-      cardLabel = inferredCard;
-      eur = reg;
-      was = null;
-      isBonus = false;
-    }
-  }
 
   if ((curNotStarted || curExpired) && isBonus) {
     eur = reg;
     was = null;
     isBonus = false;
-  }
-
-  // Drop malformed inverted upcoming promos (e.g. start_date > end_date)
-  if (upcoming && upcoming.start_date && upcoming.end_date && upcoming.end_date < upcoming.start_date) {
-    upcoming = null;
   }
 
   if (upcoming && upcoming.price_eur) {
@@ -673,24 +625,20 @@ export function resolvePackPricing(pk, abv, todayIso = getAmsterdamToday(), { bo
 
   return {
     ...pk,
-    store: pk.store || "ah",
-    url: safeHttpUrl(pk.url || pk.ah_url),
+    url: safeHttpUrl(pk.url),
     price_eur: eur,
     regular_price_eur: reg,
     price_was_eur: was,
-    card_price_eur: cardPriceEur,
-    card_label: cardLabel,
     is_bonus: isBonus,
     is_next_week_preview: isNextWeekPreview,
-    is_next_week_offer: isNextWeekPreview,
     multibuy,
     upcoming_bonus: upcoming,
     eur_per_litre: toPpl(eur),
     eur_per_unit: toPpu(eur),
     was_per_litre: toPpl(was),
     was_per_unit: toPpu(was),
-    card_per_litre: toPpl(cardPriceEur),
-    card_per_unit: toPpu(cardPriceEur),
+    card_per_litre: toPpl(pk.card_price_eur),
+    card_per_unit: toPpu(pk.card_price_eur),
     upcoming_per_litre: upcoming ? toPpl(upcoming.price_eur) : null,
     upcoming_per_unit: upcoming ? toPpu(upcoming.price_eur) : null,
   };
@@ -701,10 +649,6 @@ export function formatShortWeekday(isoDate) {
   const d = new Date(`${isoDate}T12:00:00Z`);
   if (Number.isNaN(d.getTime())) return isoDate;
   return d.toLocaleDateString("en-GB", { weekday: "short" });
-}
-
-export function getTabMeta(id) {
-  return BEER_TABS.find((t) => t.id === id) || BEER_TABS[0];
 }
 
 export function matchesBeerCountry(b, selectedCountries) {
@@ -728,8 +672,7 @@ export function computeViewModel(allBeers, state) {
   const availableStoresSet = new Set();
   for (const b of allBeers) {
     for (const pk of b.packs || []) {
-      if (isTapKegPack(pk)) continue;
-      availableStoresSet.add(pk.store || "ah");
+      availableStoresSet.add(pk.store);
     }
   }
   const availableStores = countryStores.filter((s) => availableStoresSet.has(s.id));
@@ -738,14 +681,11 @@ export function computeViewModel(allBeers, state) {
   const storeCounts = {};
   for (const s of countryStores) storeCounts[s.id] = 0;
 
-  let nextWeekCount = 0;
   let nextWeekStart = null;
   let totalAllShopsInTabs = 0;
 
   for (const b of allBeers) {
-    const validPacks = (b.packs || []).filter((pk) => !isTapKegPack(pk));
-    if (!validPacks.length) continue;
-    const storesInBeer = new Set(validPacks.map((pk) => pk.store || "ah"));
+    const storesInBeer = new Set(b.packs.map((pk) => pk.store));
     const matchesStore = [...storesInBeer].some((st) => activeStores.has(st));
     const matchesOrigin = matchesBeerCountry(b, selectedCountries);
     if (matchesStore && matchesOrigin && tabCounts[b.tab] !== undefined) tabCounts[b.tab] += 1;
@@ -758,17 +698,15 @@ export function computeViewModel(allBeers, state) {
         }
       }
       if (matchesStore && styleOk && matchesOrigin) {
-        for (const pk of validPacks) {
-          if (!activeStores.has(pk.store || "ah")) continue;
+        for (const pk of b.packs) {
+          if (!activeStores.has(pk.store)) continue;
           const up = pk.upcoming_bonus;
           if (
             up &&
             up.start_date &&
             up.start_date > todayNl &&
-            !(up.end_date && up.end_date < up.start_date) &&
             up.price_eur
           ) {
-            nextWeekCount += 1;
             if (!nextWeekStart || up.start_date < nextWeekStart) nextWeekStart = up.start_date;
             break;
           }
@@ -780,7 +718,7 @@ export function computeViewModel(allBeers, state) {
   const tabPool = allBeers.filter(
     (b) =>
       activeTabs.has(b.tab) &&
-      (b.packs || []).some((pk) => !isTapKegPack(pk) && activeStores.has(pk.store || "ah"))
+      b.packs.some((pk) => activeStores.has(pk.store))
   );
 
   // Faceted style counts: scoped by active tabs + shops + selected countries
@@ -819,8 +757,8 @@ export function computeViewModel(allBeers, state) {
   for (const b of tabPool) {
     if (!state.selectedStyles.has(styleKey(b.tab, b.style_group))) continue;
     if (!matchesBeerCountry(b, selectedCountries)) continue;
-    const resolvedPacks = (b.packs || [])
-      .filter((pk) => !isTapKegPack(pk) && activeStores.has(pk.store || "ah"))
+    const resolvedPacks = b.packs
+      .filter((pk) => activeStores.has(pk.store))
       .map((pk) => resolvePackPricing(pk, b.abv, todayNl, { bonusMode }))
       .filter((pk) => pk[metricKey] != null && pk[metricKey] > 0);
     if (!resolvedPacks.length) continue;
@@ -841,12 +779,10 @@ export function computeViewModel(allBeers, state) {
         otherByStore.set(pk.store, {
           store: pk.store,
           price_eur: val,
-          checkout_price_eur: pk.price_eur,
         });
       }
     }
     const otherStores = [...otherByStore.values()].sort((a, c) => a.price_eur - c.price_eur);
-    const storeSet = new Set(resolvedPacks.map((pk) => pk.store));
     const styleInfo = getStyleMeta(b.tab, b.style_group);
     universeRaw.push({
       b,
@@ -854,12 +790,10 @@ export function computeViewModel(allBeers, state) {
       listingKey: bpKey,
       resolvedPacks,
       otherStores,
-      storeCount: storeSet.size,
       x: bp[metricKey],
       xWas: bp[wasMetricKey],
       y: b.rating,
       styleInfo,
-      isSavedExtra: false,
     });
 
     // Plot each non-representative saved pack as its own chart heart at its own price
@@ -874,12 +808,10 @@ export function computeViewModel(allBeers, state) {
           listingKey: pkKey,
           resolvedPacks,
           otherStores: [],
-          storeCount: storeSet.size,
           x: pk[metricKey],
           xWas: pk[wasMetricKey],
           y: b.rating,
           styleInfo,
-          isSavedExtra: true,
         });
       }
     }
@@ -946,17 +878,6 @@ export function computeViewModel(allBeers, state) {
     }
   }
 
-  const storeSelectionCounts = {};
-  const storeBestInWindow = new Map();
-  for (const p of tableRows) {
-    const sid = p.bp.store;
-    storeSelectionCounts[sid] = (storeSelectionCounts[sid] || 0) + 1;
-    const prev = storeBestInWindow.get(sid);
-    if (!prev || p.y > prev.y || (p.y === prev.y && p.x < prev.x)) {
-      storeBestInWindow.set(sid, p);
-    }
-  }
-
   const maxRatingSeen = points.length ? Math.max(...points.map((p) => p.y)) : 4.1;
   const onlyNa = state.tabs && state.tabs.size === 1 && state.tabs.has("na");
   const axisMinRating = onlyNa ? 2.2 : 2.6;
@@ -970,7 +891,6 @@ export function computeViewModel(allBeers, state) {
 
   return {
     country,
-    countryStores,
     currency: meta.symbol,
     symbol: meta.symbol,
     ax,
@@ -983,7 +903,6 @@ export function computeViewModel(allBeers, state) {
     maxDom,
     axisMinPrice: minDom,
     axisMaxPrice: maxDom,
-    maxUniversePrice: maxDom,
     axisClamped,
     axisMinRating,
     axisMinClamped,
@@ -994,9 +913,7 @@ export function computeViewModel(allBeers, state) {
     tabCounts,
     storeCounts,
     styleCounts,
-    countryCounts,
     countryOptions,
-    nextWeekCount,
     nextWeekStart,
     universe: chartUniverse,
     bandPoints,
@@ -1006,8 +923,6 @@ export function computeViewModel(allBeers, state) {
     frontier,
     tableRows,
     dominatedBy,
-    storeSelectionCounts,
-    storeBestInWindow,
   };
 }
 
@@ -1023,7 +938,7 @@ export function findBetterAlternative(targetPt, vm) {
 export function searchAllBeers(
   allBeers,
   query,
-  activeStores = null,
+  activeStores,
   todayNl = getAmsterdamToday(),
   bonusMode = "current"
 ) {
@@ -1032,25 +947,19 @@ export function searchAllBeers(
   const terms = q.split(/\s+/).filter(Boolean);
   const scored = [];
   for (const b of allBeers) {
-    const validPacks = (b.packs || []).filter((pk) => !isTapKegPack(pk));
-    if (!validPacks.length) continue;
     const styleLabel = getStyleMeta(b.tab, b.style_group).label;
     const hay = foldSearchText(`${b.display_name} ${b.brewery} ${b.country || ""} ${b.style} ${styleLabel}`);
     if (!terms.every((t) => hay.includes(t))) continue;
-    const inActive = activeStores
-      ? validPacks.some((pk) => activeStores.has(pk.store || "ah"))
-      : true;
+    const inActive = b.packs.some((pk) => activeStores.has(pk.store));
     let score = (inActive ? 1000 : 0) + (b.ratings_count || 0) / 10000;
     if (foldSearchText(b.display_name).startsWith(q)) score += 100;
-    const resolvedPacks = validPacks
+    const resolvedPacks = b.packs
       .map((pk) => resolvePackPricing(pk, b.abv, todayNl, { bonusMode }))
       .filter((pk) => pk.eur_per_litre != null && pk.eur_per_litre > 0);
-    const activePacks = activeStores
-      ? resolvedPacks.filter((pk) => activeStores.has(pk.store))
-      : resolvedPacks;
+    const activePacks = resolvedPacks.filter((pk) => activeStores.has(pk.store));
     const pool = activePacks.length ? activePacks : resolvedPacks;
     pool.sort((a, c) => a.eur_per_litre - c.eur_per_litre || a.price_eur - c.price_eur);
-    scored.push({ b, score, bp: pool[0] || null, inActive });
+    scored.push({ b, score, bp: pool[0] || null });
   }
   scored.sort((a, c) => c.score - a.score);
   return scored.slice(0, 8);

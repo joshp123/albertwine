@@ -27,7 +27,6 @@ import {
   getStyleMeta,
   isPackSaved,
   isSavedBeerCheaperNow,
-  isTapKegPack,
   loadPersistedSavedBeers,
   persistSavedBeers,
   resolvePackPricing,
@@ -122,7 +121,6 @@ const state = {
   hoveredListingKey: null,
   selectedListingKey: null,
   selectedBeer: null,
-  clusterItems: null,
   savedDrawerOpen: false,
   confirmingClearSaved: false,
   mobileSearchOpen: false,
@@ -238,7 +236,6 @@ function closeAllOverlays({ restoreFocus = false } = {}) {
   state.storePickerCleared = false;
   countrySearch = "";
   $("cluster-sheet-panel").hidden = true;
-  state.clusterItems = null;
   hideStylePopover();
   if (state.savedDrawerOpen) {
     state.savedDrawerOpen = false;
@@ -1167,7 +1164,6 @@ function openClusterSheet(items) {
     openDrawer(items[0].b, lastVm, { focusListingKey: items[0].listingKey });
     return;
   }
-  state.clusterItems = items;
   const lead = items[0];
   const offerWord = state.country === "gb" ? "Offer" : "Bonus";
   const samePrice = items.every((pt) => Math.abs(pt.x - lead.x) <= 0.05);
@@ -1196,7 +1192,6 @@ function openClusterSheet(items) {
     });
     btn.addEventListener("click", () => {
       $("cluster-sheet-panel").hidden = true;
-      state.clusterItems = null;
       openDrawer(pt.b, lastVm, { focusListingKey: pt.listingKey });
     });
     list.appendChild(btn);
@@ -1255,8 +1250,7 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
   const sym = vm.symbol;
   const offerWord = state.country === "gb" ? "Offer" : "Bonus";
 
-  const validPacks = (b.packs || []).filter((pk) => !isTapKegPack(pk));
-  const allResolved = validPacks
+  const allResolved = b.packs
     .map((pk) => resolvePackPricing(pk, b.abv, vm.todayNl, { bonusMode: vm.bonusMode }))
     .filter((pk) => pk[metricKey] != null && pk[metricKey] > 0)
     .sort((a, c) => a[metricKey] - c[metricKey] || a.price_eur - c.price_eur);
@@ -1271,7 +1265,7 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
     focusedPack ||
     activeResolved[0] ||
     allResolved[0] ||
-    resolvePackPricing(validPacks[0] || b.packs[0], b.abv, vm.todayNl, { bonusMode: vm.bonusMode });
+    resolvePackPricing(b.packs[0], b.abv, vm.todayNl, { bonusMode: vm.bonusMode });
   const bestKey = getPackListingKey(best);
   state.selectedListingKey = bestKey;
   const pt = vm.universe.find((x) => x.listingKey === bestKey) || null;
@@ -1724,7 +1718,7 @@ function renderSearchList(container, query, onPick) {
 
   for (const hit of hits) {
     const { b, bp } = hit;
-    const sm = getStoreMeta(bp?.store || "ah");
+    const sm = getStoreMeta(bp.store);
     const useAx = b.tab === "na" ? "eur_per_litre" : ax === "ppu" ? "eur_per_unit" : "eur_per_litre";
     const suf = b.tab === "na" ? "/L" : meta.suffix;
     const val = bp?.[useAx];
@@ -1823,9 +1817,7 @@ async function loadCountryData(country) {
     allBeers = json.beers || [];
     const present = new Set();
     for (const b of allBeers) {
-      for (const pk of b.packs || []) {
-        if (!isTapKegPack(pk)) present.add(pk.store);
-      }
+      for (const pk of b.packs) present.add(pk.store);
     }
     const valid = [...state.stores].filter((id) => present.has(id));
     if (!valid.length && present.size > 0) {
