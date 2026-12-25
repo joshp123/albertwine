@@ -95,15 +95,9 @@ def style_to_id(color: str, style_label: str | None) -> str | None:
     return None
 
 
-def is_valid_volume(vol_ml: int | None, title: str) -> bool:
-    if vol_ml is None:
-        return True
-    if 375 <= vol_ml <= 1500:
-        return True
-    tl = (title or "").lower()
-    if 2000 <= vol_ml <= 3000 and any(k in tl for k in ("box", "bib", "tap", "pak", "bag")):
-        return True
-    return False
+def is_valid_volume(vol_ml: int, regular_price_eur: float) -> bool:
+    """A half bottle to a magnum, or a box wine. The page has the same rule in core.js."""
+    return 375 <= vol_ml <= 1500 or (2000 <= vol_ml <= 3000 and regular_price_eur <= 45)
 
 
 def build_wine_site(
@@ -133,7 +127,7 @@ def build_wine_site(
             unclassified_count += 1
             c = {}
 
-        color = (c.get("color") or raw.get("wine_type") or "other").lower()
+        color = (c.get("color") or "other").lower()
         price = raw.get("price_eur")
         if not price or float(price) <= 0:
             continue
@@ -262,7 +256,6 @@ def build_wine_site(
             "style_id": style_to_id(color, c.get("style")),
             "style_label": clean_text_separators(c.get("style")),
             "taste_note": c.get("taste_note"),
-            "confidence": c.get("confidence"),
         }
         row = {k: v for k, v in row.items() if v is not None and v is not False}
         row["is_standard_75cl"] = is_75cl
@@ -275,7 +268,7 @@ def build_wine_site(
             and w.get("vivino_wine_id") is not None
             and (w.get("rating") or 0) > 0
             and (w.get("ratings_count") or 0) >= MIN_REVIEWS
-            and is_valid_volume(w.get("volume_ml"), w.get("title", ""))
+            and is_valid_volume(w["volume_ml"], w["regular_price_eur"])
         )
 
     # A wine without a Vivino rating can't be compared, so the site never shows it.
@@ -301,13 +294,11 @@ def build_wine_site(
     by_store = Counter(w["store"] for w in raw_rows)
     store_elig: dict[str, Counter[str]] = {wt: Counter() for wt in VALID_CHART_TYPES}
     sup_dedup: dict[str, set[tuple[int, int | None]]] = {wt: set() for wt in VALID_CHART_TYPES}
-    all_dedup: set[tuple[str, int, int | None]] = set()
 
     for w in raw_rows:
         if chart_eligible(w):
             wt = w["wine_type"]
             store_elig[wt][w["store"]] += 1
-            all_dedup.add((wt, w["vivino_wine_id"], w.get("volume_ml")))
             if w["store"] in SUPERMARKETS:
                 sup_dedup[wt].add((w["vivino_wine_id"], w.get("volume_ml")))
 
@@ -317,7 +308,6 @@ def build_wine_site(
         "total_active_skus": len(raw_rows),
         "unclassified_skus": unclassified_count,
         "total_matched_eligible": sum(sum(c.values()) for c in store_elig.values()),
-        "total_distinct_rated": len(all_dedup),
         "by_store": dict(sorted(by_store.items())),
         "supermarket_type_totals": {wt: len(sup_dedup[wt]) for wt in sorted(VALID_CHART_TYPES)},
         "store_eligible_counts": {wt: dict(sorted(c.items())) for wt, c in sorted(store_elig.items())},

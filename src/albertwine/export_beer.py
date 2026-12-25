@@ -114,14 +114,6 @@ def clean_brewery_name(brewery_name: str | None) -> str:
     return clean_text_separators(br) or ""
 
 
-def pack_bucket(pack_count: int, vol_l: float) -> str:
-    if pack_count >= 12 or vol_l >= 5.0:
-        return "crate"
-    if pack_count >= 4 or vol_l >= 1.1:
-        return "multipack"
-    return "single"
-
-
 def format_pack_label(pc: int, uml: int | None, raw_size: str | None) -> str:
     if pc > 1 and uml:
         return f"{pc} × {uml} ml"
@@ -215,7 +207,7 @@ def classify_beer(
     stl = st.lower()
     nm = display_name.lower()
 
-    if st in STYLE_EXCLUDED or stl.startswith("mead"):
+    if st in STYLE_EXCLUDED or stl.startswith(("mead", "wine", "rtd")):
         return None, None
 
     if is_na or abv <= 0.55:
@@ -463,7 +455,6 @@ def _build_nl_beer(
                 "pack_label": format_pack_label(pc, uml, r.get("size")),
                 "pack_count": pc,
                 "unit_ml": uml,
-                "pack_bucket": pack_bucket(pc, vol_l),
                 "volume_l": vol_l,
                 "price_eur": open_eur,
                 "regular_price_eur": regular_eur,
@@ -575,7 +566,6 @@ def _build_gb_beer(
                 "pack_label": format_pack_label(pc, uml, item.get("size")),
                 "pack_count": pc,
                 "unit_ml": uml,
-                "pack_bucket": pack_bucket(pc, vol_l),
                 "volume_l": vol_l,
                 "price_eur": shelf_gbp,
                 "regular_price_eur": round(regular_gbp, 2),
