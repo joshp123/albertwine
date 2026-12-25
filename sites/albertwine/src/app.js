@@ -25,7 +25,6 @@ import {
   getOriginParts,
   getStoreMeta,
   getWineTypeMeta,
-  isBoxContainer,
   isSavedWineCheaperNow,
   isValidVolume,
   isWineSaved,
@@ -991,7 +990,7 @@ function winePriceModel(
         : promoWas && w.is_online_only_offer
           ? "Online only"
           : null,
-    multibuyDesc: !promoWas && w.is_multibuy && w.multibuy_desc ? w.multibuy_desc : null,
+    multibuyDesc: w.multibuy_desc,
     multibuyEffNote:
       !compactDrawer &&
       !promoWas &&
@@ -1298,7 +1297,7 @@ function buildSearchItemsDom(container, query, onPick) {
     btn.innerHTML = buildSearchItemInnerHtml({
       title: w.title,
       primaryMeta: formatStore(w),
-      secondaryMeta: formatVolume(w.volume_ml, isBoxContainer(w), w.size),
+      secondaryMeta: formatVolume(w.volume_ml, w.is_box),
       priceText: priceDisplay,
       ratingText: ratingTxt,
     });
@@ -1492,7 +1491,7 @@ function renderDetailDrawer(vm) {
               ? `€${tillPrice.toFixed(2)} (€${tillUp.toFixed(2)} from ${formatShortWeekday(w.upcoming_bonus.start_date)})`
               : `€${tillPrice.toFixed(2)}`) + per750Note;
 
-  const cleanSize = formatVolume(w.volume_ml, isBoxContainer(w), w.size);
+  const cleanSize = formatVolume(w.volume_ml, w.is_box);
   const kvRows = [
     ["Vivino rating", w.rating ? `${w.rating.toFixed(1)}★ (${formatReviews(w.ratings_count)})` : "Not on Vivino"],
     ["Price", priceNote],

@@ -333,6 +333,7 @@ def test_adding_gall_compares_baglio_at_the_selected_weeks_price(browser_and_ser
                 "vivino_wine_id": 3979395,
                 "title": f"Baglio di Grisi {grape}",
                 "price_eur": 8.99,
+                "regular_price_eur": 8.99,
                 "rating": 3.8,
                 "upcoming_bonus": {"price_eur": 6.74, "start_date": "2026-12-07", "end_date": "2026-12-13"},
             },
@@ -343,6 +344,7 @@ def test_adding_gall_compares_baglio_at_the_selected_weeks_price(browser_and_ser
                 "vivino_wine_id": 2,
                 "title": f"Riporta {grape} Appassite",
                 "price_eur": 7.99,
+                "regular_price_eur": 7.99,
                 "rating": 4.0,
             },
         ]

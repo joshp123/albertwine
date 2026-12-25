@@ -2,7 +2,7 @@
  * Pure domain core for Albert Wine (zero DOM dependencies, zero raw colours).
  *
  * Single source of truth for:
- * - Eligibility & volume validation (375 ml to 1500 ml + 3 L box wines)
+ * - Eligibility & volume validation (375 ml to 1500 ml + 2-3 L box wines)
  * - Active & upcoming Bonus date resolution (enforcing bonus_end_date)
  * - Filter-BEFORE-grouping deduplication by Vivino wine ID + exact volume
  *   (preserving ah_sku across AH / Gall & Gall overlaps)
@@ -219,49 +219,14 @@ export function isCocktail(w) {
   return /\b(bellini|hugo|spritz|sangria|glühwein|gluhwein|kookwijn|fust|keykeg)\b/i.test(w.title || "");
 }
 
-function isCollectorLargeBottle(w) {
-  const hay = `${w.title || ""} ${w.size || ""}`;
-  return /\b(jeroboam|j[eé]roboam|methuselah|salmanazar|double\s*magnum|dubbele\s*magnum|gift\s*box|black\s*box|collection\s*case|wooden|kist|cadeau|cadeauverpakking|geschenk|owc)\b/i.test(
-    hay
-  );
-}
-
-export function isBoxContainer(w) {
-  if (isCollectorLargeBottle(w)) return false;
-  const hay = `${w.title || ""} ${w.size || ""}`;
-  if (/\b(bag[\s-]*in[\s-]*box|bib|wijntap|wijnt|tap|schenkpak|wijnbox|doos|box)\b/i.test(hay)) {
-    return true;
-  }
-  // Everyday supermarket 2L–3L cartons/taps often omit "bag in box" in title (e.g. "AH Los Molinos Rood 3 l")
-  const ml = w.volume_ml;
-  const price = w.regular_price_eur ?? w.price_eur ?? 0;
-  return typeof ml === "number" && ml >= 2000 && ml <= 3000 && price > 0 && price <= 45;
-}
-
+/** A half bottle to a magnum, or a box wine. The exporter counts wines by the same rule. */
 export function isValidVolume(w) {
-  if (w.is_standard_75cl) return true;
-  const ml = w.volume_ml;
-  if (typeof ml !== "number") return false;
-  if (ml >= 375 && ml <= 1500) return true;
-  if (ml > 1500 && ml <= 3000 && isBoxContainer(w)) return true;
-  return false;
+  return (w.volume_ml >= 375 && w.volume_ml <= 1500) || w.is_box;
 }
 
-export function formatVolume(ml, isBox = false, fallbackSize = "") {
-  if (typeof ml === "number" && ml > 0) {
-    if (ml >= 1000) {
-      const l = ml / 1000;
-      const lStr = Number.isInteger(l) ? `${l} L` : `${Number(l.toFixed(2))} L`;
-      return isBox ? `${lStr} box` : lStr;
-    }
-    return `${Math.round(ml)} ml`;
-  }
-  return fallbackSize ? String(fallbackSize).replace(/(\d),(\d)/g, "$1.$2") : "750 ml";
-}
-
-export function formatSizeBadge(w) {
-  if (w.is_standard_75cl) return "";
-  return formatVolume(w.volume_ml, isBoxContainer(w), w.size);
+export function formatVolume(ml, isBox = false) {
+  if (ml < 1000) return `${Math.round(ml)} ml`;
+  return `${Number((ml / 1000).toFixed(2))} L${isBox ? " box" : ""}`;
 }
 
 export function isChartEligible(w) {
@@ -435,12 +400,6 @@ export function getAmsterdamToday() {
   }).format(new Date());
 }
 
-/**
- * Re-evaluate offer start/end dates dynamically in Europe/Amsterdam time.
- * Enforces BOTH `bonus_start_date` and `bonus_end_date` (as well as
- * `upcoming_bonus.start_date` and `upcoming_bonus.end_date`) so expired
- * discounts or stale preview snapshots never apply.
- */
 export function getNextWeekMonday(todayNl = getAmsterdamToday()) {
   const [y, m, d] = String(todayNl).split("-").map(Number);
   const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
@@ -450,142 +409,99 @@ export function getNextWeekMonday(todayNl = getAmsterdamToday()) {
   return dt.toISOString().slice(0, 10);
 }
 
+/**
+ * What a listing costs on `todayNl`, or next week when `bonusMode` is "next_week".
+ *
+ * Offers are checked against their dates again here, because the page can be open after midnight,
+ * before the morning's build. Prices are per 750 ml; the `checkout_` fields are what the bottle costs.
+ */
 export function resolveActivePricing(w, todayNl = getAmsterdamToday(), bonusMode = "current") {
-  const regular =
-    w.regular_price_eur ??
-    (w.price_was_eur && w.price_was_eur > w.price_eur ? w.price_was_eur : w.price_eur);
-  const promo =
-    w.promo_price_eur ??
-    (w.price_was_eur && w.price_was_eur > w.price_eur ? w.price_eur : w.card_price_eur ?? null);
-  const start = w.bonus_start_date || null;
-  const end = w.bonus_end_date || null;
-  const elig = (w.promo_eligibility || "").toUpperCase();
-  const minQty = w.min_qualifying_qty || 1;
-  const isCardOnly =
-    elig === "GALL_CARD" || elig === "CARD_ONLY" || (w.card_price_eur != null && !w.is_offer);
-  const isOnlineOnly = elig === "ONLINE_ONLY" || Boolean(w.is_online_only_offer);
-
-  const isFuture = Boolean(start && start > todayNl);
-  const isExpired = Boolean(end && end < todayNl);
-  const isActive = !isFuture && !isExpired;
-  const hasDrop = promo != null && regular != null && promo < regular - 0.001;
+  const regular = w.regular_price_eur;
+  let end = w.bonus_end_date || null;
+  let upcoming = w.upcoming_bonus || null;
+  if (upcoming?.end_date && upcoming.end_date < todayNl) upcoming = null;
 
   let price_eur = regular;
   let price_was_eur = null;
   let card_price_eur = null;
-  let is_offer = false;
   let is_online_only_offer = false;
-  let upcoming_bonus = w.upcoming_bonus ? { ...w.upcoming_bonus } : null;
   let is_next_week_preview = false;
   let multibuy_desc = null;
   let multibuy_effective_unit_eur = null;
 
-  // Discard expired upcoming_bonus snapshots immediately
-  if (upcoming_bonus && upcoming_bonus.end_date && upcoming_bonus.end_date < todayNl) {
-    upcoming_bonus = null;
-  }
+  const startOffer = (price, onlineOnly) => {
+    price_eur = price;
+    price_was_eur = regular;
+    is_online_only_offer = Boolean(onlineOnly);
+  };
+  const dropMultibuy = () => {
+    multibuy_desc = null;
+    multibuy_effective_unit_eur = null;
+  };
 
-  if (isFuture && !isExpired) {
-    if (hasDrop && !isCardOnly && minQty <= 1) {
-      upcoming_bonus = {
-        price_eur: promo,
-        start_date: start,
-        end_date: end,
-        online_only: isOnlineOnly,
-        discount_desc: w.discount_desc || null,
-      };
-    }
-  } else if (isActive) {
-    if (isCardOnly && !w.is_multibuy) {
-      if (hasDrop) card_price_eur = promo;
-    } else if (minQty > 1 || w.is_multibuy || w.multibuy_desc) {
-      multibuy_desc = w.multibuy_desc || w.discount_desc || null;
-      is_online_only_offer = isOnlineOnly;
+  if (!end || end >= todayNl) {
+    card_price_eur = w.card_price_eur ?? null;
+    if (w.is_multibuy) {
+      multibuy_desc = w.multibuy_desc;
       multibuy_effective_unit_eur = w.multibuy_effective_unit_eur ?? null;
-    } else if (hasDrop) {
-      price_eur = promo;
-      price_was_eur = regular;
-      is_offer = true;
-      is_online_only_offer = isOnlineOnly;
+      is_online_only_offer = Boolean(w.is_online_only_offer);
     }
+    if (w.promo_price_eur != null) startOffer(w.promo_price_eur, w.is_online_only_offer);
   }
 
-  // Promote upcoming_bonus to active offer ONLY if today is within [start_date, end_date]
-  if (upcoming_bonus && upcoming_bonus.start_date && upcoming_bonus.start_date <= todayNl) {
-    const upExpired = Boolean(upcoming_bonus.end_date && upcoming_bonus.end_date < todayNl);
-    if (!upExpired && !is_offer && regular != null && upcoming_bonus.price_eur < regular - 0.001) {
-      price_eur = upcoming_bonus.price_eur;
-      price_was_eur = regular;
-      is_offer = true;
-      is_online_only_offer = Boolean(upcoming_bonus.online_only);
+  // Next week's offer starts on Monday at midnight, some hours before the site is rebuilt.
+  if (upcoming && upcoming.start_date <= todayNl) {
+    if (price_was_eur == null && upcoming.price_eur < regular - 0.001) {
+      startOffer(upcoming.price_eur, upcoming.online_only);
+      end = upcoming.end_date;
     }
-    upcoming_bonus = null;
+    upcoming = null;
   }
 
   if (bonusMode === "next_week") {
     const nextMonday = getNextWeekMonday(todayNl);
-    if (upcoming_bonus && regular != null && upcoming_bonus.price_eur < regular - 0.001) {
-      price_eur = upcoming_bonus.price_eur;
-      price_was_eur = regular;
-      is_offer = false;
+    if (upcoming && upcoming.price_eur < regular - 0.001) {
+      startOffer(upcoming.price_eur, upcoming.online_only);
+      dropMultibuy();
       is_next_week_preview = true;
-      is_online_only_offer = Boolean(upcoming_bonus.online_only);
-      multibuy_desc = null;
-      multibuy_effective_unit_eur = null;
-    } else if (!(is_offer && end && end >= nextMonday)) {
-      // Revert this week's unconfirmed/expiring promo back to regular shelf price for next week
+    } else if (!end || end < nextMonday) {
       price_eur = regular;
       price_was_eur = null;
-      is_offer = false;
       is_online_only_offer = false;
-      multibuy_desc = null;
-      multibuy_effective_unit_eur = null;
+      dropMultibuy();
     }
+    if (end && end < nextMonday) card_price_eur = null;
   }
 
-  const is_multibuy = Boolean(multibuy_desc);
-  const has_this_week_deal = is_offer || is_multibuy;
-
-  const volMl = w.volume_ml;
-  const isNonStd = !w.is_standard_75cl && typeof volMl === "number" && volMl > 0;
-  const normFactor = isNonStd ? 750 / volMl : 1;
-  const norm = (v) => (v == null ? null : Math.round(v * normFactor * 100) / 100);
-
-  const checkout_price_eur = price_eur;
-  const checkout_price_was_eur = price_was_eur;
-  const normalized_price_eur = norm(price_eur);
-  const normalized_was_eur = norm(price_was_eur);
-  const normalized_card_eur = norm(card_price_eur);
-  const normalized_upcoming = upcoming_bonus
-    ? {
-        ...upcoming_bonus,
-        checkout_price_eur: upcoming_bonus.price_eur,
-        price_eur: norm(upcoming_bonus.price_eur),
-      }
-    : null;
+  const norm = (v) =>
+    v == null ? null : w.is_standard_75cl ? v : Math.round(v * (750 / w.volume_ml) * 100) / 100;
+  const is_box = w.volume_ml >= 2000 && w.volume_ml <= 3000 && regular <= 45;
 
   return {
     ...w,
-    price_eur: normalized_price_eur,
-    checkout_price_eur,
+    price_eur: norm(price_eur),
+    checkout_price_eur: price_eur,
     regular_price_eur: norm(regular),
-    checkout_regular_price_eur: regular,
-    price_was_eur: normalized_was_eur,
-    checkout_price_was_eur,
-    card_price_eur: normalized_card_eur,
+    price_was_eur: norm(price_was_eur),
+    checkout_price_was_eur: price_was_eur,
+    card_price_eur: norm(card_price_eur),
     checkout_card_price_eur: card_price_eur,
-    is_non_standard_size: isNonStd,
-    size_badge: formatSizeBadge(w),
-    is_offer,
+    is_non_standard_size: !w.is_standard_75cl,
+    is_box,
+    size_badge: w.is_standard_75cl ? "" : formatVolume(w.volume_ml, is_box),
+    is_offer: price_was_eur != null && !is_next_week_preview,
     is_online_only_offer,
-    is_multibuy,
+    is_multibuy: Boolean(multibuy_desc),
     multibuy_desc,
     multibuy_effective_unit_eur: norm(multibuy_effective_unit_eur),
     checkout_multibuy_effective_unit_eur: multibuy_effective_unit_eur,
-    upcoming_bonus: normalized_upcoming,
+    upcoming_bonus: upcoming && {
+      ...upcoming,
+      checkout_price_eur: upcoming.price_eur,
+      price_eur: norm(upcoming.price_eur),
+    },
     is_next_week_preview,
-    has_this_week_deal,
-    buy_url: w.product_url || w.ah_url || null,
+    buy_url: w.product_url || null,
   };
 }
 
@@ -952,12 +868,6 @@ export function deduplicateByVivino(rows) {
   return out;
 }
 
-function matchesBonus(w, bonusMode) {
-  if (bonusMode === "this_week") return Boolean(w.has_this_week_deal);
-  if (bonusMode === "next_week") return Boolean(w.is_next_week_preview);
-  return true;
-}
-
 // Single-entry memoized cache keyed by filter + data version + date
 let vmCacheKey = "";
 let vmCacheValue = null;
@@ -1196,15 +1106,6 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
   const isUnboundedMin = state.priceWindow.min == null;
   const isUnboundedMax = state.priceWindow.max == null || effMax >= trueMaxPrice - 0.5;
 
-  // Count available this-week / next-week deals (filter before grouping)
-  const rawThisWeek = storeScoped.filter(
-    (w) =>
-      w.wine_type === state.wineType &&
-      activeStyleDef.match(w) &&
-      matchesWineLocation(w, selectedCountries, selectedRegions) &&
-      matchesWineGrape(w, selectedGrapes) &&
-      w.has_this_week_deal
-  );
   const rawNextWeek = storeScoped.filter(
     (w) =>
       w.wine_type === state.wineType &&
@@ -1224,11 +1125,6 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
       nextWeekStartDate = sd;
     }
   }
-  const dealCounts = {
-    this_week: deduplicateByVivino(rawThisWeek).length,
-    next_week: deduplicateByVivino(rawNextWeek).length,
-  };
-
   const stackSeen = new Map();
   const points = universe.map((w) => {
     const top = frontierAt(w.price_eur);
@@ -1340,7 +1236,6 @@ export function computeViewModel(state, todayNl = getAmsterdamToday()) {
   return {
     countsByType,
     storeCounts,
-    dealCounts,
     nextWeekStartDate,
     styleDefs,
     styleCounts,

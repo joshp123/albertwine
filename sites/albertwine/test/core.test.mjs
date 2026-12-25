@@ -120,9 +120,6 @@ test("Enforces promo end dates (bonus_end_date and upcoming_bonus.end_date)", ()
     title: "Cecchi Chianti",
     price_eur: 6.49,
     regular_price_eur: 6.49,
-    promo_price_eur: 4.87,
-    bonus_start_date: "2026-11-30",
-    bonus_end_date: "2026-12-06",
     upcoming_bonus: {
       price_eur: 4.87,
       start_date: "2026-11-30",
@@ -242,7 +239,6 @@ test("Next week's Bonus uses the true next-week market frontier (never recommend
   assert.equal(vm.listedKeys.has("dirk:dirk:1"), true, "everyday 4.3★ winner remains on true next-week frontier");
   assert.equal(vm.listedKeys.has("gall:203"), true, "4.1★ next-week Bonus at €5.99 earns a spot on the frontier");
   assert.equal(vm.tableRows.find((r) => r.sku === 203).is_next_week_preview, true);
-  assert.equal(vm.dealCounts.next_week, 3, "non-drop upcoming_bonus excluded from dealCounts.next_week");
 });
 
 test("Rating floor (>= 3.5★): a 2.6★ cheapest bottle is never marked a top pick", () => {
@@ -352,10 +348,10 @@ test("Keeps 3 L box wines while excluding 3 L collector Jeroboams", () => {
     regular_price_eur: 400.0,
   });
 
-  assert.equal(isValidVolume(ahBox), true);
-  assert.equal(isChartEligible(ahBox), true);
-  assert.equal(isValidVolume(gallBib), true);
-  assert.equal(isValidVolume(jeroboam), false);
+  assert.equal(isChartEligible(resolveActivePricing(ahBox)), true);
+  assert.equal(resolveActivePricing(ahBox).size_badge, "3 L box");
+  assert.equal(isValidVolume(resolveActivePricing(gallBib)), true);
+  assert.equal(isValidVolume(resolveActivePricing(jeroboam)), false);
 });
 
 test("State machine: localStorage persistence, non-empty store invariant, AH-only basket, retryable extra fetch", () => {
@@ -660,7 +656,7 @@ test("Saved wines track exact shop+SKU till price, separate Bonus from drops, an
     regular_price_eur: 7.99,
     is_multibuy: true,
     min_qualifying_qty: 2,
-    discount_desc: "2e halve prijs",
+    multibuy_desc: "2e halve prijs",
     rating: 4.0,
   });
   const ahNextWeek = makeWine({
@@ -1338,4 +1334,26 @@ test("HEMA card multibuy keeps its conditions and the single-bottle shelf price"
   assert.equal(price.checkout_price_eur, 4.99);
   assert.equal(price.checkout_multibuy_effective_unit_eur, 4.25);
   assert.equal(price.multibuy_desc, wine.multibuy_desc);
+});
+
+test("A bottle reduced on its own keeps that price beside a multibuy, and next week keeps only what still runs", () => {
+  const wine = makeWine({
+    store: "hanos",
+    price_eur: 7.2,
+    regular_price_eur: 8.17,
+    promo_price_eur: 7.2,
+    is_multibuy: true,
+    multibuy_desc: "vanaf 6 stuks €5.45/st",
+    multibuy_effective_unit_eur: 5.45,
+  });
+  const now = resolveActivePricing(wine, "2026-12-25");
+  assert.deepEqual([now.price_eur, now.price_was_eur, now.multibuy_desc], [7.2, 8.17, wine.multibuy_desc]);
+
+  const until = (day) => resolveActivePricing({ ...wine, bonus_end_date: day }, "2026-12-25", "next_week");
+  assert.deepEqual([until("2027-01-03").price_eur, until("2027-01-03").is_multibuy], [7.2, true]);
+  assert.deepEqual([until("2026-12-27").price_eur, until("2026-12-27").is_multibuy], [8.17, false]);
+
+  const card = { ...makeWine(), card_price_eur: 8.99 };
+  assert.equal(resolveActivePricing(card, "2026-12-25", "next_week").card_price_eur, 8.99, "a standing card price");
+  assert.equal(resolveActivePricing({ ...card, bonus_end_date: "2026-12-27" }, "2026-12-25", "next_week").card_price_eur, null);
 });

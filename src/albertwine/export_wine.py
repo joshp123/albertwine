@@ -208,7 +208,7 @@ def build_wine_site(
 
         multibuy_desc = clean_text_separators(raw.get("multibuy_desc") or promo_label) if is_multibuy else None
         regular_out = reg if (reg and reg > price) else price
-        promo_out = price if (is_offer and not is_multibuy and reg and reg > price) else None
+        promo_out = price if (is_offer and reg and reg > price) else None
 
         row: dict[str, Any] = {
             "sku": int(sku) if sku.isdigit() else sku,
