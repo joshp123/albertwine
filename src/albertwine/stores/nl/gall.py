@@ -57,9 +57,6 @@ class _GallPageParser(HTMLParser):
                     "product": json.loads(data_prod),
                     "href": None,
                     "image": None,
-                    "aria": None,
-                    "premium": None,
-                    "country": None,
                     "availability": None,
                     "labels": [],
                 }
@@ -75,7 +72,6 @@ class _GallPageParser(HTMLParser):
         href = None
         src = None
         itemprop = None
-        aria = None
         for k, v in attrs:
             if k == "class" and v:
                 cls_raw = v
@@ -85,8 +81,6 @@ class _GallPageParser(HTMLParser):
                 src = v
             elif k == "itemprop":
                 itemprop = v
-            elif k == "aria-label":
-                aria = v
 
         card = self._card
         assert card is not None
@@ -102,14 +96,8 @@ class _GallPageParser(HTMLParser):
 
         if tag == "a" and "ptile_link" in cls_tokens and card["href"] is None:
             card["href"] = href
-        if "ptile_price" in cls_tokens and card["aria"] is None:
-            card["aria"] = aria
-        if "ptile_loyalty-card" in cls_tokens and card["premium"] is None:
-            card["premium"] = aria
 
         if not is_void:
-            if "ptile_country" in cls_tokens and card["country"] is None:
-                self._capture_stack.append(("country", self._card_depth, []))
             if "ptile-availability" in cls_tokens and card["availability"] is None:
                 self._capture_stack.append(("availability", self._card_depth, []))
             if "promo" in cls_raw or "sticker" in cls_raw:
@@ -129,9 +117,7 @@ class _GallPageParser(HTMLParser):
         while self._capture_stack and self._capture_stack[-1][1] == self._card_depth:
             kind, _depth, buf = self._capture_stack.pop()
             text = "".join(buf)
-            if kind == "country":
-                card["country"] = text
-            elif kind == "availability":
+            if kind == "availability":
                 card["availability"] = text.strip()
             elif kind == "label":
                 cleaned = text.strip()
@@ -255,31 +241,22 @@ def normalize(card: dict[str, Any]) -> dict[str, Any]:
     regular = float(p["price"])
     discount = float(p.get("discount") or 0)
     price = round(regular - discount, 2)
-    premium_match = re.search(r'€\s*([\d.,]+)', card.get("premium") or "")
-    premium = float(premium_match.group(1).replace(",", ".")) if premium_match else None
     labels = card.get("labels") or []
     offer_text = next((x for x in labels if re.search(r'\d\s*(?:\+|voor|e\s)|korting|gratis', x, re.I)), None)
     if offer_text:
         offer_text = re.sub(r'\s+', ' ', offer_text).strip()
     multi, qty, effective = parse_multibuy_mechanic(offer_text, regular)
-    availability = card.get("availability") or ""
-    return {"store": "gall_full", "sku": sku, "title": title, "brand": p.get("brand"),
-            "category": cats[0], "subcategories": cats[1:],
+    return {"store": "gall", "sku": sku, "title": title, "brand": p.get("brand"),
+            "category": cats[0],
             "wine_type": infer_wine_type(cats[0], cats[1:], title),
             "is_alcohol_free": detect_alcohol_free(title, cats), "is_multipack": pack,
             "size": size, "volume_ml": vol,
-            "is_standard_75cl": bool(vol and 700 <= vol <= 760 and not pack),
-            "in_stock": availability == "Online op voorraad", "availability": availability or None,
+            "in_stock": card.get("availability") == "Online op voorraad",
             "price_eur": price, "regular_price_eur": regular,
-            "promo_price_eur": price if discount > 0 else None,
             "price_was_eur": regular if discount > 0 else None,
-            "premium_price_eur": premium,
-            "price_per_75cl_eur": round(price * 750 / vol, 2) if vol else None,
             "is_offer": discount > 0, "is_multibuy": multi, "min_qualifying_qty": qty,
             "multibuy_desc": offer_text if multi else None, "multibuy_effective_unit_eur": effective,
-            "discount_desc": offer_text, "bonus_start_date": None, "bonus_end_date": None,
-            "bonus_period_desc": None, "upcoming_bonus": None, "ean": None, "abv": None,
-            "origin": card.get("country"), "image_url": card.get("image"),
+            "discount_desc": offer_text, "image_url": card.get("image"),
             "product_url": BASE + card["href"]}
 
 

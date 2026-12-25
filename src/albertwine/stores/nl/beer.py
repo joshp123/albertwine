@@ -216,9 +216,8 @@ def is_non_beer_noise(title: str, category: str = "") -> bool:
 
 # ---- 1. Dirk van den Broek --------------------------------------------------
 
-def fetch_dirk_beers(store_id: int | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    gateway, api_key, default_store_id = discover_dirk_config()
-    sid = store_id if store_id is not None else default_store_id
+def fetch_dirk_beers() -> list[dict[str, Any]]:
+    gateway, api_key, sid = discover_dirk_config()
     today_nl = amsterdam_today()
     next_week_iso = next_dirk_week_date(today_nl)
 
@@ -246,9 +245,7 @@ def fetch_dirk_beers(store_id: int | None = None) -> tuple[list[dict[str, Any]],
         if item and item.get("productId") is not None:
             products_by_pid[int(item["productId"])] = item
 
-    upcoming_by_pid, upcoming_offers_count = dirk_index_upcoming_offers(
-        data.get("next_offers"), today_nl
-    )
+    upcoming_by_pid = dirk_index_upcoming_offers(data.get("next_offers"), today_nl)
     records: list[dict[str, Any]] = []
     for pid in sorted(products_by_pid):
         item = products_by_pid[pid]
@@ -277,7 +274,6 @@ def fetch_dirk_beers(store_id: int | None = None) -> tuple[list[dict[str, Any]],
         is_mb, min_qty, eff_unit = parse_multibuy_mechanic(sign, regular_price)
 
         price_eur = regular_price
-        promo_price_eur = None
         price_was_eur = None
         is_offer = False
         multibuy_desc = None
@@ -305,13 +301,11 @@ def fetch_dirk_beers(store_id: int | None = None) -> tuple[list[dict[str, Any]],
                     discount_desc = sign
                 else:
                     price_eur = round(raw_offer_price, 2)
-                    promo_price_eur = price_eur
                     price_was_eur = regular_price
                     is_offer = True
                     discount_desc = sign or "ACTIE"
 
         pc, uml, vol_l = parse_beer_pack(packaging, title)
-        eur_per_l = round(price_eur / vol_l, 2) if (vol_l and vol_l > 0) else None
         slug = urllib.parse.quote(title.lower(), safe="")
 
         records.append(
@@ -321,8 +315,6 @@ def fetch_dirk_beers(store_id: int | None = None) -> tuple[list[dict[str, Any]],
                 "title": title,
                 "brand": brand,
                 "category": category,
-                "subcategories": subs,
-                "style_hint": subs[0] if subs else None,
                 "is_alcohol_free": detect_alcohol_free(title, subs),
                 "pack_count": pc,
                 "unit_ml": uml,
@@ -330,12 +322,9 @@ def fetch_dirk_beers(store_id: int | None = None) -> tuple[list[dict[str, Any]],
                 "size": make_pack_label(pc, uml, packaging),
                 "abv": extract_abv_from_text(title, pi.get("subText")),
                 "in_stock": True,
-                "availability": "AVAILABLE",
                 "price_eur": price_eur,
                 "regular_price_eur": regular_price,
-                "promo_price_eur": promo_price_eur,
                 "price_was_eur": price_was_eur,
-                "eur_per_litre": eur_per_l,
                 "is_offer": is_offer,
                 "is_online_only": False,
                 "is_multibuy": bool(multibuy_desc),
@@ -346,25 +335,18 @@ def fetch_dirk_beers(store_id: int | None = None) -> tuple[list[dict[str, Any]],
                 "bonus_start_date": bonus_start,
                 "bonus_end_date": bonus_end,
                 "upcoming_bonus": upcoming,
-                "ean": None,
                 "image_url": build_dirk_image_url(pi.get("image")),
                 "product_url": f"https://www.dirk.nl/boodschappen/dranken-sap-koffie-thee/bier/{slug}/{pid}",
-                "_raw": item,
             }
         )
 
-    return records, {
-        "store_id": sid,
-        "count": len(records),
-        "next_week_query_date": next_week_iso,
-        "upcoming_offers_count": upcoming_offers_count,
-    }
+    return records
 
 
 # ---- 2. Jumbo ---------------------------------------------------------------
 
-def fetch_jumbo_beers(delay: float = 0.04) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    reported, prods = jumbo_crawl_category("bier-en-wijn/bier/", delay=delay)
+def fetch_jumbo_beers() -> list[dict[str, Any]]:
+    prods = jumbo_crawl_category("bier-en-wijn/bier/", delay=0.04)
     today_nl = amsterdam_today()
     records: list[dict[str, Any]] = []
 
@@ -384,7 +366,6 @@ def fetch_jumbo_beers(delay: float = 0.04) -> tuple[list[dict[str, Any]], dict[s
         price_eur = promo["price_eur"]
         size = (p.get("subtitle") or "").strip() or None
         pc, uml, vol_l = parse_beer_pack(size, title)
-        eur_per_l = round(price_eur / vol_l, 2) if (vol_l and vol_l > 0) else None
 
         avail_block = p.get("availability") or {}
         avail_code = avail_block.get("availability") or ("AVAILABLE" if avail_block.get("isAvailable", True) else "UNAVAILABLE")
@@ -401,8 +382,6 @@ def fetch_jumbo_beers(delay: float = 0.04) -> tuple[list[dict[str, Any]], dict[s
                 "title": title,
                 "brand": brand,
                 "category": "Bier en wijn / Bier",
-                "subcategories": [],
-                "style_hint": None,
                 "is_alcohol_free": detect_alcohol_free(title, None),
                 "pack_count": pc,
                 "unit_ml": uml,
@@ -410,12 +389,9 @@ def fetch_jumbo_beers(delay: float = 0.04) -> tuple[list[dict[str, Any]], dict[s
                 "size": make_pack_label(pc, uml, size),
                 "abv": extract_abv_from_text(title),
                 "in_stock": in_stock,
-                "availability": avail_code,
                 "price_eur": price_eur,
                 "regular_price_eur": regular_price,
-                "promo_price_eur": promo["promo_price_eur"],
                 "price_was_eur": promo["price_was_eur"],
-                "eur_per_litre": eur_per_l,
                 "is_offer": promo["is_offer"],
                 "is_online_only": False,
                 "is_multibuy": promo["is_multibuy"],
@@ -426,19 +402,17 @@ def fetch_jumbo_beers(delay: float = 0.04) -> tuple[list[dict[str, Any]], dict[s
                 "bonus_start_date": promo["bonus_start_date"],
                 "bonus_end_date": promo["bonus_end_date"],
                 "upcoming_bonus": promo["upcoming_bonus"],
-                "ean": None,
                 "image_url": p.get("image"),
                 "product_url": product_url,
-                "_raw": p,
             }
         )
 
-    return records, {"reported_total": reported, "count": len(records)}
+    return records
 
 
 # ---- 3. Picnic --------------------------------------------------------------
 
-def fetch_picnic_beers(token: str, delay_s: float = 0.25) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def fetch_picnic_beers(token: str) -> list[dict[str, Any]]:
     by_sku: dict[str, dict[str, Any]] = {}
     for hint, cat_id, label in PICNIC_BEER_CATEGORIES:
         tree = picnic_api_get(f"/pages/L2-category-page-root?category_id={cat_id}", token)
@@ -449,14 +423,11 @@ def fetch_picnic_beers(token: str, delay_s: float = 0.25) -> tuple[list[dict[str
             sku = item["sku"]
             raw_unit = str((item.get("_raw") or {}).get("unit_quantity") or item.get("size") or "")
             pc, uml, vol_l = parse_beer_pack(raw_unit, item["title"])
-            eur_per_l = round(item["price_eur"] / vol_l, 2) if (vol_l and vol_l > 0) else None
             is_af = (hint == "non_alcoholic") or detect_alcohol_free(item["title"], [label])
 
             if sku in by_sku:
                 if is_af:
                     by_sku[sku]["is_alcohol_free"] = True
-                if label not in by_sku[sku]["subcategories"]:
-                    by_sku[sku]["subcategories"].append(label)
                 continue
 
             by_sku[sku] = {
@@ -465,8 +436,6 @@ def fetch_picnic_beers(token: str, delay_s: float = 0.25) -> tuple[list[dict[str
                 "title": item["title"],
                 "brand": item.get("brand"),
                 "category": f"Bier / {label}",
-                "subcategories": [label],
-                "style_hint": label,
                 "is_alcohol_free": is_af,
                 "pack_count": pc,
                 "unit_ml": uml,
@@ -474,12 +443,9 @@ def fetch_picnic_beers(token: str, delay_s: float = 0.25) -> tuple[list[dict[str
                 "size": make_pack_label(pc, uml, raw_unit),
                 "abv": extract_abv_from_text(item["title"]),
                 "in_stock": True,
-                "availability": "app_only",
                 "price_eur": item["price_eur"],
                 "regular_price_eur": item["regular_price_eur"],
-                "promo_price_eur": item.get("promo_price_eur"),
                 "price_was_eur": item.get("price_was_eur"),
-                "eur_per_litre": eur_per_l,
                 "is_offer": bool(item.get("is_offer")),
                 "is_online_only": True,
                 "is_multibuy": bool(item.get("is_multibuy")),
@@ -487,24 +453,17 @@ def fetch_picnic_beers(token: str, delay_s: float = 0.25) -> tuple[list[dict[str
                 "multibuy_desc": item.get("multibuy_desc"),
                 "multibuy_effective_unit_eur": item.get("multibuy_effective_unit_eur"),
                 "discount_desc": item.get("discount_desc"),
-                "bonus_start_date": None,
-                "bonus_end_date": None,
-                "upcoming_bonus": None,
-                "ean": None,
                 "image_url": item.get("image_url"),
                 "product_url": item.get("product_url"),
-                "_raw": item.get("_raw"),
             }
-        if delay_s > 0:
-            time.sleep(delay_s)
+        time.sleep(0.25)
 
-    records = sorted(by_sku.values(), key=lambda r: (r["title"].lower(), r["sku"]))
-    return records, {"count": len(records)}
+    return list(by_sku.values())
 
 
 # ---- 4. Lidl NL -------------------------------------------------------------
 
-def fetch_lidl_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def fetch_lidl_beers() -> list[dict[str, Any]]:
     raw = http_request(
         "https://www.lidl.nl/q/api/search?assortment=NL&locale=nl_NL&version=v2.0.0&category.id=10096268&offset=0&fetchsize=120",
         headers={"Accept": "application/mindshift.search+json;version=2"},
@@ -528,7 +487,6 @@ def fetch_lidl_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
 
         pkg_text = ((pblock.get("packaging") or {}).get("text") or "").strip()
         pc, uml, vol_l = parse_beer_pack(pkg_text, title)
-        eur_per_l = round(price_eur / vol_l, 2) if (vol_l and vol_l > 0) else None
 
         brand_obj = gb.get("brand") or {}
         brand = (brand_obj.get("name") if isinstance(brand_obj, dict) else brand_obj) or None
@@ -545,8 +503,6 @@ def fetch_lidl_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 "title": title,
                 "brand": brand,
                 "category": "Bier",
-                "subcategories": [],
-                "style_hint": None,
                 "is_alcohol_free": detect_alcohol_free(title, None),
                 "pack_count": pc,
                 "unit_ml": uml,
@@ -554,34 +510,24 @@ def fetch_lidl_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 "size": make_pack_label(pc, uml, pkg_text),
                 "abv": extract_abv_from_text(title),
                 "in_stock": True,
-                "availability": "AVAILABLE",
                 "price_eur": price_eur,
                 "regular_price_eur": regular_eur,
-                "promo_price_eur": price_eur if is_offer else None,
                 "price_was_eur": old_eur,
-                "eur_per_litre": eur_per_l,
                 "is_offer": is_offer,
                 "is_online_only": False,
                 "is_multibuy": False,
                 "min_qualifying_qty": 1,
-                "multibuy_desc": None,
-                "multibuy_effective_unit_eur": None,
                 "discount_desc": (pblock.get("discount") or {}).get("discountText") if isinstance(pblock.get("discount"), dict) else None,
-                "bonus_start_date": None,
-                "bonus_end_date": None,
-                "upcoming_bonus": None,
-                "ean": None,
                 "image_url": img,
                 "product_url": product_url,
-                "_raw": gb,
             }
         )
-    return records, {"num_found": payload.get("numFound"), "count": len(records)}
+    return records
 
 
 # ---- 5. Aldi NL -------------------------------------------------------------
 
-def fetch_aldi_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def fetch_aldi_beers() -> list[dict[str, Any]]:
     html = http_request("https://www.aldi.nl/producten/bier-en-likeuren/bier.html").decode("utf-8", "replace")
     m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
     if not m:
@@ -612,7 +558,6 @@ def fetch_aldi_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
 
         unit = (h.get("salesUnit") or "").strip() or None
         pc, uml, vol_l = parse_beer_pack(unit, title)
-        eur_per_l = round(price_eur / vol_l, 2) if (vol_l and vol_l > 0) else None
 
         img = None
         for a in h.get("assets") or []:
@@ -629,8 +574,6 @@ def fetch_aldi_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 "title": title,
                 "brand": brand,
                 "category": "Bier",
-                "subcategories": h.get("categoryIDs") or [],
-                "style_hint": None,
                 "is_alcohol_free": detect_alcohol_free(title, None),
                 "pack_count": pc,
                 "unit_ml": uml,
@@ -638,29 +581,18 @@ def fetch_aldi_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 "size": make_pack_label(pc, uml, unit),
                 "abv": extract_abv_from_text(title, h.get("shortDescription")),
                 "in_stock": bool(h.get("isAvailable", True)),
-                "availability": "AVAILABLE" if h.get("isAvailable", True) else "UNAVAILABLE",
                 "price_eur": price_eur,
                 "regular_price_eur": regular_eur,
-                "promo_price_eur": price_eur if is_offer else None,
                 "price_was_eur": was_eur,
-                "eur_per_litre": eur_per_l,
                 "is_offer": is_offer,
                 "is_online_only": False,
                 "is_multibuy": False,
                 "min_qualifying_qty": 1,
-                "multibuy_desc": None,
-                "multibuy_effective_unit_eur": None,
-                "discount_desc": None,
-                "bonus_start_date": None,
-                "bonus_end_date": None,
-                "upcoming_bonus": None,
-                "ean": None,
                 "image_url": img,
                 "product_url": product_url,
-                "_raw": h,
             }
         )
-    return records, {"total_hits": len(hits), "priced_count": len(records)}
+    return records
 
 
 # ---- 6. BeerRepublic (NL Craft Specialist) ----------------------------------
@@ -696,7 +628,7 @@ def _fetch_br_meta(handle: str) -> tuple[float | None, int | None]:
 
 def fetch_beerrepublic_beers(
     cached: dict[str, tuple[float | None, int | None]],
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+) -> list[dict[str, Any]]:
     prods: list[dict[str, Any]] = []
 
     def _fetch_shopify_page(pg: int) -> list[dict[str, Any]]:
@@ -748,7 +680,6 @@ def fetch_beerrepublic_beers(
         is_offer = was_eur is not None
 
         handle = p.get("handle") or ""
-        tags = p.get("tags") or []
         title = f"{vendor} {raw_title}".strip() if (vendor and vendor.lower() not in raw_title.lower()) else raw_title
         img = (p.get("images") or [{}])[0].get("src")
 
@@ -760,14 +691,12 @@ def fetch_beerrepublic_beers(
                 "raw_title": raw_title,
                 "title": title,
                 "ptype": ptype,
-                "tags": tags,
                 "price_eur": price_eur,
                 "regular_eur": regular_eur,
                 "was_eur": was_eur,
                 "is_offer": is_offer,
                 "image_url": img,
                 "product_url": f"https://beerrepublic.eu/products/{handle}" if handle else "https://beerrepublic.eu/",
-                "_raw": p,
             }
         )
         if sku not in cached:
@@ -799,7 +728,6 @@ def fetch_beerrepublic_beers(
             pc, uml, vol_l = parse_beer_pack(c["raw_title"])
         else:
             vol_l = round(uml / 1000.0, 4)
-        eur_per_l = round(c["price_eur"] / vol_l, 2) if (vol_l and vol_l > 0) else None
         is_af = (abv is not None and abv <= 0.55) or detect_alcohol_free(c["title"], [c["ptype"]])
 
         records.append(
@@ -809,8 +737,6 @@ def fetch_beerrepublic_beers(
                 "title": c["title"],
                 "brand": c["vendor"],
                 "category": f"BeerRepublic / {c['ptype']}",
-                "subcategories": [c["ptype"]],
-                "style_hint": c["ptype"],
                 "is_alcohol_free": is_af,
                 "pack_count": pc,
                 "unit_ml": uml,
@@ -818,31 +744,20 @@ def fetch_beerrepublic_beers(
                 "size": make_pack_label(pc, uml, ""),
                 "abv": abv,
                 "in_stock": True,
-                "availability": "AVAILABLE",
                 "price_eur": c["price_eur"],
                 "regular_price_eur": c["regular_eur"],
-                "promo_price_eur": c["price_eur"] if c["is_offer"] else None,
                 "price_was_eur": c["was_eur"],
-                "eur_per_litre": eur_per_l,
                 "is_offer": c["is_offer"],
                 "is_online_only": True,
                 "is_multibuy": False,
                 "min_qualifying_qty": 1,
-                "multibuy_desc": None,
-                "multibuy_effective_unit_eur": None,
                 "discount_desc": f"−{round((1 - c['price_eur']/c['was_eur'])*100)}%" if c["was_eur"] else None,
-                "bonus_start_date": None,
-                "bonus_end_date": None,
-                "upcoming_bonus": None,
-                "ean": None,
                 "image_url": c["image_url"],
                 "product_url": c["product_url"],
-                "_raw": c["_raw"],
             }
         )
 
-    with_vol = sum(1 for r in records if r["volume_l"])
-    return records, {"total_shopify_products": len(prods), "in_stock_singles": len(records), "with_volume": with_vol, "newly_enriched": len(to_enrich)}
+    return records
 
 
 # ---- 6b. HANOS (Wholesale, 100% public Algolia + OCC prices incl. BTW) ------
@@ -895,12 +810,12 @@ def parse_hanos_beer_pack(hit: dict[str, Any]) -> tuple[int, int | None, float |
     return pc, uml, vol_l, is_keg
 
 
-def fetch_hanos_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def fetch_hanos_beers() -> list[dict[str, Any]]:
     hits_by_code: dict[str, dict[str, Any]] = {}
     hint_by_code: dict[str, str] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(HANOS_BEER_FACETS))) as ex:
         facet_results = list(
-            ex.map(lambda lf: (lf[0], hanos_fetch_algolia_filter([f"allCategoryNamesAndCodes:{lf[1]}"])[1]), HANOS_BEER_FACETS)
+            ex.map(lambda lf: (lf[0], hanos_fetch_algolia_filter([f"allCategoryNamesAndCodes:{lf[1]}"])), HANOS_BEER_FACETS)
         )
     for label, hits in facet_results:
         for h in hits:
@@ -910,11 +825,9 @@ def fetch_hanos_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 hint_by_code[code] = label
 
     all_codes = sorted(hits_by_code)
-    prices_by_code = hanos_fetch_all_prices(all_codes, batch_size=50, workers=10, delay=0.0)
+    prices_by_code = hanos_fetch_all_prices(all_codes)
     today_nl = amsterdam_today()
     records: list[dict[str, Any]] = []
-    skipped_keg = 0
-    skipped_no_price = 0
 
     for code in all_codes:
         hit = hits_by_code[code]
@@ -923,11 +836,9 @@ def fetch_hanos_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             continue
         pc, uml, vol_l, is_keg = parse_hanos_beer_pack(hit)
         if is_keg:
-            skipped_keg += 1
             continue
         price_item = prices_by_code.get(code)
         if not price_item:
-            skipped_no_price += 1
             continue
 
         label = hint_by_code[code]
@@ -939,11 +850,9 @@ def fetch_hanos_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         vat_rate = 0.09 if is_af else 0.21
         pricing = extract_hanos_pricing(price_item, vat_rate, today_nl)
         if not pricing:
-            skipped_no_price += 1
             continue
 
         price_eur = pricing["price_eur"]
-        eur_per_l = round(price_eur / vol_l, 2) if (vol_l and vol_l > 0) else None
         non_orderable = bool(price_item.get("nonOrderableProduct"))
         brand = extract_hanos_brand(hit)
         pu_clean = re.sub(r"^per\s+", "", (hit.get("priceUnit") or "").strip(), flags=re.I)
@@ -955,8 +864,6 @@ def fetch_hanos_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 "title": title,
                 "brand": brand,
                 "category": f"HANOS / {label}",
-                "subcategories": [label],
-                "style_hint": label,
                 "is_alcohol_free": is_af,
                 "pack_count": pc,
                 "unit_ml": uml,
@@ -964,12 +871,9 @@ def fetch_hanos_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 "size": make_pack_label(pc, uml, pu_clean),
                 "abv": abv,
                 "in_stock": not non_orderable,
-                "availability": "UNAVAILABLE" if non_orderable else "AVAILABLE",
                 "price_eur": price_eur,
                 "regular_price_eur": pricing["regular_price_eur"],
-                "promo_price_eur": pricing["promo_price_eur"],
                 "price_was_eur": pricing["price_was_eur"],
-                "eur_per_litre": eur_per_l,
                 "is_offer": pricing["is_offer"],
                 "is_online_only": False,
                 "is_multibuy": pricing["is_multibuy"],
@@ -980,20 +884,12 @@ def fetch_hanos_beers() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 "bonus_start_date": pricing["bonus_start_date"],
                 "bonus_end_date": pricing["bonus_end_date"],
                 "upcoming_bonus": pricing["upcoming_bonus"],
-                "ean": None,
                 "image_url": extract_hanos_image(hit),
                 "product_url": build_hanos_product_url(hit, code),
-                "_raw": {"algolia": hit, "price": price_item, "vat_rate": vat_rate},
             }
         )
 
-    return records, {
-        "algolia_codes": len(all_codes),
-        "prices_returned": len(prices_by_code),
-        "count": len(records),
-        "skipped_kegs": skipped_keg,
-        "skipped_no_price": skipped_no_price,
-    }
+    return records
 
 
 # ---- 7. Drankdozijn ---------------------------------------------------------
@@ -1011,9 +907,8 @@ def _nuxt_resolve(arr: list[Any], idx: int, depth: int = 0) -> Any:
     return v
 
 
-def fetch_drankdozijn_beers(max_pages: int = 20) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def fetch_drankdozijn_beers() -> list[dict[str, Any]]:
     by_sku: dict[str, dict[str, Any]] = {}
-    pages_fetched = 0
 
     def _fetch_dd_page(pg: int) -> list[dict[str, Any]] | None:
         url = "https://drankdozijn.nl/groep/bier" if pg == 1 else f"https://drankdozijn.nl/groep/bier?pagina={pg}"
@@ -1032,8 +927,8 @@ def fetch_drankdozijn_beers(max_pages: int = 20) -> tuple[list[dict[str, Any]], 
         return out
 
     batch_size = 6
-    for start in range(1, max_pages + 1, batch_size):
-        pages = list(range(start, min(max_pages + 1, start + batch_size)))
+    for start in range(1, 21, batch_size):
+        pages = list(range(start, min(21, start + batch_size)))
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(pages)) as ex:
             batch_results = list(ex.map(_fetch_dd_page, pages))
         done = False
@@ -1064,7 +959,6 @@ def fetch_drankdozijn_beers(max_pages: int = 20) -> tuple[list[dict[str, Any]], 
                     m_box = re.search(r"\b(\d+)\s*x\s*(\d+(?:[.,]\d+)?)\s*(cl|ml|l)\b", f"{desc} {p.get('alias') or ''}".lower())
                     if m_box:
                         pc, uml, vol_l = parse_beer_pack(m_box.group(0))
-                eur_per_l = round(price_eur / vol_l, 2) if (vol_l and vol_l > 0) else None
                 brand = (p.get("brandDescription") or "").strip() or None
                 imgs = p.get("images") or []
                 img = f"https://img.drankdozijn.nl/f_auto,q_auto,w_360/{imgs[0]}" if imgs and isinstance(imgs[0], str) else None
@@ -1077,8 +971,6 @@ def fetch_drankdozijn_beers(max_pages: int = 20) -> tuple[list[dict[str, Any]], 
                     "title": desc,
                     "brand": brand,
                     "category": "Drankdozijn / Bier",
-                    "subcategories": [],
-                    "style_hint": None,
                     "is_alcohol_free": detect_alcohol_free(desc, None),
                     "pack_count": pc,
                     "unit_ml": uml,
@@ -1086,62 +978,21 @@ def fetch_drankdozijn_beers(max_pages: int = 20) -> tuple[list[dict[str, Any]], 
                     "size": make_pack_label(pc, uml, vol_str),
                     "abv": extract_abv_from_text(desc),
                     "in_stock": in_stock,
-                    "availability": str(p.get("availability") or "unknown"),
                     "price_eur": price_eur,
                     "regular_price_eur": regular_eur,
-                    "promo_price_eur": price_eur if has_sale else None,
                     "price_was_eur": was_eur,
-                    "eur_per_litre": eur_per_l,
                     "is_offer": has_sale,
                     "is_online_only": True,
                     "is_multibuy": False,
                     "min_qualifying_qty": 1,
-                    "multibuy_desc": None,
-                    "multibuy_effective_unit_eur": None,
                     "discount_desc": (p.get("saleTextOne") or "").strip() or (f"−{round((1 - price_eur/was_eur)*100)}%" if was_eur else None),
-                    "bonus_start_date": None,
-                    "bonus_end_date": None,
-                    "upcoming_bonus": None,
-                    "ean": None,
                     "image_url": img,
                     "product_url": f"https://drankdozijn.nl/artikel/{alias}" if alias else "https://drankdozijn.nl/groep/bier",
-                    "_raw": p,
                 }
-            pages_fetched += 1
             if page_new == 0:
                 done = True
                 break
         if done:
             break
 
-    records = sorted(by_sku.values(), key=lambda r: (r["title"].lower(), r["sku"]))
-    return records, {"pages_fetched": pages_fetched, "count": len(records), "in_stock": sum(1 for r in records if r["in_stock"])}
-
-
-def run_store(
-    store: str,
-    *,
-    picnic_token: str | None,
-    cached_br: dict[str, tuple[float | None, int | None]],
-) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
-    if store == "dirk":
-        recs, meta = fetch_dirk_beers()
-    elif store == "jumbo":
-        recs, meta = fetch_jumbo_beers()
-    elif store == "picnic":
-        if not picnic_token:
-            raise RuntimeError("No Picnic token available")
-        recs, meta = fetch_picnic_beers(picnic_token)
-    elif store == "lidl":
-        recs, meta = fetch_lidl_beers()
-    elif store == "aldi":
-        recs, meta = fetch_aldi_beers()
-    elif store == "hanos":
-        recs, meta = fetch_hanos_beers()
-    elif store == "beerrepublic":
-        recs, meta = fetch_beerrepublic_beers(cached_br)
-    elif store == "drankdozijn":
-        recs, meta = fetch_drankdozijn_beers()
-    else:
-        raise ValueError(f"Unknown store: {store}")
-    return store, recs, meta
+    return list(by_sku.values())

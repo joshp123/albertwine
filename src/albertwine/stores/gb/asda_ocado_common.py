@@ -1,4 +1,4 @@
-"""Normalize Asda and Ocado listing captures."""
+"""Turn raw Asda and Ocado rows into normalized listings."""
 import re
 
 AMOUNT = r"(\d+(?:\.\d+)?)\s*(ml|cl|litres?|lt|l)\b"
@@ -55,21 +55,13 @@ def normalize(store, raw):
         "origin": details.get("origin") or None, "brewer": details.get("brewer") or None,
         "in_stock": raw["in_stock"], "price_gbp": price, "regular_price_gbp": previous or price,
         "price_was_gbp": previous,
-        "gbp_per_litre": round(price / volume, 2) if volume else number(raw.get("retailer_per_litre")),
         "is_offer": bool(previous or raw.get("offer")), "discount_desc": raw.get("offer") or None,
         "image_url": details.get("image") or raw.get("image") or None,
         "product_url": details.get("url") or raw.get("url") or None,
     }
 
 
-def normalize_capture(store, capture):
-    unique = {}
-    meta = dict(capture["meta"])
-    for raw in capture["rows"]:
-        if error := raw.get("details", {}).get("error"):
-            meta.setdefault("detail_errors", {})[raw["sku"]] = error
-        unique[raw["sku"]] = normalize(store, raw)
-    if not unique:
+def normalize_rows(store, rows):
+    if not rows:
         raise RuntimeError(f"{store}: empty catalogue")
-    beers = list(unique.values())
-    return beers, {**meta, "sku_count": len(beers)}
+    return list({raw["sku"]: normalize(store, raw) for raw in rows}.values())

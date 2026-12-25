@@ -90,12 +90,11 @@ def is_non_wine_item(title: str) -> bool:
     return any(re.search(pat, low) for pat in NON_WINE_PATTERNS)
 
 
-def fetch_vomar_wines() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def fetch_vomar_wines() -> list[dict[str, Any]]:
     page_html = _fetch_html(VOMAR_WIJN_URL)
     cards = re.findall(r'<div class="col-md-4 product"[^>]*>(.*?)</a></div>', page_html, re.S)
 
     records_by_sku: dict[str, dict[str, Any]] = {}
-    skipped_non_wine = 0
 
     for card in cards:
         m_href = re.search(r'<a\s+href="(/producten/[^"]+)"', card)
@@ -113,7 +112,6 @@ def fetch_vomar_wines() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             continue
 
         if is_non_wine_item(title):
-            skipped_non_wine += 1
             continue
 
         m_size = re.search(r"</p>\s*<span[^>]*>(.*?)</span>", card, re.S)
@@ -151,8 +149,6 @@ def fetch_vomar_wines() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                     subcats.append(al)
 
         vol_ml, is_multipack = parse_volume_ml(size, title)
-        is_standard_75cl = bool(vol_ml is not None and 700 <= vol_ml <= 760 and not is_multipack)
-        price_per_75cl = round(price_eur * 750.0 / vol_ml, 2) if vol_ml else None
         is_af = detect_alcohol_free(title, subcats)
         wtype = infer_wine_type("Wijn", subcats, title)
 
@@ -160,49 +156,20 @@ def fetch_vomar_wines() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "store": "vomar",
             "sku": sku,
             "title": title,
-            "brand": None,
             "category": "Wijnen, port & sherry's",
-            "subcategories": subcats,
             "wine_type": wtype,
             "is_alcohol_free": is_af,
             "is_multipack": is_multipack,
             "size": size,
             "volume_ml": vol_ml,
-            "is_standard_75cl": is_standard_75cl,
             "in_stock": True,
-            "availability": "AVAILABLE",
             "price_eur": price_eur,
             "regular_price_eur": price_eur,
-            "promo_price_eur": None,
-            "price_was_eur": None,
-            "price_per_75cl_eur": price_per_75cl,
             "is_offer": False,
             "is_multibuy": False,
             "min_qualifying_qty": 1,
-            "multibuy_desc": None,
-            "multibuy_effective_unit_eur": None,
-            "discount_desc": None,
-            "bonus_start_date": None,
-            "bonus_end_date": None,
-            "bonus_period_desc": None,
-            "upcoming_bonus": None,
-            "ean": None,
-            "abv": None,
-            "origin": None,
             "image_url": image_url,
             "product_url": product_url,
-            "_raw": {
-                "sku": sku,
-                "title": title,
-                "size": size,
-                "labels": subcats,
-            },
         }
 
-    records = [records_by_sku[k] for k in sorted(records_by_sku)]
-    meta = {
-        "source_url": VOMAR_WIJN_URL,
-        "total_cards_on_page": len(cards),
-        "skipped_non_wine": skipped_non_wine,
-    }
-    return records, meta
+    return [records_by_sku[k] for k in sorted(records_by_sku)]

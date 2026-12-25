@@ -24,7 +24,6 @@ STORE = "ms_uk"
 BASE = "https://www.marksandspencer.com"
 AISLE = f"{BASE}/food/l/drinks/alcoholic-drinks"
 IMAGE = "https://assets.digitalcontent.marksandspencer.app/image/upload/w_420,q_auto,f_auto/"
-POSTCODE = "SE1 7ND"
 FOODHALL = "SOUTHBANK PLACE"
 STORE_ID = "919"
 STORE_COOKIE_VAL = quote(json.dumps({"id": STORE_ID, "name": FOODHALL}, separators=(",", ":")))
@@ -138,13 +137,10 @@ def _normalize_from_parts(
 
 def collect(
     *,
-    executable_path: str | None = None,
-    channel: str | None = None,
     cached_records: dict[str, dict[str, Any]] | None = None,
     workers: int = 2,
     daily_refresh: bool = True,
-) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, tuple[dict[str, Any], str]], list[dict[str, Any]]]:
-    del executable_path, channel  # no browser needed
+) -> list[dict[str, Any]]:
     tls = threading.local()
 
     def _sess() -> cffi_requests.Session:
@@ -211,7 +207,6 @@ def collect(
                 for pg in sorted(pmap):
                     pages_by_path[path].append(pmap[pg])
 
-    categories: dict[str, int] = {}
     unique: dict[str, tuple[dict[str, Any], str]] = {}
     for category, path in cat_specs:
         products: dict[str, dict[str, Any]] = {}
@@ -223,7 +218,6 @@ def collect(
                     products[product["id"]] = product
         if len(products) != total:
             raise RuntimeError(f"{path}: found {len(products)} of {total} products")
-        categories[path] = total
         for sku, product in products.items():
             if sku not in unique or (not unique[sku][0].get("price") and product.get("price")):
                 unique[sku] = (product, category)
@@ -279,8 +273,6 @@ def collect(
                 row["pack_count"] = prev["pack_count"]
                 row["unit_ml"] = prev["unit_ml"]
                 row["volume_l"] = prev.get("volume_l")
-                if row.get("volume_l") and row.get("price_gbp") is not None:
-                    row["gbp_per_litre"] = round(row["price_gbp"] / row["volume_l"], 2)
             cached_rows[sku] = row
             rows_by_sku[sku] = row
             if abv is None or not origin:
@@ -306,10 +298,6 @@ def collect(
 
     def _fetch_pdp(item: tuple[str, dict[str, Any], str]) -> tuple[str, dict[str, Any]]:
         sku, product, category = item
-        if throttled.is_set():
-            if sku in cached_rows:
-                return sku, cached_rows[sku]
-            raise RuntimeError(f"M&S PDP fetch aborted after throttle for {sku}")
         time.sleep(0.15)
         if throttled.is_set():
             if sku in cached_rows:
@@ -345,31 +333,6 @@ def collect(
 
     if need_pdp:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(need_pdp)))) as pool:
-            futs = {pool.submit(_fetch_pdp, item): item[0] for item in need_pdp}
-            first_err: Exception | None = None
-            for fut in concurrent.futures.as_completed(futs):
-                sku = futs[fut]
-                if fut.cancelled():
-                    if sku in cached_rows:
-                        rows_by_sku[sku] = cached_rows[sku]
-                    elif first_err is None:
-                        first_err = RuntimeError(f"M&S PDP fetch aborted after throttle for {sku}")
-                    continue
-                try:
-                    res_sku, row = fut.result()
-                    rows_by_sku[res_sku] = row
-                except Exception as exc:
-                    if first_err is None:
-                        first_err = exc
-                if throttled.is_set():
-                    for pending in futs:
-                        pending.cancel()
-            if first_err is not None:
-                raise first_err
+            rows_by_sku.update(pool.map(_fetch_pdp, need_pdp))
 
-    beers: list[dict[str, Any]] = []
-    unpriced: list[dict[str, Any]] = []
-    for sku in unique:
-        row = rows_by_sku[sku]
-        (beers if row["price_gbp"] is not None else unpriced).append(row)
-    return beers, categories, unique, unpriced
+    return [rows_by_sku[sku] for sku in unique if rows_by_sku[sku]["price_gbp"] is not None]

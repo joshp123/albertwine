@@ -90,7 +90,6 @@ def normalized(*, store, sku, title, brand, category, size, abv, origin, brewer,
         "pack_count": count, "unit_ml": ml, "volume_l": litres, "size": size,
         "abv": abv, "origin": origin, "brewer": brewer, "in_stock": in_stock,
         "price_gbp": price, "regular_price_gbp": regular, "price_was_gbp": was,
-        "gbp_per_litre": round(price / litres, 2) if litres and price is not None else None,
         "is_offer": bool(offer or was), "discount_desc": offer,
         "image_url": image, "product_url": url,
     }

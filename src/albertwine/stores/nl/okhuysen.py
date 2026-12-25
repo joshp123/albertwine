@@ -10,14 +10,12 @@ category/brand from the page's GA4 item payload.
 from __future__ import annotations
 
 import concurrent.futures
-import gzip
 import html as html_mod
 import json
 import re
 from typing import Any
 
 from albertwine.stores.common import (
-    USER_AGENT,
     detect_alcohol_free,
     http_request,
     infer_wine_type,
@@ -38,20 +36,6 @@ TYPE_CLASS_MAP = {
     "fortified": "fortified",
     "port": "fortified",
 }
-
-
-def _fetch_html(url: str, timeout: int = 25) -> str:
-    raw = http_request(
-        url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
-        },
-        timeout=timeout,
-    )
-    if raw[:2] == b"\x1f\x8b":
-        raw = gzip.decompress(raw)
-    return raw.decode("utf-8", errors="replace")
 
 
 def parse_ga4_items(page_html: str) -> dict[str, dict[str, Any]]:
@@ -165,12 +149,6 @@ def parse_okhuysen_page(page_html: str) -> tuple[list[dict[str, Any]], int]:
         status_badges = [b for b in status_badges if b]
         low_status = " ".join(status_badges).lower()
         in_stock = not any(k in low_status for k in ("uitverkocht", "niet op voorraad", "tijdelijk uitverkocht"))
-        if not in_stock:
-            availability = "OUT_OF_STOCK"
-        elif "voorverkoop" in low_status or "intekening" in low_status:
-            availability = "PRESALE"
-        else:
-            availability = "AVAILABLE"
 
         # Price parsing from HTML card
         m_num = re.search(r'<span class="price__numbers"[^>]*>\s*(\d+)\s*</span>', chunk)
@@ -198,7 +176,6 @@ def parse_okhuysen_page(page_html: str) -> tuple[list[dict[str, Any]], int]:
                 regular_price = cand_reg
 
         is_offer = regular_price > price_eur
-        promo_price_eur = price_eur if is_offer else None
         price_was_eur = regular_price if is_offer else None
         discount_desc = None
         if is_offer:
@@ -221,9 +198,6 @@ def parse_okhuysen_page(page_html: str) -> tuple[list[dict[str, Any]], int]:
             size = f"{unit_bottles} x {size}" if size else f"{unit_bottles} flessen"
         elif price_unit_desc and ("pakket" in low_status or "proefdoos" in title.lower() or "wijnpakket" in title.lower()):
             is_multipack = True
-
-        is_standard_75cl = bool(vol_ml is not None and 720 <= vol_ml <= 760 and not is_multipack)
-        price_per_75cl = round(price_eur * 750.0 / vol_ml, 2) if vol_ml else None
 
         # Category & wine_type from CSS badge + GA4 item_category
         m_type = re.search(r"product-card__type--([a-z0-9_-]+)", chunk)
@@ -249,68 +223,42 @@ def parse_okhuysen_page(page_html: str) -> tuple[list[dict[str, Any]], int]:
                 "title": title,
                 "brand": brand,
                 "category": category,
-                "subcategories": subcats,
                 "wine_type": wtype,
                 "is_alcohol_free": is_af,
                 "is_multipack": is_multipack,
                 "size": size,
                 "volume_ml": vol_ml,
-                "is_standard_75cl": is_standard_75cl,
                 "in_stock": in_stock,
-                "availability": availability,
                 "price_eur": price_eur,
                 "regular_price_eur": regular_price,
-                "promo_price_eur": promo_price_eur,
                 "price_was_eur": price_was_eur,
-                "price_per_75cl_eur": price_per_75cl,
                 "is_offer": is_offer,
                 "is_multibuy": False,
                 "min_qualifying_qty": 1,
-                "multibuy_desc": None,
-                "multibuy_effective_unit_eur": None,
                 "discount_desc": discount_desc,
-                "bonus_start_date": None,
-                "bonus_end_date": None,
-                "bonus_period_desc": None,
-                "upcoming_bonus": None,
-                "ean": None,
-                "abv": None,
-                "origin": None,
                 "image_url": image_url,
                 "product_url": product_url,
-                "_raw": {
-                    "sku": sku,
-                    "type_css": type_css,
-                    "price_unit_desc": price_unit_desc,
-                    "status_badges": status_badges,
-                    "ga4": ga4,
-                },
             }
         )
 
     return records, max_pages
 
 
-def fetch_okhuysen_wines(max_workers: int = 6) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    p1_html = _fetch_html(f"{OKHUYSEN_WIJN_URL}?page=1")
+def fetch_okhuysen_wines() -> list[dict[str, Any]]:
+    p1_html = http_request(f"{OKHUYSEN_WIJN_URL}?page=1").decode("utf-8", errors="replace")
     p1_records, total_pages = parse_okhuysen_page(p1_html)
 
     records_by_sku: dict[str, dict[str, Any]] = {r["sku"]: r for r in p1_records}
 
     if total_pages > 1:
         def fetch_one(page_num: int) -> list[dict[str, Any]]:
-            h = _fetch_html(f"{OKHUYSEN_WIJN_URL}?page={page_num}")
+            h = http_request(f"{OKHUYSEN_WIJN_URL}?page={page_num}").decode("utf-8", errors="replace")
             recs, _ = parse_okhuysen_page(h)
             return recs
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
             for batch in ex.map(fetch_one, range(2, total_pages + 1)):
                 for r in batch:
                     records_by_sku[r["sku"]] = r
 
-    records = [records_by_sku[k] for k in sorted(records_by_sku)]
-    meta = {
-        "base_url": OKHUYSEN_WIJN_URL,
-        "pages_fetched": total_pages,
-    }
-    return records, meta
+    return [records_by_sku[k] for k in sorted(records_by_sku)]

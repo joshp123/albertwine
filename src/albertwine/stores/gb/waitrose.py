@@ -86,12 +86,10 @@ def _normalize_from_parts(
 
 def collect(
     *,
-    browser_name: str | None = None,
     cached_records: dict[str, dict[str, Any]] | None = None,
     workers: int = 2,
     daily_refresh: bool = True,
-) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, tuple[dict[str, Any], str]]]:
-    del browser_name  # no browser needed
+) -> list[dict[str, Any]]:
     tls = threading.local()
 
     def _sess() -> cffi_requests.Session:
@@ -162,22 +160,18 @@ def collect(
         for path, start, result in pool.map(_browse_page, browse_tasks):
             by_path_start.setdefault(path, {})[start] = result
 
-    counts: dict[str, int] = {}
     unique: dict[str, tuple[dict[str, Any], str]] = {}
     for category, path in cat_specs:
         _cat_id, expected = discovered[path]
         products: dict[str, dict[str, Any]] = {}
         for start in sorted(by_path_start.get(path) or {}):
             result = by_path_start[path][start]
-            if not result.get("productsInResultset"):
-                raise RuntimeError(f"Waitrose {path} empty page at offset {start}")
             for component in result.get("componentsAndProducts") or []:
                 product = component.get("searchProduct")
                 if product and not product.get("sponsored"):
                     products[product["lineNumber"]] = product
         if len(products) < expected - 5:
             raise RuntimeError(f"{path}: found {len(products)} of {expected} products")
-        counts[path] = len(products)
         for sku, product in products.items():
             unique.setdefault(sku, (product, category))
 
@@ -236,10 +230,6 @@ def collect(
 
     def _fetch_pdp(item: tuple[str, dict[str, Any], str]) -> tuple[str, dict[str, Any]]:
         sku, product, category = item
-        if throttled.is_set():
-            if sku in cached_rows:
-                return sku, cached_rows[sku]
-            raise RuntimeError(f"Waitrose PDP fetch aborted after throttle for {sku}")
         time.sleep(0.15)
         if throttled.is_set():
             if sku in cached_rows:
@@ -295,27 +285,6 @@ def collect(
 
     if need_pdp:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(need_pdp)))) as pool:
-            futs = {pool.submit(_fetch_pdp, item): item[0] for item in need_pdp}
-            first_err: Exception | None = None
-            for fut in concurrent.futures.as_completed(futs):
-                sku = futs[fut]
-                if fut.cancelled():
-                    if sku in cached_rows:
-                        rows_by_sku[sku] = cached_rows[sku]
-                    elif first_err is None:
-                        first_err = RuntimeError(f"Waitrose PDP fetch aborted after throttle for {sku}")
-                    continue
-                try:
-                    res_sku, row = fut.result()
-                    rows_by_sku[res_sku] = row
-                except Exception as exc:
-                    if first_err is None:
-                        first_err = exc
-                if throttled.is_set():
-                    for pending in futs:
-                        pending.cancel()
-            if first_err is not None:
-                raise first_err
+            rows_by_sku.update(pool.map(_fetch_pdp, need_pdp))
 
-    beers = [rows_by_sku[sku] for sku in unique if sku not in NON_DRINK_SKUS]
-    return beers, counts, unique
+    return [rows_by_sku[sku] for sku in unique if sku not in NON_DRINK_SKUS]

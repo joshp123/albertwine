@@ -127,20 +127,18 @@ def discover_adobe_config(base_url: str) -> tuple[str, dict[str, str]]:
     return endpoint, headers
 
 
-def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def fetch_adobe_wines(store: str) -> list[dict[str, Any]]:
     if store not in STORES_DOMAINS:
         raise ValueError(f"Unsupported store: {store}")
     base_url = STORES_DOMAINS[store]
     endpoint, headers = discover_adobe_config(base_url)
 
     all_views: dict[str, dict[str, Any]] = {}
-    reported_total = 0
-    page_size = 50
 
     def _fetch_page(pg: int) -> dict[str, Any]:
         raw = http_request(
             endpoint,
-            data=json.dumps({"query": SEARCH_QUERY, "variables": {"page": pg, "pageSize": page_size}}).encode("utf-8"),
+            data=json.dumps({"query": SEARCH_QUERY, "variables": {"page": pg, "pageSize": 50}}).encode("utf-8"),
             headers=headers,
         )
         payload = json.loads(raw.decode("utf-8"))
@@ -149,7 +147,6 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
         return (payload.get("data") or {}).get("productSearch") or {}
 
     ps1 = _fetch_page(1)
-    reported_total = int(ps1.get("total_count") or 0)
     total_pages = int((ps1.get("page_info") or {}).get("total_pages") or 1)
     all_pages = [ps1]
     if total_pages > 1:
@@ -166,7 +163,6 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
                 all_views[sku] = pv
 
     records: list[dict[str, Any]] = []
-    skipped_non_wine = 0
 
     for sku in sorted(all_views):
         pv = all_views[sku]
@@ -187,7 +183,6 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
             or attrs.get("is_event") == "1"
             or any(k in low_title for k in NON_WINE_KEYWORDS)
         ):
-            skipped_non_wine += 1
             continue
 
         # Price extraction
@@ -195,7 +190,6 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
         reg_val = float(((price_obj.get("regular") or {}).get("amount") or {}).get("value") or 0)
         fin_val = float(((price_obj.get("final") or {}).get("amount") or {}).get("value") or 0)
         if (reg_val <= 0 and fin_val <= 0) or fin_val >= 9000 or reg_val >= 9000:
-            skipped_non_wine += 1
             continue
         regular_price = round(reg_val if reg_val > 0 else fin_val, 2)
         final_price = round(fin_val if fin_val > 0 else regular_price, 2)
@@ -207,7 +201,6 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
 
         # If neither color nor pf_type is set and it's not clearly a wine package, skip non-wine
         if not subcats and not any(k in low_title for k in ("wijn", "pakket", "proefdoos", "champagne", "prosecco", "cava", "port", "sherry", "cabernet", "merlot", "chardonnay", "sauvignon", "pinot", "riesling", "syrah", "malbec", "rioja", "bordeaux", "bourgogne")):
-            skipped_non_wine += 1
             continue
 
         # Packaging & volume handling:
@@ -222,9 +215,7 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
             except ValueError:
                 pass
         if single_ml is None:
-            parsed_ml, parsed_mp = parse_volume_ml(None, title)
-            if parsed_ml:
-                single_ml = parsed_ml
+            single_ml = parse_volume_ml(None, title)[0] or None
         if not is_pkg and "magnum" in low_title and (single_ml is None or single_ml == 750):
             single_ml = 1500
 
@@ -262,12 +253,8 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
             vol_ml = 750
             size = "75 cl"
 
-        is_standard_75cl = bool(vol_ml is not None and 700 <= vol_ml <= 760 and not is_multipack)
-        price_per_75cl = round(final_price * 750.0 / vol_ml, 2) if vol_ml else None
-
         # Offers & promotions
         is_offer = final_price < regular_price
-        promo_price_eur = final_price if is_offer else None
         price_was_eur = regular_price if is_offer else None
         discount_desc = None
         if is_offer:
@@ -290,14 +277,9 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
             if not discount_desc:
                 discount_desc = multibuy_desc
 
-        # Metadata: EAN, ABV, origin, vintage, category, alcohol-free
+        # Metadata: EAN, ABV, vintage, category, alcohol-free
         ean = (str(attrs.get("p_ean") or "").strip()) or None
         abv = _parse_abv(str(attrs.get("pf_alcohol") or ""))
-        country = ", ".join(_as_list(attrs.get("pf_country")))
-        region = ", ".join(_as_list(attrs.get("pf_region")))
-        classification = ", ".join(_as_list(attrs.get("pf_classification")))
-        origin_parts = [p for p in (country, region) if p]
-        origin = " - ".join(origin_parts) if origin_parts else (classification or None)
 
         vintage = str(attrs.get("pf_vintage") or "").strip()
         if vintage and re.fullmatch(r"20\d{2}|19\d{2}", vintage) and vintage not in title:
@@ -323,55 +305,27 @@ def fetch_adobe_wines(store: str) -> tuple[list[dict[str, Any]], dict[str, Any]]
                 "store": store,
                 "sku": sku,
                 "title": title_with_vintage,
-                "brand": None,
                 "category": category,
-                "subcategories": subcats,
                 "wine_type": wtype,
                 "is_alcohol_free": is_af,
                 "is_multipack": is_multipack,
                 "size": size,
                 "volume_ml": vol_ml,
-                "is_standard_75cl": is_standard_75cl,
                 "in_stock": in_stock,
-                "availability": "AVAILABLE" if in_stock else "OUT_OF_STOCK",
                 "price_eur": final_price,
                 "regular_price_eur": regular_price,
-                "promo_price_eur": promo_price_eur,
                 "price_was_eur": price_was_eur,
-                "price_per_75cl_eur": price_per_75cl,
                 "is_offer": is_offer,
                 "is_multibuy": is_multibuy,
                 "min_qualifying_qty": min_qty,
                 "multibuy_desc": multibuy_desc,
                 "multibuy_effective_unit_eur": multibuy_eff,
                 "discount_desc": discount_desc,
-                "bonus_start_date": None,
-                "bonus_end_date": None,
-                "bonus_period_desc": None,
-                "upcoming_bonus": None,
                 "ean": ean,
                 "abv": abv,
-                "origin": origin,
                 "image_url": image_url,
                 "product_url": product_url,
-                "_raw": {
-                    "sku": sku,
-                    "is_package": is_pkg,
-                    "bottles_per_case": bpc,
-                    "increment": inc,
-                    "vintage": vintage or None,
-                    "grape": attrs.get("pf_grape"),
-                    "classification": classification or None,
-                    "vivino_id": attrs.get("vivino_id"),
-                    "vivino_rating": attrs.get("vivino_rating"),
-                    "vivino_rating_count": attrs.get("vivino_rating_count"),
-                },
             }
         )
 
-    meta = {
-        "endpoint": endpoint,
-        "reported_total": reported_total,
-        "skipped_non_wine": skipped_non_wine,
-    }
-    return records, meta
+    return records

@@ -80,8 +80,8 @@ def api_get(path: str, token: str) -> dict[str, Any]:
         raise RuntimeError(f"Picnic HTTP {exc.code} on {path}: {body}") from exc
 
 
-def parse_volume_ml(unit_quantity: str, title: str) -> tuple[int | None, bool, bool]:
-    """Return (volume_ml, is_standard_75cl, is_multipack)."""
+def parse_volume_ml(unit_quantity: str, title: str) -> tuple[int | None, bool]:
+    """Return (volume_ml, is_multipack)."""
     text = f"{unit_quantity} {title}".strip()
     m_pack = _MULTIPACK_RE.search(text)
     if m_pack:
@@ -89,20 +89,19 @@ def parse_volume_ml(unit_quantity: str, title: str) -> tuple[int | None, bool, b
         val = float(m_pack.group(2).replace(",", "."))
         unit = m_pack.group(3).lower()
         per = val * (1000 if unit in ("l", "liter") else 10 if unit == "cl" else 1)
-        return int(round(count * per)), False, count > 1
+        return int(round(count * per)), count > 1
 
     m = _VOL_ML_RE.search(unit_quantity) or _VOL_ML_RE.search(title)
     if m:
         val = float(m.group(1).replace(",", "."))
         unit = m.group(2).lower()
         ml = int(round(val * (1000 if unit in ("l", "liter") else 10 if unit == "cl" else 1)))
-        is_75 = (700 <= ml <= 760) and ("doos" not in text.lower()) and ("bag" not in text.lower())
-        return ml, is_75, False
+        return ml, False
 
     lower = text.lower()
     if any(k in lower for k in ("doos", "bag-in-box", "blik", "mini", "piccolo", "magnum")):
-        return None, False, False
-    return 750, True, False
+        return None, False
+    return 750, False
 
 
 def parse_multibuy(promo_text: str, single_price: float) -> tuple[int, float | None]:
@@ -194,7 +193,6 @@ def parse_card(card: dict[str, Any], wine_type: str, subcat_label: str) -> dict[
         brand = m_brand.group(1).strip()
 
     regular_price_eur = price_eur
-    promo_price_eur: float | None = None
     price_was_eur: float | None = None
     is_offer = False
     m_vv = _VAN_VOOR_RE.search(a11y)
@@ -203,7 +201,6 @@ def parse_card(card: dict[str, Any], wine_type: str, subcat_label: str) -> dict[
         now = round(int(m_vv.group(3)) + int(m_vv.group(4)) / 100.0, 2)
         if was > now > 0:
             regular_price_eur = was
-            promo_price_eur = now
             price_was_eur = was
             price_eur = now
             is_offer = True
@@ -231,8 +228,7 @@ def parse_card(card: dict[str, Any], wine_type: str, subcat_label: str) -> dict[
     )
     eff_type = "other" if wine_type == "non_alcoholic" else wine_type
 
-    vol_ml, is_75, is_mp = parse_volume_ml(unit_qty, title)
-    price_per_75 = round(price_eur * 750.0 / vol_ml, 2) if (vol_ml and vol_ml > 0) else price_eur
+    vol_ml, is_mp = parse_volume_ml(unit_qty, title)
 
     return {
         "store": "picnic",
@@ -240,40 +236,28 @@ def parse_card(card: dict[str, Any], wine_type: str, subcat_label: str) -> dict[
         "title": title,
         "brand": brand or None,
         "category": f"Wijn & bubbels / {subcat_label}",
-        "subcategories": [subcat_label],
         "wine_type": eff_type,
         "is_alcohol_free": is_alcohol_free,
         "is_multipack": is_mp,
         "size": unit_qty if _VOL_ML_RE.search(unit_qty) else (f"{vol_ml} ml" if vol_ml else unit_qty),
         "volume_ml": vol_ml,
-        "is_standard_75cl": is_75,
         "in_stock": True,
-        "availability": "app_only",
         "price_eur": price_eur,
         "regular_price_eur": regular_price_eur,
-        "promo_price_eur": promo_price_eur,
         "price_was_eur": price_was_eur,
-        "price_per_75cl_eur": price_per_75,
         "is_offer": is_offer,
         "is_multibuy": is_multibuy,
         "min_qualifying_qty": min_qty,
         "multibuy_desc": multibuy_desc or None,
         "multibuy_effective_unit_eur": multibuy_eff,
         "discount_desc": discount_desc or None,
-        "bonus_start_date": None,
-        "bonus_end_date": None,
-        "bonus_period_desc": None,
-        "upcoming_bonus": None,
-        "ean": None,
-        "abv": None,
-        "origin": None,
         "image_url": image_url,
         "product_url": f"https://picnic.app/nl/link/store/product?id={sku}",
         "_raw": su,
     }
 
 
-def fetch_picnic_wines(token: str, delay_s: float = 0.25) -> list[dict[str, Any]]:
+def fetch_picnic_wines(token: str) -> list[dict[str, Any]]:
     by_sku: dict[str, dict[str, Any]] = {}
     for wine_type, cat_id, subcat_label in WINE_L2_CATEGORIES:
         tree = api_get(f"/pages/L2-category-page-root?category_id={cat_id}", token)
@@ -286,8 +270,5 @@ def fetch_picnic_wines(token: str, delay_s: float = 0.25) -> list[dict[str, Any]
                 by_sku[item["sku"]] = item
             elif wine_type == "non_alcoholic":
                 existing["is_alcohol_free"] = True
-                if subcat_label not in existing["subcategories"]:
-                    existing["subcategories"].append(subcat_label)
-        if delay_s > 0:
-            time.sleep(delay_s)
-    return sorted(by_sku.values(), key=lambda x: (x["wine_type"], x["price_eur"], x["title"]))
+        time.sleep(0.25)
+    return list(by_sku.values())

@@ -16,9 +16,7 @@ VAT (BTW) & case-pricing notes:
     Wijnpakketten, or titles with `(N flessen)`) are priced **per pack/case**.
     Because Colaris stores single-bottle volume in `p_vpe_content` (e.g.
     `0.750000`) and bottle count in `import_bottlespercase` (e.g. `12`), we
-    compute total pack volume `bottle_vol_ml * bottle_count` so
-    `is_multipack = true`, `is_standard_75cl = false`, and `price_per_75cl_eur`
-    reflects the true per-75cl bottle equivalent.
+    compute total pack volume `bottle_vol_ml * bottle_count`.
 """
 
 from __future__ import annotations
@@ -26,7 +24,6 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import re
-import time
 from typing import Any
 
 from albertwine.stores.common import (  # noqa: E402
@@ -42,6 +39,9 @@ from albertwine.stores.common import (  # noqa: E402
 COLARIS_BASE = "https://www.colaris.nl"
 COLARIS_GRAPHQL_URL = f"{COLARIS_BASE}/graphql"
 COLARIS_STORE_CODE = "colaris_nl"
+
+PAGE_SIZE = 50
+MAX_WORKERS = 12
 
 CAT_ALL_WINES = "8346"
 CAT_PAKKETTEN = "9488"
@@ -210,10 +210,8 @@ query ColarisAttrsBySku($skus: [String!]!, $pageSize: Int!) {
 
 
 def colaris_graphql(
-    query: str, variables: dict[str, Any] | None = None, *, delay: float = 0.0
+    query: str, variables: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    if delay > 0:
-        time.sleep(delay)
     payload: dict[str, Any] = {"query": query}
     if variables is not None:
         payload["variables"] = variables
@@ -233,33 +231,21 @@ def colaris_graphql(
     return body["data"]
 
 
-def _fetch_all_categories_parallel(
-    *,
-    query: str,
-    page_size: int,
-    workers: int,
-    delay: float,
-) -> tuple[dict[str, dict[str, Any]], dict[str, int]]:
-    cat_specs = (
-        ("Alle wijnen", CAT_ALL_WINES),
-        ("Wijnpakketten", CAT_PAKKETTEN),
-        ("Sparkling tea", CAT_SPARKLING_TEA),
-    )
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(cat_specs)) as ex:
+def _fetch_all_categories_parallel(*, query: str, workers: int) -> dict[str, dict[str, Any]]:
+    category_ids = (CAT_ALL_WINES, CAT_PAKKETTEN, CAT_SPARKLING_TEA)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(category_ids)) as ex:
         firsts = list(
             ex.map(
-                lambda c: colaris_graphql(query, {"catId": c[1], "pageSize": page_size, "page": 1}, delay=delay),
-                cat_specs,
+                lambda cid: colaris_graphql(query, {"catId": cid, "pageSize": PAGE_SIZE, "page": 1}),
+                category_ids,
             )
         )
 
     pages_by_cat: dict[int, dict[int, list[dict[str, Any]]]] = {}
-    reported_by_cat: dict[str, int] = {}
     extra_tasks: list[tuple[int, str, int]] = []
 
-    for idx, ((label, cid), first_data) in enumerate(zip(cat_specs, firsts)):
+    for idx, (cid, first_data) in enumerate(zip(category_ids, firsts)):
         prods = first_data.get("products") or {}
-        reported_by_cat[label] = int(prods.get("total_count") or 0)
         total_pages = int((prods.get("page_info") or {}).get("total_pages") or 1)
         pages_by_cat[idx] = {1: list(prods.get("items") or [])}
         for p in range(2, total_pages + 1):
@@ -268,7 +254,7 @@ def _fetch_all_categories_parallel(
     if extra_tasks:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(extra_tasks)))) as ex:
             futs = {
-                ex.submit(colaris_graphql, query, {"catId": cid, "pageSize": page_size, "page": p}, delay=delay): (idx, p)
+                ex.submit(colaris_graphql, query, {"catId": cid, "pageSize": PAGE_SIZE, "page": p}): (idx, p)
                 for idx, cid, p in extra_tasks
             }
             for fut in concurrent.futures.as_completed(futs):
@@ -276,32 +262,24 @@ def _fetch_all_categories_parallel(
                 pages_by_cat[idx][p] = list(((fut.result() or {}).get("products") or {}).get("items") or [])
 
     items_by_sku: dict[str, dict[str, Any]] = {}
-    for idx in range(len(cat_specs)):
+    for idx in range(len(category_ids)):
         for p in sorted(pages_by_cat[idx]):
             for it in pages_by_cat[idx][p]:
                 sku = (it.get("sku") or "").strip()
                 if sku and sku not in items_by_sku:
                     items_by_sku[sku] = it
-    return items_by_sku, reported_by_cat
+    return items_by_sku
 
 
-def _fetch_attrs_for_skus(skus: list[str], *, chunk_size: int = 50, workers: int = 8) -> dict[str, dict[str, Any]]:
+def _fetch_attrs_for_skus(skus: list[str], *, workers: int) -> dict[str, dict[str, Any]]:
     if not skus:
         return {}
-    chunks = [skus[i : i + chunk_size] for i in range(0, len(skus), chunk_size)]
+    chunks = [skus[i : i + PAGE_SIZE] for i in range(0, len(skus), PAGE_SIZE)]
     out: dict[str, dict[str, Any]] = {}
 
     def _run(batch: list[str]) -> list[dict[str, Any]]:
         data = colaris_graphql(ATTRS_BY_SKU_QUERY, {"skus": batch, "pageSize": len(batch)})
         return list((data.get("products") or {}).get("items") or [])
-
-    if len(chunks) == 1 or workers <= 1:
-        for ch in chunks:
-            for it in _run(ch):
-                sku = (it.get("sku") or "").strip()
-                if sku:
-                    out[sku] = merge_custom_attrs(it)
-        return out
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(chunks))) as ex:
         for items in ex.map(_run, chunks):
@@ -365,23 +343,12 @@ def parse_abv(val: Any) -> float | None:
         return None
 
 
-def parse_vintage(attrs: dict[str, Any], title: str) -> str | None:
-    v = first_str(attrs.get("pf_vintage"))
-    if v:
-        if re.fullmatch(r"(19|20)\d{2}", v):
-            return v
-        if v.lower() in ("nv", "n.v.", "non vintage", "non-vintage", "geen jaargang"):
-            return "NV"
-    m = re.search(r"\b(19[5-9]\d|20[0-3]\d)\b", title)
-    return m.group(1) if m else None
-
-
 def parse_colaris_volume(
     attrs: dict[str, Any],
     cat_ids: set[int],
     title: str,
-) -> tuple[str | None, int | None, bool, int | None]:
-    """Return (size_display, total_volume_ml, is_multipack, case_bottle_count)."""
+) -> tuple[str | None, int | None, bool]:
+    """Return (size_display, total_volume_ml, is_multipack)."""
     is_pkg_attr = str(attrs.get("p_is_package") or "0") == "1"
     in_pkg_cat = int(CAT_PAKKETTEN) in cat_ids
 
@@ -419,7 +386,7 @@ def parse_colaris_volume(
             if raw_bpc and raw_bpc.isdigit() and int(raw_bpc) > 1:
                 bottles = int(raw_bpc)
         if t_mp and t_vol:
-            return f"{bottles}x{single_ml}ml" if (bottles and single_ml) else None, t_vol, True, bottles
+            return f"{bottles}x{single_ml}ml" if (bottles and single_ml) else None, t_vol, True
         if bottles and single_ml:
             # Colaris inconsistently stores p_vpe_content on packs: some packs store per-bottle
             # volume (e.g. 0.75L for a 12-pack -> 9.0L total) while others already pre-multiply
@@ -432,10 +399,10 @@ def parse_colaris_volume(
             else:
                 total_ml = bottles * single_ml
                 size_disp = f"{bottles} x {vpe_liters:g}L" if vpe_liters else f"{bottles} flessen"
-            return size_disp, total_ml, True, bottles
+            return size_disp, total_ml, True
         if bottles:
-            return f"{bottles} flessen", bottles * 750, True, bottles
-        return "Pakket", single_ml, True, None
+            return f"{bottles} flessen", bottles * 750, True
+        return "Pakket", single_ml, True
 
     # Single-bottle listing
     if single_ml:
@@ -443,9 +410,9 @@ def parse_colaris_volume(
             size_disp = f"{vpe_liters:g}L".replace(".", ",")
         else:
             size_disp = f"{single_ml}ml"
-        return size_disp, single_ml, False, None
+        return size_disp, single_ml, False
 
-    return None, None, False, None
+    return None, None, False
 
 
 def classify_colaris_wine_type(
@@ -467,7 +434,6 @@ def classify_colaris_wine_type(
     if CAT_ROSE in cat_ids or "rosé" in colors or "rose" in colors or any("rosé" in t for t in pf_types):
         return "rose"
     if "dessertwijn" in combined:
-        # Preserve still color for sweet white/red if clear, else "other" like HANOS/Valk Wijn
         if any(k in title.lower() for k in ("port", "sherry", "madeira", "banyuls", "maury")):
             return "fortified"
         return "other"
@@ -516,18 +482,14 @@ def extract_tier_pricing(
 
 def fetch_colaris_wines(
     *,
-    include_fortified: bool = True,
-    page_size: int = 50,
-    workers: int = 12,
-    delay: float = 0.0,
     cached_records: dict[str, dict[str, Any]] | None = None,
     daily_refresh: bool = True,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+) -> list[dict[str, Any]]:
     use_slim = bool(cached_records)
     if use_slim:
         assert cached_records is not None
         # Overlap the known daily revalidation / incomplete-retry attr lookup with
-        # the slim catalogue pagination, keeping total concurrency <= `workers`.
+        # the slim catalogue pagination, keeping total concurrency <= MAX_WORKERS.
         prefetch_skus: list[str] = []
         if daily_refresh:
             pre_inc = [
@@ -550,31 +512,14 @@ def fetch_colaris_wines(
                 )
             )
 
-        attr_workers = min(4, max(1, workers // 4)) if prefetch_skus else 0
-        slim_workers = max(1, workers - attr_workers)
         fetched_attrs: dict[str, dict[str, Any]] = {}
         if prefetch_skus:
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pf_pool:
-                pf_fut = pf_pool.submit(
-                    _fetch_attrs_for_skus,
-                    prefetch_skus,
-                    chunk_size=50,
-                    workers=attr_workers,
-                )
-                items_by_sku, reported_by_cat = _fetch_all_categories_parallel(
-                    query=SLIM_PRODUCTS_QUERY,
-                    page_size=page_size,
-                    workers=slim_workers,
-                    delay=delay,
-                )
+                pf_fut = pf_pool.submit(_fetch_attrs_for_skus, prefetch_skus, workers=3)
+                items_by_sku = _fetch_all_categories_parallel(query=SLIM_PRODUCTS_QUERY, workers=MAX_WORKERS - 3)
                 fetched_attrs.update(pf_fut.result())
         else:
-            items_by_sku, reported_by_cat = _fetch_all_categories_parallel(
-                query=SLIM_PRODUCTS_QUERY,
-                page_size=page_size,
-                workers=workers,
-                delay=delay,
-            )
+            items_by_sku = _fetch_all_categories_parallel(query=SLIM_PRODUCTS_QUERY, workers=MAX_WORKERS)
 
         # Fetch full custom_attributesV2 for any genuinely new or title-changed SKUs
         # not already covered by the overlapped refresh batch.
@@ -594,20 +539,12 @@ def fetch_colaris_wines(
             if (prev is None or prev.get("title") != title) and sku not in fetched_attrs:
                 need_attrs.add(sku)
         if need_attrs:
-            fetched_attrs.update(_fetch_attrs_for_skus(sorted(need_attrs), chunk_size=50, workers=workers))
+            fetched_attrs.update(_fetch_attrs_for_skus(sorted(need_attrs), workers=MAX_WORKERS))
     else:
-        items_by_sku, reported_by_cat = _fetch_all_categories_parallel(
-            query=PRODUCTS_QUERY,
-            page_size=min(page_size, 50),
-            workers=max(workers, 12),
-            delay=delay,
-        )
+        items_by_sku = _fetch_all_categories_parallel(query=PRODUCTS_QUERY, workers=MAX_WORKERS)
         fetched_attrs = {}
 
     records: list[dict[str, Any]] = []
-    skipped_non_wine = 0
-    skipped_fortified = 0
-    skipped_no_price = 0
 
     for sku in sorted(items_by_sku):
         it = items_by_sku[sku]
@@ -622,10 +559,8 @@ def fetch_colaris_wines(
         attrs = fetched_attrs[sku] if sku in fetched_attrs else merge_custom_attrs(it)
 
         if CAT_ACCESSOIRES in cat_ids or str(attrs.get("custom_gift_card") or "0") == "1":
-            skipped_non_wine += 1
             continue
         if NON_WINE_TITLE_RE.search(title):
-            skipped_non_wine += 1
             continue
 
         # Pricing (always 100% live from SLIM_PRODUCTS_QUERY)
@@ -633,7 +568,6 @@ def fetch_colaris_wines(
         reg_val = (min_price.get("regular_price") or {}).get("value")
         fin_val = (min_price.get("final_price") or {}).get("value")
         if fin_val is None or float(fin_val) <= 0:
-            skipped_no_price += 1
             continue
 
         price_eur = round(float(fin_val), 2)
@@ -642,7 +576,6 @@ def fetch_colaris_wines(
             2,
         )
         has_discount = regular_price > price_eur
-        promo_price = price_eur if has_discount else None
         price_was = regular_price if has_discount else None
         is_offer = has_discount
 
@@ -662,24 +595,11 @@ def fetch_colaris_wines(
         if is_mb and not discount_desc:
             discount_desc = mb_desc
 
-        # Clean subcategory labels
-        skip_cat_names = {
-            "Alle wijnen bij Colaris",
-            "Wijnlanden",
-            "Wijngebieden",
-            "Druivenrassen",
-            "Wijnhuizen",
-            "Wijnen boven >€ 25",
-            "Wijnen <€1000",
-            "Wijnen boven 150 euro",
-            "Automation personalisatieflow mailing",
-            "Uw wijnselectie",
-        }
         subs: list[str] = []
         for c in cats:
             cname = (c.get("name") or "").strip()
             up = (c.get("url_path") or "").lower()
-            if not cname or cname in skip_cat_names or up.startswith("wijnhuizen/"):
+            if not cname or up.startswith("wijnhuizen/"):
                 continue
             if cname not in subs:
                 subs.append(cname)
@@ -694,11 +614,10 @@ def fetch_colaris_wines(
             abv = parse_abv(attrs.get("pf_alcohol"))
             if abv is not None and abv == 0.0:
                 is_af = True
-            size_disp, vol_ml, is_mp, case_bottles = parse_colaris_volume(attrs, cat_ids, title)
+            size_disp, vol_ml, is_mp = parse_colaris_volume(attrs, cat_ids, title)
             country = join_list(attrs.get("pf_country"))
             region = join_list(attrs.get("pf_region"))
             grape = join_list(attrs.get("pf_grape"))
-            vintage = parse_vintage(attrs, title)
             producer = extract_producer(cats, attrs)
             color_lbl = first_str(attrs.get("color"))
             category = f"Wijnen / {color_lbl}" if color_lbl else "Wijnen"
@@ -709,41 +628,13 @@ def fetch_colaris_wines(
             size_disp = prev.get("size")
             vol_ml = prev.get("volume_ml")
             is_mp = bool(prev.get("is_multipack"))
-            case_bottles = None
             country = prev.get("country")
             region = prev.get("region")
             grape = prev.get("grape")
-            vintage = parse_vintage({}, title)
             producer = extract_producer(cats, attrs) or prev.get("brand")
             category = prev.get("category") or "Wijnen"
 
-        if not include_fortified and wtype == "fortified":
-            skipped_fortified += 1
-            continue
-
-        tax_cls = (first_str(attrs.get("tax_class_id")) or "").lower()
-        if "low" in tax_cls or "laag" in tax_cls or is_af:
-            vat_rate = 0.09
-        else:
-            vat_rate = 0.21
-
-        is_standard_75cl = bool(
-            vol_ml is not None and 700 <= vol_ml <= 760 and not is_mp
-        )
-        price_per_75cl = (
-            round(price_eur * 750.0 / vol_ml, 2) if (vol_ml and vol_ml > 0) else None
-        )
-
-        stock_status = (it.get("stock_status") or "").upper()
-        in_stock = stock_status == "IN_STOCK"
-        availability = "AVAILABLE" if in_stock else (stock_status or "OUT_OF_STOCK")
-
-        origin = (
-            f"{country} — {region}"
-            if (country and region)
-            else (country or region or None)
-        )
-
+        in_stock = (it.get("stock_status") or "").upper() == "IN_STOCK"
         url_key = (it.get("url_key") or it.get("canonical_url") or "").strip().lstrip("/")
         product_url = f"{COLARIS_BASE}/{url_key}" if url_key else COLARIS_BASE
 
@@ -756,59 +647,30 @@ def fetch_colaris_wines(
                 "sku": sku,
                 "title": title,
                 "brand": producer,
-                "producer": producer,
                 "category": category,
-                "subcategories": subs,
                 "wine_type": wtype,
                 "is_alcohol_free": is_af,
                 "is_multipack": is_mp,
-                "case_bottle_count": case_bottles,
                 "size": size_disp,
                 "volume_ml": vol_ml,
-                "is_standard_75cl": is_standard_75cl,
                 "in_stock": in_stock,
-                "availability": availability,
                 "price_eur": price_eur,
                 "regular_price_eur": regular_price,
-                "vat_rate": vat_rate,
-                "promo_price_eur": promo_price,
                 "price_was_eur": price_was,
-                "price_per_75cl_eur": price_per_75cl,
                 "is_offer": is_offer,
                 "is_multibuy": is_mb,
                 "min_qualifying_qty": min_qty,
                 "multibuy_desc": mb_desc,
                 "multibuy_effective_unit_eur": mb_eff,
                 "discount_desc": discount_desc,
-                "bonus_start_date": None,
                 "bonus_end_date": bonus_end,
-                "bonus_period_desc": f"t/m {bonus_end}" if bonus_end else None,
-                "upcoming_bonus": None,
-                "ean": None,
                 "abv": abv,
-                "origin": origin,
                 "country": country,
                 "region": region,
                 "grape": grape,
-                "vintage": vintage,
-                "is_en_primeur": str(attrs.get("en_primeur") or "0") == "1",
                 "image_url": image_url,
                 "product_url": product_url,
-                "_raw": {
-                    "sku": sku,
-                    "price_range": it.get("price_range"),
-                    "attrs": attrs,
-                },
             }
         )
 
-    meta = {
-        "include_fortified": include_fortified,
-        "store_code": COLARIS_STORE_CODE,
-        "vat_policy": "prices incl. BTW (Dutch consumer webshop, confirmed in colaris.nl terms)",
-        "reported_by_category": reported_by_cat,
-        "skipped_non_wine": skipped_non_wine,
-        "skipped_fortified": skipped_fortified,
-        "skipped_no_price": skipped_no_price,
-    }
-    return records, meta
+    return records

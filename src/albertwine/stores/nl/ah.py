@@ -10,9 +10,7 @@ import concurrent.futures
 import json
 import re
 import threading
-import time
 import urllib.error
-import urllib.request
 from typing import Any
 
 from albertwine.stores.common import http_request
@@ -217,18 +215,11 @@ def _pick_image(images: list[dict[str, Any]] | None) -> str | None:
     return best[0].get("url") if best else None
 
 
-def _sweep_taxonomies(
-    taxonomies: list[tuple[int, str]],
-    *,
-    delay_s: float = 0.0,
-    workers: int = 8,
-) -> list[tuple[dict[str, Any], str]]:
+def _sweep_taxonomies(taxonomies: list[tuple[int, str]]) -> list[tuple[dict[str, Any], str]]:
     token_lock = threading.Lock()
     token_box = [_fetch_anonymous_token()]
 
     def _fetch_page(tax_id: int, page: int) -> dict[str, Any]:
-        if delay_s > 0:
-            time.sleep(delay_s)
         url = f"{SEARCH_URL}?taxonomyId={tax_id}&size=100&page={page}"
         tok = token_box[0]
         try:
@@ -244,22 +235,22 @@ def _sweep_taxonomies(
                 return _get_json(url, tok)
             raise
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(taxonomies)))) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(taxonomies)) as pool:
         first_pages = list(pool.map(lambda t: _fetch_page(t[0], 0), taxonomies))
 
-    extra_tasks: list[tuple[int, int, str]] = []
+    extra_tasks: list[tuple[int, int, int]] = []
     pages_by_tax: dict[int, dict[int, list[dict[str, Any]]]] = {}
-    for idx, ((tax_id, kind_hint), data0) in enumerate(zip(taxonomies, first_pages)):
+    for idx, ((tax_id, _hint), data0) in enumerate(zip(taxonomies, first_pages)):
         pages_by_tax[idx] = {0: list(data0.get("products") or [])}
         total_pages = min(30, int((data0.get("page") or {}).get("totalPages") or 1))
         for p in range(1, total_pages):
-            extra_tasks.append((idx, tax_id, str(p)))
+            extra_tasks.append((idx, tax_id, p))
 
     if extra_tasks:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(extra_tasks)))) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(extra_tasks))) as pool:
             futs = {
-                pool.submit(_fetch_page, tax_id, int(p_str)): (idx, int(p_str))
-                for idx, tax_id, p_str in extra_tasks
+                pool.submit(_fetch_page, tax_id, p): (idx, p)
+                for idx, tax_id, p in extra_tasks
             }
             for fut in concurrent.futures.as_completed(futs):
                 idx, p = futs[fut]
@@ -290,13 +281,10 @@ def _is_sellable_wine(p: dict[str, Any], kind_hint: str) -> bool:
     return True
 
 
-def collect(drink: str = "wine", *, delay_s: float = 0.0) -> list[dict[str, Any]]:
+def collect(drink: str) -> list[dict[str, Any]]:
     """Collect live AH + AH-sold Gall & Gall listings for `wine` or `beer`."""
-    if drink not in ("wine", "beer"):
-        raise ValueError(f"Unsupported drink: {drink!r}")
-
     taxonomies = WINE_TAXONOMIES if drink == "wine" else BEER_TAXONOMIES
-    raw_items = _sweep_taxonomies(taxonomies, delay_s=delay_s)
+    raw_items = _sweep_taxonomies(taxonomies)
 
     out: list[dict[str, Any]] = []
     for p, kind_hint in raw_items:
@@ -343,7 +331,6 @@ def collect(drink: str = "wine", *, delay_s: float = 0.0) -> list[dict[str, Any]
             "store": store,
             "drink": drink,
             "sku": sku,
-            "ah_sku": int(sku),
             "shop_type": shop_type,
             "title": (p.get("title") or "").strip(),
             "brand": (p.get("brand") or "").strip() or None,
@@ -363,7 +350,6 @@ def collect(drink: str = "wine", *, delay_s: float = 0.0) -> list[dict[str, Any]
             "promo_eligibility": disc["promo_eligibility"],
             "bonus_start_date": p.get("bonusStartDate") or None,
             "bonus_end_date": p.get("bonusEndDate") or None,
-            "bonus_period_desc": p.get("bonusPeriodDescription") or None,
             "image_url": _pick_image(p.get("images")),
             "product_url": f"https://www.ah.nl/producten/product/wi{sku}",
             "in_stock": True,
@@ -371,13 +357,12 @@ def collect(drink: str = "wine", *, delay_s: float = 0.0) -> list[dict[str, Any]
         if drink == "wine":
             rec["wine_type"] = kind_hint
             title_l = rec["title"].lower()
-            is_mp = pack_count > 1 or bool(re.search(r"\b(?:[2-9]|1[0-9]|24)\s*(?:flessen|flesjes|blikjes|stuks|pack)\b", title_l))
-            rec["is_multipack"] = is_mp
+            rec["is_multipack"] = pack_count > 1 or bool(
+                re.search(r"\b(?:[2-9]|1[0-9]|24)\s*(?:flessen|flesjes|blikjes|stuks|pack)\b", title_l)
+            )
             rec["is_alcohol_free"] = bool(
                 "alcoholvrij" in sub_cat.lower() or "0.0" in title_l or "0,0" in title_l
             )
-            rec["is_standard_75cl"] = bool(total_ml is not None and 700 <= total_ml <= 760 and not is_mp)
-            rec["price_per_75cl_eur"] = round(price_now_f * 750.0 / total_ml, 2) if total_ml else None
         else:
             vol_l = round(total_ml / 1000.0, 4) if total_ml else None
             rec["volume_l"] = vol_l
@@ -390,5 +375,4 @@ def collect(drink: str = "wine", *, delay_s: float = 0.0) -> list[dict[str, Any]
 
         out.append({k: v for k, v in rec.items() if v is not None})
 
-    out.sort(key=lambda r: (r["store"], int(r["sku"])))
     return out

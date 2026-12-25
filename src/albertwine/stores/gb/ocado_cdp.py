@@ -20,7 +20,6 @@ import sys
 import tempfile
 import time
 import urllib.request
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -294,7 +293,7 @@ async def collect(
     daily_refresh: bool = True,
     process: subprocess.Popen | None = None,
     stderr_path: Path | None = None,
-) -> dict:
+) -> list[dict[str, Any]]:
     socket_url = None
     deadline = time.time() + 30
     while time.time() < deadline and not socket_url:
@@ -333,14 +332,12 @@ async def collect(
 
         listing = await devtools.evaluate(f"({API_LIST_JS})({json.dumps(CATEGORY_IDS)})")
         rows: list[dict[str, Any]] = list(listing["rows"])
-        counts: dict[str, dict[str, Any]] = listing["counts"]
 
         mandatory_pdp: list[dict[str, Any]] = []
         cached_details: dict[str, dict[str, Any]] = {}
         incomplete_cached: list[str] = []
         complete_cached: list[str] = []
         row_by_sku: dict[str, dict[str, Any]] = {}
-        reused_details = 0
         for row in rows:
             sku = str(row["sku"])
             row_by_sku[sku] = row
@@ -360,7 +357,6 @@ async def collect(
                 }
                 row["details"] = det
                 cached_details[sku] = det
-                reused_details += 1
                 if prev.get("abv") is None or not prev.get("origin"):
                     incomplete_cached.append(sku)
                 else:
@@ -383,7 +379,6 @@ async def collect(
         )
         need_pdp = mandatory_pdp + [{"sku": s, "url": row_by_sku[s]["url"]} for s in sorted(refresh_skus)]
 
-        fetched_details: dict[str, dict[str, Any]] = {}
         if need_pdp:
             fetched_details = await devtools.evaluate(f"({FAST_DETAIL_JS})({json.dumps(need_pdp)})")
             for row in rows:
@@ -404,20 +399,10 @@ async def collect(
                     else:
                         row["details"] = det
 
-    return {
-        "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "meta": {
-            "catalogues": counts,
-            "details_reused": reused_details,
-            "details_retrieved": sum("error" not in d for d in fetched_details.values()),
-        },
-        "rows": rows,
-    }
+    return rows
 
 
-def _resolve_chrome(chrome: str | None) -> str:
-    if chrome:
-        return chrome
+def _resolve_chrome() -> str:
     env_bin = os.environ.get("CHROME_BIN", "").strip()
     if env_bin:
         return env_bin
@@ -427,15 +412,11 @@ def _resolve_chrome(chrome: str | None) -> str:
     return "google-chrome-stable"
 
 
-def collect_capture(
-    chrome: str | None = None,
-    xvfb_run: str | None = None,
-    *,
-    cached_records: dict[str, dict[str, Any]] | None = None,
-    daily_refresh: bool = True,
-) -> dict:
-    chrome_bin = _resolve_chrome(chrome)
-    xvfb_bin = xvfb_run or os.environ.get("XVFB_RUN", "").strip()
+def collect_rows(
+    *, cached_records: dict[str, dict[str, Any]] | None, daily_refresh: bool
+) -> list[dict[str, Any]]:
+    chrome_bin = _resolve_chrome()
+    xvfb_bin = os.environ.get("XVFB_RUN", "").strip()
     use_xvfb = bool(xvfb_bin) or (sys.platform.startswith("linux") and shutil.which("xvfb-run") is not None)
     port = free_port()
     profile = tempfile.mkdtemp(prefix="ocado-chrome-")
@@ -498,6 +479,5 @@ def collect_capture(
 
 
 def scrape(*, cached_records: dict[str, dict[str, Any]] | None = None, daily_refresh: bool = True) -> list[dict]:
-    capture = collect_capture(cached_records=cached_records, daily_refresh=daily_refresh)
-    beers, _ = asda_ocado_common.normalize_capture("ocado_uk", capture)
-    return beers
+    rows = collect_rows(cached_records=cached_records, daily_refresh=daily_refresh)
+    return asda_ocado_common.normalize_rows("ocado_uk", rows)

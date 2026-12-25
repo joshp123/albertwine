@@ -184,5 +184,4 @@ def scrape() -> list[dict]:
     from albertwine.stores.gb import common, sainsburys
 
     catalogs = fetch_catalogs()
-    beers, _ = common.normalize_sources(sainsburys.STORE, catalogs, sainsburys.convert)
-    return beers
+    return common.normalize_sources(sainsburys.STORE, catalogs, sainsburys.convert)

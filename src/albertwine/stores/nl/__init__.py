@@ -140,8 +140,6 @@ def normalize_wine_listing(raw: dict[str, Any], default_store: str) -> dict[str,
     if not sku:
         return None
     store = str(raw.get("store") or default_store)
-    if store == "gall_full":
-        store = "gall"
     if store == "ah" and raw.get("shop_type") == "GA":
         store = "gall_ah"
 
@@ -215,11 +213,11 @@ def collect_nl_wine(
     elif store == "jumbo":
         from albertwine.stores.nl.jumbo import fetch_jumbo_wines
 
-        raw_rows, _ = fetch_jumbo_wines()
+        raw_rows = fetch_jumbo_wines()
     elif store == "dirk":
         from albertwine.stores.nl.dirk import fetch_dirk_wines
 
-        raw_rows, _ = fetch_dirk_wines()
+        raw_rows = fetch_dirk_wines()
     elif store == "picnic":
         from albertwine.stores.nl.picnic import fetch_picnic_wines
 
@@ -239,15 +237,15 @@ def collect_nl_wine(
     elif store == "dekamarkt":
         from albertwine.stores.nl.dekamarkt import fetch_dekamarkt_wines
 
-        raw_rows, _ = fetch_dekamarkt_wines()
+        raw_rows = fetch_dekamarkt_wines()
     elif store == "vomar":
         from albertwine.stores.nl.vomar import fetch_vomar_wines
 
-        raw_rows, _ = fetch_vomar_wines()
+        raw_rows = fetch_vomar_wines()
     elif store == "aldi":
         from albertwine.stores.nl.aldi import fetch_aldi_wines
 
-        raw_rows, _ = fetch_aldi_wines(include_hamersma_only=True, cached_records=cached_records)
+        raw_rows = fetch_aldi_wines(include_hamersma_only=True, cached_records=cached_records)
     elif store == "lidl":
         from albertwine.stores.nl.lidl import fetch_lidl_wines
 
@@ -255,7 +253,7 @@ def collect_nl_wine(
     elif store == "hanos":
         from albertwine.stores.nl.hanos import fetch_hanos_wines
 
-        raw_rows, _ = fetch_hanos_wines()
+        raw_rows = fetch_hanos_wines()
     elif store == "makro":
         from albertwine.stores.nl.makro import fetch_makro_wines
 
@@ -263,31 +261,31 @@ def collect_nl_wine(
     elif store == "valkwijn":
         from albertwine.stores.nl.valkwijn import fetch_valkwijn_wines
 
-        raw_rows, _ = fetch_valkwijn_wines()
+        raw_rows = fetch_valkwijn_wines()
     elif store == "colaris":
         from albertwine.stores.nl.colaris import fetch_colaris_wines
 
-        raw_rows, _ = fetch_colaris_wines(cached_records=cached_records, daily_refresh=daily_refresh)
+        raw_rows = fetch_colaris_wines(cached_records=cached_records, daily_refresh=daily_refresh)
     elif store == "okhuysen":
         from albertwine.stores.nl.okhuysen import fetch_okhuysen_wines
 
-        raw_rows, _ = fetch_okhuysen_wines()
+        raw_rows = fetch_okhuysen_wines()
     elif store == "mitra":
         from albertwine.stores.nl.mitra import fetch_mitra_wines
 
-        raw_rows, _ = fetch_mitra_wines()
+        raw_rows = fetch_mitra_wines()
     elif store == "dirckiii":
         from albertwine.stores.nl.dirckiii import fetch_dirckiii_wines
 
-        raw_rows, _ = fetch_dirckiii_wines()
+        raw_rows = fetch_dirckiii_wines()
     elif store in ("wijnbeurs", "wijnvoordeel"):
         from albertwine.stores.nl.wijnbeurs import fetch_adobe_wines
 
-        raw_rows, _ = fetch_adobe_wines(store)
+        raw_rows = fetch_adobe_wines(store)
     elif store == "bovino":
         from albertwine.stores.nl.bovino import fetch_bovino_wines
 
-        raw_rows, _ = fetch_bovino_wines()
+        raw_rows = fetch_bovino_wines()
     else:
         raise ValueError(f"Unknown NL wine store: {store!r}")
 
@@ -305,25 +303,33 @@ def collect_nl_beer(
     cached_records: dict[str, dict[str, Any]] | None = None,
     daily_refresh: bool = True,
 ) -> list[dict[str, Any]]:
+    from albertwine.stores.nl import ah, beer
+
     if store == "ah":
-        from albertwine.stores.nl.ah import collect
-
-        raw_rows = collect("beer")
-    elif store in ("dirk", "jumbo", "picnic", "lidl", "aldi", "hanos", "drankdozijn", "beerrepublic"):
-        from albertwine.stores.nl.beer import run_store
-
+        raw_rows = ah.collect("beer")
+    elif store == "dirk":
+        raw_rows = beer.fetch_dirk_beers()
+    elif store == "jumbo":
+        raw_rows = beer.fetch_jumbo_beers()
+    elif store == "picnic":
+        raw_rows = beer.fetch_picnic_beers(_picnic_token())
+    elif store == "lidl":
+        raw_rows = beer.fetch_lidl_beers()
+    elif store == "aldi":
+        raw_rows = beer.fetch_aldi_beers()
+    elif store == "hanos":
+        raw_rows = beer.fetch_hanos_beers()
+    elif store == "drankdozijn":
+        raw_rows = beer.fetch_drankdozijn_beers()
+    elif store == "beerrepublic":
         # BeerRepublic keeps ABV and volume on its product pages, so known ones are not fetched
         # again. A page without a volume is retried once a day.
-        known_br = {
+        known = {
             sku: (rec.get("abv"), rec.get("unit_ml"))
             for sku, rec in (cached_records or {}).items()
             if not daily_refresh or rec.get("unit_ml") is not None
         }
-        _, raw_rows, _ = run_store(
-            store,
-            picnic_token=_picnic_token() if store == "picnic" else None,
-            cached_br=known_br if store == "beerrepublic" else {},
-        )
+        raw_rows = beer.fetch_beerrepublic_beers(known)
     else:
         raise ValueError(f"Unknown NL beer store: {store!r}")
 

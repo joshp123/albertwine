@@ -113,12 +113,9 @@ def _stderr_tail(path: Path, limit: int = 500) -> str:
         return ""
 
 
-def collect_sources(
-    chrome: str | None = None,
-    xvfb_run: str | None = None,
-) -> list:
-    chrome_bin = chrome or os.environ.get("CHROME_BIN", "google-chrome-stable")
-    xvfb_bin = xvfb_run or os.environ.get("XVFB_RUN", "xvfb-run")
+def collect_sources() -> list:
+    chrome_bin = os.environ.get("CHROME_BIN", "google-chrome-stable")
+    xvfb_bin = os.environ.get("XVFB_RUN", "xvfb-run")
     port = free_port()
     prof = tempfile.mkdtemp(prefix="tesco-chrome-")
     stderr_path = Path(prof) / "chrome-stderr.log"
@@ -184,6 +181,4 @@ def collect_sources(
 
 
 def scrape() -> list[dict]:
-    sources = collect_sources()
-    beers, _ = common.normalize_sources(tesco.STORE, sources, tesco.convert)
-    return beers
+    return common.normalize_sources(tesco.STORE, collect_sources(), tesco.convert)

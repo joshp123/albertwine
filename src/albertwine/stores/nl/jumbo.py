@@ -5,15 +5,13 @@ the JUMBO_WEB-search Apollo client headers (no login required) to pull:
   - All wines across Witte wijn, Rode wijn, Rosé wijn, Bubbels, and Port/Sherry/Vermouth
   - Exact sub-category & alcohol-free membership via Jumbo's category sub-tiles
   - Active single-bottle promos (price.promoPrice), multi-buy offers (1+1 gratis,
-    2e halve prijs, volumeDiscounts), promo start/end dates, and any upcoming
-    promos exposed by Jumbo's promotionTab / product promotions.
+    2e halve prijs, volumeDiscounts), promo start/end dates, and upcoming promos
 """
 
 from __future__ import annotations
 
 import concurrent.futures
 import json
-import sys
 import time
 from typing import Any
 
@@ -21,7 +19,6 @@ from albertwine.stores.common import (
     amsterdam_today,
     detect_alcohol_free,
     http_request,
-    infer_wine_type,
     parse_dutch_day_month,
     parse_iso_date,
     parse_multibuy_mechanic,
@@ -43,13 +40,8 @@ WINE_CATEGORIES: list[tuple[str, str, str]] = [
     ("white", "Witte wijn", "bier-en-wijn/witte-wijn/"),
     ("red", "Rode wijn", "bier-en-wijn/rode-wijn/"),
     ("rose", "Rosé wijn", "bier-en-wijn/rose-wijn/"),
+    ("fortified", "Port, sherry en vermouth", "bier-en-wijn/port,-sherry-en-vermouth/"),
 ]
-
-FORTIFIED_CATEGORY: tuple[str, str, str] = (
-    "fortified",
-    "Port, sherry en vermouth",
-    "bier-en-wijn/port,-sherry-en-vermouth/",
-)
 
 # Sub-tiles worth querying (small SKU counts) for exact alcohol-free and style tagging
 TAG_SUBTILES: list[tuple[str, str]] = [
@@ -164,49 +156,6 @@ query SearchProducts($input: ProductSearchInput!) {
 }
 """
 
-PROMOTION_TAB_QUERY = """
-query promotionTab($id: String!) {
-  promotionTab(id: $id) {
-    id
-    title
-    runtimes {
-      id
-      title
-      shortTitle
-      sections {
-        id
-        title
-        promotions {
-          id
-          title
-          subtitle
-          group
-          active
-          start { iso }
-          end { iso }
-          tags { text inverse }
-        }
-      }
-    }
-  }
-}
-"""
-
-PRODUCT_DETAIL_QUERY = """
-query productDetail($sku: String!) {
-  product(sku: $sku) {
-    sku
-    ean
-    alcoholByVolume
-    origin
-    categories {
-      name
-      path
-    }
-  }
-}
-"""
-
 
 def jumbo_graphql(query: str, variables: dict[str, Any], operation_name: str) -> dict[str, Any]:
     body = json.dumps(
@@ -229,7 +178,7 @@ def crawl_category(
     query: str = SEARCH_PRODUCTS_QUERY,
     delay: float = 0.0,
     workers: int = 8,
-) -> tuple[int, list[dict[str, Any]]]:
+) -> list[dict[str, Any]]:
     """Paginate a Jumbo category concurrently using offSet steps of 24."""
 
     def _fetch_offset(off: int) -> dict[str, Any]:
@@ -256,48 +205,19 @@ def crawl_category(
 
     extra_offsets = list(range(24, reported_total, 24)) if prods0 and reported_total > 24 else []
     if extra_offsets:
-        if workers <= 1 or len(extra_offsets) == 1:
-            for off in extra_offsets:
-                pages.append(_fetch_offset(off).get("products") or [])
-        else:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(extra_offsets))) as ex:
-                for sp in ex.map(_fetch_offset, extra_offsets):
-                    pages.append(sp.get("products") or [])
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(extra_offsets))) as ex:
+            for sp in ex.map(_fetch_offset, extra_offsets):
+                pages.append(sp.get("products") or [])
 
     by_sku: dict[str, dict[str, Any]] = {}
-    ordered_skus: list[str] = []
-    seen_ordered: set[str] = set()
     for prods in pages:
         for p in prods:
             sku = str(p["sku"])
             # Prefer non-sponsored copy if a sponsored slot precedes an organic copy
             if sku not in by_sku or (by_sku[sku].get("sponsored") and not p.get("sponsored")):
                 by_sku[sku] = p
-                if sku not in seen_ordered:
-                    seen_ordered.add(sku)
-                    ordered_skus.append(sku)
 
-    return reported_total, [by_sku[sku] for sku in ordered_skus]
-
-
-def fetch_promotion_tab_runtimes() -> list[dict[str, Any]]:
-    """Inspect Jumbo's actieprijs promotionTab runtimes (detects upcoming promo weeks when published)."""
-    try:
-        data = jumbo_graphql(PROMOTION_TAB_QUERY, {"id": "actieprijs"}, "promotionTab")
-        tab = data.get("promotionTab") or {}
-        runtimes = []
-        for rt in tab.get("runtimes") or []:
-            runtimes.append(
-                {
-                    "id": rt.get("id"),
-                    "title": rt.get("title"),
-                    "shortTitle": rt.get("shortTitle"),
-                    "sections_count": len(rt.get("sections") or []),
-                }
-            )
-        return runtimes
-    except Exception:
-        return []
+    return list(by_sku.values())
 
 
 def extract_promo_info(
@@ -337,10 +257,6 @@ def extract_promo_info(
             # Annual/long-running promo where start month rolled into next year relative to end_d
             sy = int(start_d[:4]) - 1
             start_d = f"{sy:04d}{start_d[4:]}"
-        period_desc = (pr.get("durationTexts") or {}).get("shortTitle") or (
-            f"{start_d} t/m {end_d}" if (start_d and end_d) else None
-        )
-
         is_future = bool(start_d and start_d > today_nl)
         is_expired = bool(end_d and end_d < today_nl)
         if is_expired:
@@ -372,7 +288,6 @@ def extract_promo_info(
                 "eff_unit": eff_unit,
                 "start_date": start_d,
                 "end_date": end_d,
-                "period_desc": period_desc,
             }
         elif has_direct_drop:
             active_direct = {
@@ -380,7 +295,6 @@ def extract_promo_info(
                 "desc": label or f"voor €{raw_promo_eur:.2f}",
                 "start_date": start_d,
                 "end_date": end_d,
-                "period_desc": period_desc,
             }
         else:
             # Folder highlight without a price drop on this SKU (e.g. "Vanaf 4,99 · OP=OP")
@@ -389,7 +303,6 @@ def extract_promo_info(
     if active_direct:
         return {
             "price_eur": active_direct["price_eur"],
-            "promo_price_eur": active_direct["price_eur"],
             "price_was_eur": regular_price,
             "is_offer": True,
             "is_multibuy": False,
@@ -399,7 +312,6 @@ def extract_promo_info(
             "discount_desc": active_direct["desc"],
             "bonus_start_date": active_direct["start_date"],
             "bonus_end_date": active_direct["end_date"],
-            "bonus_period_desc": active_direct["period_desc"],
             "upcoming_bonus": upcoming_bonus,
         }
 
@@ -407,7 +319,6 @@ def extract_promo_info(
         # Keep 1-bottle shelf price honest; attach multi-buy separately.
         return {
             "price_eur": regular_price,
-            "promo_price_eur": None,
             "price_was_eur": None,
             "is_offer": False,
             "is_multibuy": True,
@@ -417,14 +328,12 @@ def extract_promo_info(
             "discount_desc": active_multibuy["desc"],
             "bonus_start_date": active_multibuy["start_date"],
             "bonus_end_date": active_multibuy["end_date"],
-            "bonus_period_desc": active_multibuy["period_desc"],
             "upcoming_bonus": upcoming_bonus,
         }
 
     if has_direct_drop and not upcoming_bonus:
         return {
             "price_eur": raw_promo_eur,
-            "promo_price_eur": raw_promo_eur,
             "price_was_eur": regular_price,
             "is_offer": True,
             "is_multibuy": False,
@@ -434,13 +343,11 @@ def extract_promo_info(
             "discount_desc": f"voor €{raw_promo_eur:.2f}",
             "bonus_start_date": None,
             "bonus_end_date": None,
-            "bonus_period_desc": None,
             "upcoming_bonus": None,
         }
 
     return {
         "price_eur": regular_price,
-        "promo_price_eur": None,
         "price_was_eur": None,
         "is_offer": False,
         "is_multibuy": False,
@@ -450,42 +357,22 @@ def extract_promo_info(
         "discount_desc": highlight_note,
         "bonus_start_date": None,
         "bonus_end_date": None,
-        "bonus_period_desc": None,
         "upcoming_bonus": upcoming_bonus,
     }
 
 
-def fetch_jumbo_wines(
-    *,
-    include_fortified: bool = True,
-    enrich_details: bool = False,
-    delay: float = 0.0,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    categories = list(WINE_CATEGORIES)
-    if include_fortified:
-        categories.append(FORTIFIED_CATEGORY)
-
-    subtiles = [
-        (tag_label, friendly_url)
-        for tag_label, friendly_url in TAG_SUBTILES
-        if include_fortified or "port,-sherry-en-vermouth" not in friendly_url
-    ]
-
+def fetch_jumbo_wines() -> list[dict[str, Any]]:
     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
-        cat_futs = [ex.submit(crawl_category, url, delay=delay, workers=6) for _, _, url in categories]
-        sub_futs = [ex.submit(crawl_category, url, query=SUBTILE_SKUS_QUERY, delay=delay, workers=4) for _, url in subtiles]
-        rt_fut = ex.submit(fetch_promotion_tab_runtimes)
+        cat_futs = [ex.submit(crawl_category, url, workers=6) for _, _, url in WINE_CATEGORIES]
+        sub_futs = [ex.submit(crawl_category, url, query=SUBTILE_SKUS_QUERY, workers=4) for _, url in TAG_SUBTILES]
         cat_results = [f.result() for f in cat_futs]
         sub_results = [f.result() for f in sub_futs]
-        runtimes = rt_fut.result()
 
     products_by_sku: dict[str, dict[str, Any]] = {}
     primary_cat_by_sku: dict[str, tuple[str, str]] = {}
     subcats_by_sku: dict[str, list[str]] = {}
-    reported_by_cat: dict[str, int] = {}
 
-    for (wtype_hint, cat_label, _url), (rep_count, prods) in zip(categories, cat_results):
-        reported_by_cat[cat_label] = rep_count
+    for (wtype_hint, cat_label, _url), prods in zip(WINE_CATEGORIES, cat_results):
         for p in prods:
             sku = str(p["sku"])
             if sku not in products_by_sku:
@@ -496,26 +383,13 @@ def fetch_jumbo_wines(
                 subs.append(cat_label)
 
     # Tag exact sub-tile memberships (Alcoholvrij, Champagne, Cava, Prosecco, Port, Sherry, Vermouth)
-    for (tag_label, _url), (_, tag_prods) in zip(subtiles, sub_results):
+    for (tag_label, _url), tag_prods in zip(TAG_SUBTILES, sub_results):
         for tp in tag_prods:
             sku = str(tp["sku"])
             if sku in products_by_sku:
                 subs = subcats_by_sku.setdefault(sku, [])
                 if tag_label not in subs:
                     subs.append(tag_label)
-
-    # Optional per-SKU productDetail enrichment for EAN / ABV / origin
-    details_by_sku: dict[str, dict[str, Any]] = {}
-    if enrich_details:
-        for sku in sorted(products_by_sku):
-            try:
-                d = jumbo_graphql(PRODUCT_DETAIL_QUERY, {"sku": sku}, "productDetail")
-                if d.get("product"):
-                    details_by_sku[sku] = d["product"]
-            except Exception as e:
-                print(f"  [warn] productDetail {sku}: {e}", file=sys.stderr, flush=True)
-            if delay > 0:
-                time.sleep(delay)
 
     today_nl = amsterdam_today()
     records: list[dict[str, Any]] = []
@@ -546,17 +420,12 @@ def fetch_jumbo_wines(
             is_multipack = True
 
         promo_info = extract_promo_info(p, regular_price, today_nl)
-        price_eur = promo_info["price_eur"]
-        is_standard_75cl = bool(vol_ml is not None and 700 <= vol_ml <= 760 and not is_multipack)
-        price_per_75cl = round(price_eur * 750.0 / vol_ml, 2) if vol_ml else None
 
         is_af = detect_alcohol_free(title, subs)
         if p.get("retailSet") and vol_ml is None:
             wtype = "other"
-        elif wtype_hint in ("red", "white", "rose", "sparkling", "fortified"):
-            wtype = wtype_hint
         else:
-            wtype = infer_wine_type(category, subs, title)
+            wtype = wtype_hint
 
         avail_block = p.get("availability") or {}
         avail_code = avail_block.get("availability") or ("AVAILABLE" if avail_block.get("isAvailable", True) else "UNAVAILABLE")
@@ -565,8 +434,6 @@ def fetch_jumbo_wines(
         link = p.get("link") or ""
         product_url = (JUMBO_WEB_BASE + link) if link.startswith("/") else (link or None)
 
-        det = details_by_sku.get(sku) or {}
-
         records.append(
             {
                 "store": "jumbo",
@@ -574,20 +441,15 @@ def fetch_jumbo_wines(
                 "title": title,
                 "brand": brand,
                 "category": category,
-                "subcategories": subs,
                 "wine_type": wtype,
                 "is_alcohol_free": is_af,
                 "is_multipack": is_multipack,
                 "size": size,
                 "volume_ml": vol_ml,
-                "is_standard_75cl": is_standard_75cl,
                 "in_stock": in_stock,
-                "availability": avail_code,
-                "price_eur": price_eur,
+                "price_eur": promo_info["price_eur"],
                 "regular_price_eur": regular_price,
-                "promo_price_eur": promo_info["promo_price_eur"],
                 "price_was_eur": promo_info["price_was_eur"],
-                "price_per_75cl_eur": price_per_75cl,
                 "is_offer": promo_info["is_offer"],
                 "is_multibuy": promo_info["is_multibuy"],
                 "min_qualifying_qty": promo_info["min_qualifying_qty"],
@@ -596,21 +458,10 @@ def fetch_jumbo_wines(
                 "discount_desc": promo_info["discount_desc"],
                 "bonus_start_date": promo_info["bonus_start_date"],
                 "bonus_end_date": promo_info["bonus_end_date"],
-                "bonus_period_desc": promo_info["bonus_period_desc"],
                 "upcoming_bonus": promo_info["upcoming_bonus"],
-                "ean": det.get("ean"),
-                "abv": det.get("alcoholByVolume"),
-                "origin": det.get("origin"),
                 "image_url": p.get("image"),
                 "product_url": product_url,
-                "_raw": p,
             }
         )
 
-    meta = {
-        "include_fortified": include_fortified,
-        "enrich_details": enrich_details,
-        "reported_by_category": reported_by_cat,
-        "promotion_tab_runtimes": runtimes,
-    }
-    return records, meta
+    return records

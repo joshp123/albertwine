@@ -114,26 +114,16 @@ def normalize(store, p, current, regular, was, descriptions):
         "abv": abv, "origin": p.get("origin"), "brewer": p.get("brewer"),
         "in_stock": p["inStock"] is True, "price_gbp": float(current), "regular_price_gbp": float(regular),
         "price_was_gbp": float(was) if was is not None else None,
-        "gbp_per_litre": round(current / volume, 2) if volume else None,
         "is_offer": bool(descriptions), "discount_desc": ", ".join(dict.fromkeys(descriptions)) or None,
         "image_url": p.get("image"), "product_url": p.get("url"),
     }
 
 
 def normalize_sources(store, sources, convert):
-    meta = {
-        "sources": [], "excluded_non_drinks": [], "excluded_unpriced": [], "marketplace_skus": [],
-        "price_basis": "One pack, including an available single-pack loyalty price. Multi-buys are descriptive.",
-        "availability_scope": "Anonymous online catalogue without a selected delivery postcode.",
-    }
     beers = {}
     for source in sources:
         items = [p for page in source["pages"] for p in page]
         unique = {p["id"] for p in items}
-        meta["sources"].append({
-            "url": source["url"], "listed_total": source["total"],
-            "pages": len(source["pages"]), "rows": len(items), "unique_skus": len(unique),
-        })
         min_expected = max(1, int(source["total"] * 0.95))
         if len(unique) < min_expected:
             raise ValueError(f"{source['url']} lists {source['total']} items, retrieved {len(unique)} distinct SKUs")
@@ -141,19 +131,14 @@ def normalize_sources(store, sources, convert):
             if p["id"] in beers:
                 continue
             if p.get("price") is None or p["price"] <= 0:
-                meta["excluded_unpriced"].append({"sku": p["id"], "title": p["title"]})
                 continue
             title = p["title"]
             equipment = re.search(r"\b(?:beer dispenser|beer carrier box|beer socks)\b", title, re.I)
             device = re.search(r"\bnitrosurge device\b", title, re.I) and not UNIT_MEASURE.search(title)
             other_food = re.search(r"\b(?:honey mead|flapjacks)\b", title, re.I)
             if equipment or device or other_food:
-                meta["excluded_non_drinks"].append({"sku": p["id"], "title": p["title"]})
                 continue
-            item = convert(p)
-            beers[p["id"]] = item
-            if p.get("marketplace"):
-                meta["marketplace_skus"].append(item["sku"])
+            beers[p["id"]] = convert(p)
     if not beers:
         raise ValueError(f"{store} returned no priced beer or cider")
-    return list(beers.values()), meta
+    return list(beers.values())

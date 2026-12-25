@@ -4,7 +4,7 @@ import concurrent.futures
 import json
 import re
 
-from albertwine.stores.common import (USER_AGENT, detect_alcohol_free,
+from albertwine.stores.common import (detect_alcohol_free,
                     http_request, infer_wine_type, parse_multibuy_mechanic, parse_volume_ml)
 
 BASE = "https://hoogvliet.nl"
@@ -13,7 +13,7 @@ CATEGORY = "/bier-wijn-sterke-drank/wijn"
 
 def fetch_page(page):
     url = BASE + CATEGORY + (f"/q/page/{page}" if page > 1 else "")
-    html = http_request(url, headers={"User-Agent": USER_AGENT}, timeout=30).decode("utf-8")
+    html = http_request(url, timeout=30).decode("utf-8")
     match = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html)
     if not match:
         raise ValueError(f"Missing product data on page {page}")
@@ -40,20 +40,16 @@ def normalize(item):
     info = {x.get("title"): x.get("content") for x in item.get("product_information", [])}
     return {"store": "hoogvliet", "sku": item["sku"], "title": title,
             "brand": (item.get("brand") or {}).get("value"), "category": "Wijn",
-            "subcategories": cats, "wine_type": infer_wine_type("Wijn", cats, title),
+            "wine_type": infer_wine_type("Wijn", cats, title),
             "is_alcohol_free": detect_alcohol_free(title, cats), "is_multipack": multipack,
             "size": size or None, "volume_ml": volume,
-            "is_standard_75cl": bool(volume and 700 <= volume <= 760 and not multipack),
-            "in_stock": item.get("stock_status") == "IN_STOCK", "availability": item.get("stock_status"),
+            "in_stock": item.get("stock_status") == "IN_STOCK",
             "price_eur": price, "regular_price_eur": regular,
-            "promo_price_eur": price if price < regular else None,
             "price_was_eur": regular if price < regular else None,
-            "price_per_75cl_eur": round(price * 750 / volume, 2) if volume else None,
             "is_offer": price < regular, "is_multibuy": multi, "min_qualifying_qty": qty,
             "multibuy_desc": desc if multi else None, "multibuy_effective_unit_eur": effective,
-            "discount_desc": desc, "bonus_start_date": None, "bonus_end_date": None,
-            "bonus_period_desc": None, "upcoming_bonus": None, "ean": item.get("gtin13"),
-            "abv": info.get("supplier_alcoholvolumegehalte"), "origin": None,
+            "discount_desc": desc, "ean": item.get("gtin13"),
+            "abv": info.get("supplier_alcoholvolumegehalte"),
             "image_url": (item.get("small_image") or {}).get("url"),
             "product_url": BASE + item["product_link"]}
 

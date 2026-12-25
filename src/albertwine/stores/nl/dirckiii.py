@@ -52,10 +52,7 @@ IGNORED_CAT_NAMES = {
 PRODUCTS_QUERY = """
 query DirckIIIProducts($catId: String!, $page: Int!, $pageSize: Int!) {
   products(filter: {category_id: {eq: $catId}}, pageSize: $pageSize, currentPage: $page) {
-    total_count
     page_info {
-      current_page
-      page_size
       total_pages
     }
     items {
@@ -69,10 +66,6 @@ query DirckIIIProducts($catId: String!, $page: Int!, $pageSize: Int!) {
       special_to_date
       price_tiers {
         quantity
-        discount {
-          amount_off
-          percent_off
-        }
         final_price {
           value
         }
@@ -81,11 +74,9 @@ query DirckIIIProducts($catId: String!, $page: Int!, $pageSize: Int!) {
         minimum_price {
           regular_price {
             value
-            currency
           }
           final_price {
             value
-            currency
           }
           discount {
             amount_off
@@ -97,9 +88,7 @@ query DirckIIIProducts($catId: String!, $page: Int!, $pageSize: Int!) {
         url
       }
       categories {
-        id
         name
-        url_key
       }
     }
   }
@@ -143,22 +132,17 @@ def map_dirckiii_wine_type(cats: list[str], title: str) -> str:
     return infer_wine_type("Wijn", cats, title)
 
 
-def fetch_dirckiii_wines(include_fortified: bool = True) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    cat_ids = WINE_CATEGORY_IDS if include_fortified else ("3", "5")
+def fetch_dirckiii_wines() -> list[dict[str, Any]]:
     items_by_sku: dict[str, dict[str, Any]] = {}
-    cat_counts: dict[str, int] = {}
 
-    for cat_id in cat_ids:
+    for cat_id in WINE_CATEGORY_IDS:
         page = 1
-        page_size = 100
         while True:
             data = dirckiii_graphql(
                 PRODUCTS_QUERY,
-                {"catId": cat_id, "page": page, "pageSize": page_size},
+                {"catId": cat_id, "page": page, "pageSize": 100},
             )
             block = data.get("products") or {}
-            if page == 1:
-                cat_counts[cat_id] = int(block.get("total_count") or 0)
             items = block.get("items") or []
             for it in items:
                 sku = str(it.get("sku") or it.get("id") or "").strip()
@@ -197,15 +181,9 @@ def fetch_dirckiii_wines(include_fortified: bool = True) -> tuple[list[dict[str,
         percent_off = float(disc.get("percent_off") or 0)
         is_offer = final_price < regular_price and amount_off > 0
 
-        promo_price_eur = final_price if is_offer else None
         price_was_eur = regular_price if is_offer else None
         bonus_start = parse_iso_date(it.get("special_from_date")) if is_offer else None
         bonus_end = parse_iso_date(it.get("special_to_date")) if is_offer else None
-        bonus_period_desc = (
-            f"{bonus_start} t/m {bonus_end}"
-            if (bonus_start and bonus_end)
-            else (f"vanaf {bonus_start}" if bonus_start else None)
-        )
         discount_desc = None
         if is_offer:
             if percent_off > 0:
@@ -255,8 +233,6 @@ def fetch_dirckiii_wines(include_fortified: bool = True) -> tuple[list[dict[str,
         if vol_ml is None and not is_multipack and not re.search(r"\b(mini|piccolo|magnum|jeroboam|box|bib|tap|pak)\b", title, re.I):
             vol_ml = 750
             size = "75 cl"
-        is_standard_75cl = bool(vol_ml is not None and 700 <= vol_ml <= 760 and not is_multipack)
-        price_per_75cl = round(final_price * 750.0 / vol_ml, 2) if vol_ml else None
         is_af = detect_alcohol_free(title, subcats)
         wtype = map_dirckiii_wine_type(subcats, title)
 
@@ -271,22 +247,16 @@ def fetch_dirckiii_wines(include_fortified: bool = True) -> tuple[list[dict[str,
                 "store": "dirckiii",
                 "sku": sku,
                 "title": title,
-                "brand": None,
                 "category": category,
-                "subcategories": subcats,
                 "wine_type": wtype,
                 "is_alcohol_free": is_af,
                 "is_multipack": is_multipack,
                 "size": size,
                 "volume_ml": vol_ml,
-                "is_standard_75cl": is_standard_75cl,
                 "in_stock": in_stock,
-                "availability": stock_status,
                 "price_eur": final_price,
                 "regular_price_eur": regular_price,
-                "promo_price_eur": promo_price_eur,
                 "price_was_eur": price_was_eur,
-                "price_per_75cl_eur": price_per_75cl,
                 "is_offer": is_offer,
                 "is_multibuy": is_multibuy,
                 "min_qualifying_qty": min_qty,
@@ -295,20 +265,9 @@ def fetch_dirckiii_wines(include_fortified: bool = True) -> tuple[list[dict[str,
                 "discount_desc": discount_desc,
                 "bonus_start_date": bonus_start,
                 "bonus_end_date": bonus_end,
-                "bonus_period_desc": bonus_period_desc,
-                "upcoming_bonus": None,
-                "ean": None,
-                "abv": None,
-                "origin": None,
                 "image_url": img_url,
                 "product_url": product_url,
-                "_raw": it,
             }
         )
 
-    meta = {
-        "endpoint": DIRCKIII_GRAPHQL,
-        "category_counts": cat_counts,
-        "include_fortified": include_fortified,
-    }
-    return records, meta
+    return records

@@ -35,8 +35,6 @@ _GB_KEEP_FIELDS = (
     "price_was_gbp",
     "is_offer",
     "discount_desc",
-    "is_online_only",
-    "ean",
     "image_url",
     "product_url",
     "in_stock",
@@ -68,11 +66,11 @@ def collect_gb_beer(
     if store == "aldi_uk":
         from albertwine.stores.gb.aldi_lidl import fetch_aldi_uk
 
-        raw_rows, _ = fetch_aldi_uk()
+        raw_rows = fetch_aldi_uk()
     elif store == "lidl_uk":
         from albertwine.stores.gb.aldi_lidl import fetch_lidl_uk
 
-        raw_rows, _ = fetch_lidl_uk()
+        raw_rows = fetch_lidl_uk()
     elif store == "asda_uk":
         from albertwine.stores.gb.asda import collect
 
@@ -84,11 +82,11 @@ def collect_gb_beer(
     elif store == "ms_uk":
         from albertwine.stores.gb.ms import collect
 
-        raw_rows, _, _, _ = collect(cached_records=cached_records, daily_refresh=daily_refresh)
+        raw_rows = collect(cached_records=cached_records, daily_refresh=daily_refresh)
     elif store == "waitrose_uk":
         from albertwine.stores.gb.waitrose import collect
 
-        raw_rows, _, _ = collect(cached_records=cached_records, daily_refresh=daily_refresh)
+        raw_rows = collect(cached_records=cached_records, daily_refresh=daily_refresh)
     elif store == "sainsburys_uk":
         from albertwine.stores.gb.sainsburys_cffi import scrape
 

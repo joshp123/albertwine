@@ -11,7 +11,7 @@ from albertwine.stores.gb import asda_ocado_common, common as gb_common, sainsbu
 from albertwine.stores.nl import beer
 
 
-def test_gb_normalize_sources_and_capture() -> None:
+def test_gb_normalizes_raw_shop_rows() -> None:
     sains_catalogs = [
         {
             "url": "https://www.sainsburys.co.uk/test",
@@ -35,12 +35,11 @@ def test_gb_normalize_sources_and_capture() -> None:
             ],
         }
     ]
-    beers, meta = gb_common.normalize_sources(sainsburys.STORE, sains_catalogs, sainsburys.convert)
+    beers = gb_common.normalize_sources(sainsburys.STORE, sains_catalogs, sainsburys.convert)
     assert len(beers) == 1
     assert beers[0]["sku"] == "12345"
     assert beers[0]["pack_count"] == 4
     assert beers[0]["unit_ml"] == 330
-    assert meta["sources"][0]["unique_skus"] == 1
 
     tesco_sources = [
         {
@@ -65,29 +64,25 @@ def test_gb_normalize_sources_and_capture() -> None:
             ],
         }
     ]
-    t_beers, _ = gb_common.normalize_sources(tesco.STORE, tesco_sources, tesco.convert)
+    t_beers = gb_common.normalize_sources(tesco.STORE, tesco_sources, tesco.convert)
     assert t_beers[0]["price_gbp"] == 5.5
     assert t_beers[0]["regular_price_gbp"] == 6.5
 
-    ocado_capture = {
-        "meta": {"catalogues": {}},
-        "rows": [
-            {
-                "sku": "77",
-                "title": "Ocado Stout 440ml",
-                "brand": "Brew",
-                "category": "Beer / Stout",
-                "size": "440ml",
-                "price": 3.0,
-                "in_stock": True,
-                "details": {"abv": "5.2%"},
-            }
-        ],
-    }
-    o_beers, o_meta = asda_ocado_common.normalize_capture("ocado_uk", ocado_capture)
+    ocado_rows = [
+        {
+            "sku": "77",
+            "title": "Ocado Stout 440ml",
+            "brand": "Brew",
+            "category": "Beer / Stout",
+            "size": "440ml",
+            "price": 3.0,
+            "in_stock": True,
+            "details": {"abv": "5.2%"},
+        }
+    ]
+    o_beers = asda_ocado_common.normalize_rows("ocado_uk", ocado_rows)
     assert len(o_beers) == 1
     assert o_beers[0]["abv"] == 5.2
-    assert o_meta["sku_count"] == 1
 
 
 def test_collect_gb_accepts_a_small_lidl_and_reports_a_failed_shop(monkeypatch: Any, tmp_path: Path) -> None:
@@ -302,7 +297,7 @@ def test_beerrepublic_retries_incomplete_on_fresh_day_and_stays_idempotent_on_re
 
     seen_calls: list[dict[str, Any]] = []
 
-    def fake_fetch(known: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    def fake_fetch(known: dict[str, Any]) -> list[dict[str, Any]]:
         seen_calls.append(known)
         return [
             {
@@ -313,7 +308,7 @@ def test_beerrepublic_retries_incomplete_on_fresh_day_and_stays_idempotent_on_re
                 **({"unit_ml": 440, "abv": 6.0} if i < 10 else {}),
             }
             for i in range(12)
-        ], {}
+        ]
 
     monkeypatch.setattr(beer, "fetch_beerrepublic_beers", fake_fetch)
     collect = ["--data-dir", str(tmp_path), "collect", "--drink", "beer", "--store", "beerrepublic", "--date", "2026-12-04"]
@@ -465,9 +460,9 @@ def test_asda_ms_waitrose_stop_uncached_pdps_after_throttle(monkeypatch: Any) ->
         return {"error": 429}
 
     monkeypatch.setattr(asda, "_fetch_pdp_detail", fake_asda_pdp)
-    cap = asda._collect_capture(cached_records=None, workers=1)
+    rows = asda._collect_rows(cached_records=None, workers=1)
     assert len(asda_calls) == 1
-    assert sum(1 for r in cap["rows"] if r["details"].get("error") == "throttled") == 3
+    assert sum(1 for r in rows if r["details"].get("error") == "throttled") == 3
 
     # 2. M&S: after 429 on first uncached PDP, remaining uncached PDPs are NOT requested and collect raises
     ms_pdp_calls: list[str] = []

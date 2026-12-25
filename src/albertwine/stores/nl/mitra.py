@@ -1,11 +1,11 @@
 """Mitra (mitra.nl) wine catalogue & promo collector.
 
 Fetches Mitra's public Umbraco AsyncContentSurface listing endpoint across:
-  - Wijn (categoryId discovered from /categorieen/wijn, default 1255)
-  - Fortified wines under Aperitieven (Port, Sherry, Vermouth; categoryId 1242)
+  - Wijn (categoryId discovered from /categorieen/wijn)
+  - Fortified wines under Aperitieven (Port, Sherry, Vermouth)
 
 Prices include BTW (21% Dutch retail). Captures regular prices, active promo
-prices, OP=OP badges, Hamersma scores, taste profiles, and stock status.
+prices, OP=OP badges, and stock status.
 """
 
 from __future__ import annotations
@@ -98,11 +98,10 @@ def _mitra_post_page(
     referer: str,
     params: dict[str, str],
     page_idx: int,
-    page_size: int = 100,
 ) -> dict[str, Any]:
     q = dict(params)
     q["PageIndex"] = str(page_idx)
-    q["PageSize"] = str(page_size)
+    q["PageSize"] = "100"
     q["orderby"] = "name"
     q["orderdesc"] = "0"
     url = f"{MITRA_ASYNC_URL}?{urllib.parse.urlencode(q)}"
@@ -212,13 +211,6 @@ def parse_mitra_cards(
                 main_price_html = p_body
 
         in_stock = "not-available" not in main_price_html and "niet op voorraad" not in main_price_html.lower()
-        store_only = "store-only" in main_price_html or "alleen in de winkel" in main_price_html.lower()
-        if not in_stock:
-            availability = "OUT_OF_STOCK"
-        elif store_only:
-            availability = "IN_STORE_ONLY"
-        else:
-            availability = "AVAILABLE"
 
         m_def = re.search(r'<span class="default"[^>]*>(.*?)</span>', main_price_html, re.S | re.I)
         regular_price = parse_euro(re.sub(r"<[^>]+>", "", m_def.group(1))) if m_def else None
@@ -230,7 +222,6 @@ def parse_mitra_cards(
             continue
 
         price_eur = regular_price
-        promo_price_eur = None
         price_was_eur = None
         is_offer = False
         is_mb = False
@@ -248,7 +239,6 @@ def parse_mitra_cards(
                     promo_label = m_dp.group(2).strip()
                     if promo_p and 0 < promo_p < regular_price:
                         price_eur = promo_p
-                        promo_price_eur = promo_p
                         price_was_eur = regular_price
                         is_offer = True
                         discount_desc = promo_label or f"€{regular_price - promo_p:.2f} korting"
@@ -296,8 +286,6 @@ def parse_mitra_cards(
 
         category = f"{base_category} / {extra_subcat}" if extra_subcat else base_category
         vol_ml, is_multipack = parse_volume_ml(size, title)
-        is_standard_75cl = bool(vol_ml is not None and 700 <= vol_ml <= 760 and not is_multipack)
-        price_per_75cl = round(price_eur * 750.0 / vol_ml, 2) if vol_ml else None
         is_af = detect_alcohol_free(title, subcats)
         wtype = infer_wine_type(category, subcats, title)
 
@@ -314,50 +302,29 @@ def parse_mitra_cards(
                 "is_multipack": is_multipack,
                 "size": size,
                 "volume_ml": vol_ml,
-                "is_standard_75cl": is_standard_75cl,
                 "in_stock": in_stock,
-                "availability": availability,
                 "price_eur": price_eur,
                 "regular_price_eur": regular_price,
-                "promo_price_eur": promo_price_eur,
                 "price_was_eur": price_was_eur,
-                "price_per_75cl_eur": price_per_75cl,
                 "is_offer": is_offer,
                 "is_multibuy": is_mb,
                 "min_qualifying_qty": min_qty if is_mb else 1,
                 "multibuy_desc": multibuy_desc,
                 "multibuy_effective_unit_eur": eff_unit if is_mb else None,
                 "discount_desc": discount_desc,
-                "bonus_start_date": None,
-                "bonus_end_date": None,
-                "bonus_period_desc": None,
-                "upcoming_bonus": None,
-                "ean": None,
-                "abv": None,
-                "origin": None,
                 "image_url": image_url,
                 "product_url": product_url,
-                "_raw": {
-                    "sku": sku,
-                    "brand": brand,
-                    "sub_raw": sub_raw,
-                    "badges": badges,
-                    "price_html": re.sub(r"\s+", " ", main_price_html).strip(),
-                    "disc_price_text": disc_price_text or None,
-                },
             }
         )
 
     return out
 
 
-def fetch_mitra_wines(include_fortified: bool = True, workers: int = 10) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    init_urls = [MITRA_WIJN_URL] + ([MITRA_APERITIEVEN_URL] if include_fortified else [])
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(init_urls)) as ex:
-        inits = list(ex.map(init_mitra_session, init_urls))
-
-    w_cookies, w_token, wijn_cat_id = inits[0]
-    ap_session = inits[1] if include_fortified else None
+def fetch_mitra_wines() -> list[dict[str, Any]]:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        (w_cookies, w_token, wijn_cat_id), (ap_cookies, ap_token, ap_cat_id) = ex.map(
+            init_mitra_session, (MITRA_WIJN_URL, MITRA_APERITIEVEN_URL)
+        )
 
     # Fetch page 0 of every colour bucket, full Wijn, and fortified bucket concurrently
     bucket_specs: list[tuple[str, dict[str, str], str, str, dict[str, str], str, str | None]] = [
@@ -371,27 +338,22 @@ def fetch_mitra_wines(include_fortified: bool = True, workers: int = 10) -> tupl
         )
     ]
     bucket_specs.append(("full", w_cookies, w_token, MITRA_WIJN_URL, {"categoryId": wijn_cat_id}, "Wijn", None))
-    if ap_session is not None:
-        ap_cookies, ap_token, ap_cat_id = ap_session
-        for soort in ("Port", "Sherry", "Vermouth"):
-            bucket_specs.append(
-                ("fort", ap_cookies, ap_token, MITRA_APERITIEVEN_URL, {"categoryId": ap_cat_id, "Soort": soort}, "Aperitieven", soort)
-            )
+    for soort in ("Port", "Sherry", "Vermouth"):
+        bucket_specs.append(
+            ("fort", ap_cookies, ap_token, MITRA_APERITIEVEN_URL, {"categoryId": ap_cat_id, "Soort": soort}, "Aperitieven", soort)
+        )
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(bucket_specs))) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(bucket_specs)) as ex:
         page0_payloads = list(
-            ex.map(lambda s: _mitra_post_page(s[1], s[2], s[3], s[4], 0, 100), bucket_specs)
+            ex.map(lambda s: _mitra_post_page(s[1], s[2], s[3], s[4], 0), bucket_specs)
         )
 
     # Collect all remaining pages across all buckets into one parallel pool
     extra_tasks: list[tuple[int, int]] = []
     pages_by_spec: dict[int, dict[int, list[dict[str, Any]]]] = {}
-    totals_by_spec: dict[int, int] = {}
 
     for idx, (spec, pl0) in enumerate(zip(bucket_specs, page0_payloads)):
         sections0 = pl0.get("sections") or {}
-        m_cnt = re.search(r"(\d+)", sections0.get("articlelist_productcount") or "")
-        totals_by_spec[idx] = int(m_cnt.group(1)) if m_cnt else 0
         cards0 = parse_mitra_cards(
             sections0.get("articlelist_container") or "",
             base_category=spec[5],
@@ -406,7 +368,7 @@ def fetch_mitra_wines(include_fortified: bool = True, workers: int = 10) -> tupl
                 extra_tasks.append((idx, p))
 
     if extra_tasks:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(extra_tasks))) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(extra_tasks))) as ex:
             futs = {
                 ex.submit(
                     _mitra_post_page,
@@ -415,7 +377,6 @@ def fetch_mitra_wines(include_fortified: bool = True, workers: int = 10) -> tupl
                     bucket_specs[idx][3],
                     bucket_specs[idx][4],
                     p,
-                    100,
                 ): (idx, p)
                 for idx, p in extra_tasks
             }
@@ -430,8 +391,7 @@ def fetch_mitra_wines(include_fortified: bool = True, workers: int = 10) -> tupl
 
     type_buckets: dict[str, str] = {}
     wijn_items: list[dict[str, Any]] = []
-    wijn_total = 0
-    fort_items: list[tuple[str, list[dict[str, Any]], int]] = []
+    fort_items: list[dict[str, Any]] = []
 
     for idx, spec in enumerate(bucket_specs):
         kind = spec[0]
@@ -442,9 +402,8 @@ def fetch_mitra_wines(include_fortified: bool = True, workers: int = 10) -> tupl
                 type_buckets[it["sku"]] = label
         elif kind == "full":
             wijn_items = items
-            wijn_total = totals_by_spec[idx]
         else:
-            fort_items.append((spec[6] or "", items, totals_by_spec[idx]))
+            fort_items.extend(items)
 
     records_by_sku: dict[str, dict[str, Any]] = {}
     for it in wijn_items:
@@ -458,18 +417,7 @@ def fetch_mitra_wines(include_fortified: bool = True, workers: int = 10) -> tupl
             it["wine_type"] = infer_wine_type(it["category"], it["subcategories"], it["title"])
         records_by_sku[sku] = it
 
-    fort_counts: dict[str, int] = {}
-    for soort, items, cnt in fort_items:
-        fort_counts[soort] = cnt
-        for it in items:
-            if it["sku"] not in records_by_sku:
-                records_by_sku[it["sku"]] = it
+    for it in fort_items:
+        records_by_sku.setdefault(it["sku"], it)
 
-    records = [records_by_sku[k] for k in sorted(records_by_sku)]
-    meta = {
-        "wijn_category_id": wijn_cat_id,
-        "wijn_reported_total": wijn_total,
-        "fortified_reported_counts": fort_counts,
-        "include_fortified": include_fortified,
-    }
-    return records, meta
+    return [records_by_sku[k] for k in sorted(records_by_sku)]

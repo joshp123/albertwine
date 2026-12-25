@@ -296,13 +296,11 @@ def _normalize_aldi_hit(
 
     regular_price = strike_val if (strike_val and strike_val > price_val) else price_val
     price_eur = price_val
-    promo_price_eur = None
     price_was_eur = None
     is_offer = False
     discount_desc = None
     bonus_start = None
     bonus_end = None
-    bonus_period_desc = None
     upcoming_bonus = None
 
     if is_mb:
@@ -330,18 +328,13 @@ def _normalize_aldi_hit(
             discount_desc = mb_desc or promo_tag
             bonus_start = valid_from
             bonus_end = valid_until
-            if valid_from and valid_until:
-                bonus_period_desc = f"{valid_from} t/m {valid_until}"
     elif strike_val and strike_val > price_val:
         if is_active_window:
-            promo_price_eur = price_val
             price_was_eur = strike_val
             is_offer = True
             discount_desc = promo_tag or "ACTIE"
             bonus_start = valid_from
             bonus_end = valid_until
-            if valid_from and valid_until:
-                bonus_period_desc = f"{valid_from} t/m {valid_until}"
         elif is_future:
             price_eur = strike_val
             regular_price = strike_val
@@ -407,9 +400,6 @@ def _normalize_aldi_hit(
             est = round(price_val / float(bp[0]["basePriceValue"]) * 1000.0)
             if 150 <= est <= 5000:
                 vol_ml = int(round(est / 5.0) * 5)
-    is_standard_75cl = bool(vol_ml is not None and 700 <= vol_ml <= 760 and not is_multipack)
-    price_per_75cl = round(price_eur * 750.0 / vol_ml, 2) if vol_ml else None
-    price_per_liter = round(price_eur * 1000.0 / vol_ml, 2) if vol_ml else None
 
     parsed_desc = _parse_aldi_long_desc(hit.get("longDescription"))
     # Parse Hamersma badge from Aldi's own description/seals as baseline before Hamersma merge
@@ -445,7 +435,6 @@ def _normalize_aldi_hit(
 
     country = parsed_desc["country"]
     region = parsed_desc["region"]
-    origin = f"{country} / {region}" if (country and region) else (country or region)
 
     slug = hit.get("productSlug")
     product_url = f"{ALDI_BASE}/product/{slug}.html" if slug else None
@@ -457,23 +446,16 @@ def _normalize_aldi_hit(
         "store": "aldi",
         "sku": oid,
         "title": title,
-        "brand": None,
         "category": category,
-        "subcategories": cats,
         "wine_type": wtype,
         "is_alcohol_free": is_af,
         "is_multipack": is_multipack,
         "size": sales_unit,
         "volume_ml": vol_ml,
-        "is_standard_75cl": is_standard_75cl,
         "in_stock": bool(hit.get("isAvailable", True)),
-        "availability": "AVAILABLE" if hit.get("isAvailable", True) else "OUT_OF_STOCK",
         "price_eur": price_eur,
         "regular_price_eur": regular_price,
-        "promo_price_eur": promo_price_eur,
         "price_was_eur": price_was_eur,
-        "price_per_75cl_eur": price_per_75cl,
-        "price_per_liter_eur": price_per_liter,
         "is_offer": is_offer,
         "is_multibuy": is_mb,
         "min_qualifying_qty": min_qty if is_mb else 1,
@@ -482,31 +464,12 @@ def _normalize_aldi_hit(
         "discount_desc": discount_desc,
         "bonus_start_date": bonus_start,
         "bonus_end_date": bonus_end,
-        "bonus_period_desc": bonus_period_desc,
         "upcoming_bonus": upcoming_bonus,
-        "ean": None,
         "abv": parsed_desc["abv"],
-        "origin": origin,
         "country": country,
         "region": region,
-        "vintage": None,
-        "grapes": parsed_desc["grapes"],
-        "taste_profile": parsed_desc["taste_profile"],
-        "hamersma_score": h_score,
-        "hamersma_score_label": h_label,
-        "hamersma_sterwijn": h_ster,
-        "tasted_date": None,
-        "hamersma_url": None,
-        "tasting_note": hit.get("shortDescription"),
-        "source": "aldi_nl",
-        "in_online_catalogue": True,
         "image_url": _extract_aldi_primary_image(hit.get("assets")),
         "product_url": product_url,
-        "_raw": {
-            "aldi_hit": hit,
-            "offer_override": offer_override,
-            "upcoming_offer": upcoming_offer,
-        },
     }
 
 
@@ -555,7 +518,7 @@ def fetch_aldi_wines(
     skip_hamersma: bool = False,
     include_hamersma_only: bool = False,
     cached_records: dict[str, dict[str, Any]] | None = None,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Pull complete Aldi NL wine catalogue from aldi.nl + De Grote Hamersma concurrently."""
     today_nl = amsterdam_today()
 
@@ -597,11 +560,9 @@ def fetch_aldi_wines(
         hits_by_oid: dict[str, dict[str, Any]] = {}
         subs_by_oid: dict[str, list[str]] = {}
         hint_by_oid: dict[str, str | None] = {}
-        reported_by_page: dict[str, dict[str, int]] = {}
 
         for path, label, wtype_hint in ALDI_WINE_PAGES:
             hits, nb_hits = cat_futs[path].result()
-            reported_by_page[label] = {"nbHits": nb_hits, "fetched": len(hits)}
             for h in hits:
                 oid = str(h.get("objectID") or "").strip()
                 if not oid:
@@ -615,7 +576,6 @@ def fetch_aldi_wines(
 
         if include_fortified:
             f_hits, f_nb = cat_futs[ALDI_FORTIFIED_PAGE].result()
-            kept_f = 0
             for h in f_hits:
                 nm = str(h.get("name") or "")
                 if not FORTIFIED_INCLUDE_RE.search(nm):
@@ -623,14 +583,12 @@ def fetch_aldi_wines(
                 oid = str(h.get("objectID") or "").strip()
                 if not oid:
                     continue
-                kept_f += 1
                 hits_by_oid.setdefault(oid, h)
                 lst = subs_by_oid.setdefault(oid, [])
                 if "Port, Sherry & Vermouth" not in lst:
                     lst.append("Port, Sherry & Vermouth")
                 if not hint_by_oid.get(oid):
                     hint_by_oid[oid] = "fortified" if not re.search(r"vruchtenwijn|gl[uü]hwein", nm, re.I) else "other"
-            reported_by_page["Fortified (filtered)"] = {"nbHits": f_nb, "kept": kept_f}
 
         # 2. Current & next-week offers
         cur_offers, cur_offer_meta = cur_off_fut.result()
@@ -638,7 +596,6 @@ def fetch_aldi_wines(
 
         ham_cards = ham_cards_fut.result() if ham_cards_fut is not None else None
         hamersma_records: list[dict[str, Any]] = []
-        hamersma_meta: dict[str, Any] = {"skipped": skip_hamersma}
         if ham_fut is not None:
             hamersma_records, hamersma_meta = ham_fut.result()
 
@@ -732,7 +689,6 @@ def fetch_aldi_wines(
         )
 
     # Merge De Grote Hamersma Aldi NL wines
-    hamersma_matched = 0
     hamersma_only_records: list[dict[str, Any]] = []
 
     if not skip_hamersma:
@@ -749,7 +705,6 @@ def fetch_aldi_wines(
                     best_aldi = a_rec
             if best_aldi is not None and best_sc >= 0.72:
                 matched_aldi_skus.add(best_aldi["sku"])
-                hamersma_matched += 1
                 best_aldi["source"] = "aldi_nl+hamersma"
                 # Prefer Hamersma's detailed score/sterwijn/tasted_date/vintage/ABV/region/grapes/note
                 if h_rec.get("hamersma_score") is not None:
@@ -795,18 +750,4 @@ def fetch_aldi_wines(
         reverse=True,
     )
 
-    meta = {
-        "aldi_nl_pages": reported_by_page,
-        "offers_current": cur_offer_meta,
-        "offers_next": next_offer_meta,
-        "hamersma": hamersma_meta,
-        "counts": {
-            "aldi_nl_wines": len(aldi_records),
-            "aldi_nl_offer_only_wines": len(offer_only_oids),
-            "hamersma_wines": len(hamersma_records),
-            "hamersma_matched_to_aldi_nl": hamersma_matched,
-            "hamersma_only_wines": len(hamersma_only_records),
-            "merged_total_wines": len(merged),
-        },
-    }
-    return merged, meta
+    return merged
