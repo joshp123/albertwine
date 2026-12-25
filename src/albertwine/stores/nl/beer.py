@@ -125,7 +125,8 @@ def parse_beer_pack(size: str | None, title: str | None = None) -> tuple[int, in
     to single volumes, so a unit-size field like '355 ml' cannot shadow a
     multipack count in the product title.
     """
-    candidates = [raw.lower().replace(",", ".").strip() for raw in (size, title) if raw]
+    # "0, 75 l" has a space after the comma.
+    candidates = [re.sub(r"(\d)\s*[.,]\s*(\d)", r"\1.\2", raw.lower()).replace(",", ".").strip() for raw in (size, title) if raw]
     if not candidates:
         return 1, None, None
 

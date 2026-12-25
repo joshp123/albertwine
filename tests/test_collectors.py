@@ -765,6 +765,13 @@ def test_shop_text_is_cleaned_to_what_the_shop_means() -> None:
     assert gall.normalize({**card, "labels": ["Wijnbox Gratis verzending"]})["discount_desc"] is None
 
 
+def test_second_one_free_is_a_multibuy_at_albert_heijn() -> None:
+    from albertwine.stores.nl.ah import evaluate_discount
+
+    offer = evaluate_discount({"currentPrice": 8.0, "bonusMechanism": "2e gratis"})
+    assert (offer["min_qualifying_qty"], offer["effective_unit_eur"]) == (2, 4.0)
+
+
 def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
     from albertwine.stores.nl import makro
 

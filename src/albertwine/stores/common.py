@@ -198,7 +198,7 @@ def parse_volume_ml(unit_size: str | None, title: str | None = None) -> tuple[in
         if not raw:
             continue
         s = re.sub(r"(\d)\s*[.,]\s*(\d)", r"\1.\2", raw.lower().strip())
-        m_pack = re.search(r"(\d+)\s*x\s*([0-9]+(?:\.[0-9]+)?)\s*(ml|cl|l|liter)\b", s)
+        m_pack = re.search(r"(\d+)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*(ml|cl|l|liter)\b", s)
         if m_pack:
             cnt = int(m_pack.group(1))
             val = float(m_pack.group(2))
@@ -299,8 +299,11 @@ def parse_multibuy_mechanic(
         eff = round(regular_price_eur * 0.75, 2) if regular_price_eur else None
         return True, 2, eff
 
-    # "2e 50% korting" / "2e voor 50%" / "2e met 50% korting"
-    m = re.search(r"\b2e\s+(?:met\s+)?(\d+)%\s*korting\b", s)
+    if "2e gratis" in s or "2de gratis" in s:
+        return True, 2, round(regular_price_eur / 2.0, 2) if regular_price_eur else None
+
+    # "2e 50% korting" / "2e = 50% korting" / "2e met 50% korting"
+    m = re.search(r"\b2e\s+(?:met\s+|=\s*)?(\d+)%\s*korting\b", s)
     if m:
         pct = float(m.group(1))
         eff = round(regular_price_eur * (2.0 - pct / 100.0) / 2.0, 2) if regular_price_eur else None

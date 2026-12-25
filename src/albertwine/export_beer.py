@@ -358,10 +358,10 @@ def _build_nl_beer(
             store_sku_stats[st]["excluded_keg"] += 1
             continue
 
-        if st == "ah" and r.get("price_now_cents"):
-            now_c = int(r["price_now_cents"] or 0)
-            was_c = int(r.get("price_was_cents") or 0)
-            eff_c = int(r.get("effective_unit_price_cents") or 0)
+        if st == "ah":
+            price_eur = r["price_eur"]
+            was_price_eur = r.get("price_was_eur") or 0
+            multibuy_eff_eur = r.get("multibuy_effective_unit_eur")
             min_qty = int(r.get("min_qualifying_qty") or 1)
             promo_elig = (r.get("promo_eligibility") or "").upper()
             bonus_start = r.get("bonus_start_date")
@@ -374,10 +374,11 @@ def _build_nl_beer(
             is_active = not is_future and not is_expired
             is_multibuy = min_qty > 1
 
-            has_drop = was_c > now_c > 0
-            regular_eur = round((was_c if has_drop else now_c) / 100.0, 2)
-            promo_single_eur = round(now_c / 100.0, 2) if has_drop else None
-            multibuy_eff_eur = round(eff_c / 100.0, 2) if (is_multibuy and 0 < eff_c < now_c) else None
+            has_drop = was_price_eur > price_eur
+            regular_eur = was_price_eur if has_drop else price_eur
+            promo_single_eur = price_eur if has_drop else None
+            if not is_multibuy or not multibuy_eff_eur or multibuy_eff_eur >= price_eur:
+                multibuy_eff_eur = None
 
             open_eur = regular_eur
             was_eur = None
