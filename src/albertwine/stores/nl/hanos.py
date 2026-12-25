@@ -272,11 +272,6 @@ def parse_hanos_volume(hit: dict[str, Any]) -> tuple[str | None, int | None, boo
             vol_ml = title_ml
         return size_display, vol_ml, is_mp
 
-    # Check title for explicit multipack like "3x20cl" or "3x75cl" or "6x75cl"
-    t_vol, t_mp = parse_volume_ml(None, norm_title)
-    if t_mp and t_vol:
-        return size_display, t_vol, True
-
     # Parse from priceUnit (normalize Dutch units: centiliter -> cl, milliliter -> ml, liter -> l)
     norm_pu = (
         lower_pu.replace("centiliter", "cl")
@@ -292,7 +287,9 @@ def parse_hanos_volume(hit: dict[str, Any]) -> tuple[str | None, int | None, boo
         except ValueError:
             vol_ml = None
 
-    is_mp = pu_mp or any(k in lower_pu for k in ("tray", "folie", "pak "))
+    # A title like "3x75cl" describes a case only if the price unit holds that much too.
+    title_ml, title_mp = parse_volume_ml(None, norm_title)
+    is_mp = pu_mp or (title_mp and title_ml == vol_ml) or any(k in lower_pu for k in ("tray", "folie", "pak "))
     return size_display, vol_ml, is_mp
 
 
@@ -314,6 +311,11 @@ def extract_hanos_image(hit: dict[str, Any]) -> str | None:
     if isinstance(imgs, dict):
         return imgs.get("914Wx914H") or imgs.get("256Wx256H") or imgs.get("main") or imgs.get("96Wx96H")
     return None
+
+
+def extract_hanos_country(hit: dict[str, Any]) -> str | None:
+    countries = (hit.get("features") or {}).get("countryOfOrigin")
+    return (countries[0] if isinstance(countries, list) and countries else countries) or None
 
 
 def extract_hanos_brand(hit: dict[str, Any]) -> str | None:
@@ -370,7 +372,6 @@ def extract_hanos_pricing(
     old_ex = float(old_ex_raw) if old_ex_raw is not None else None
     has_direct_drop = old_ex is not None and old_ex > val_ex
 
-    is_promo_flag = bool(pr.get("promotion"))
     promo_label = (pr.get("promotionLabel") or pr.get("longPromotionLabel") or "").strip() or None
     start_d = parse_hanos_promo_date(pr.get("promotionFromDate"), is_end=False)
     end_d = parse_hanos_promo_date(pr.get("promotionToDate"), is_end=True)
@@ -414,9 +415,6 @@ def extract_hanos_pricing(
             discount_desc = promo_label or "Actie"
             bonus_start = start_d
             bonus_end = end_d
-    elif is_promo_flag and promo_label and not is_expired and not is_future:
-        # Highlight badge without a direct single-bottle price drop (e.g. "Uitgelicht")
-        discount_desc = promo_label
 
     # Parse dynamic quantity tiers (staffel / collo multi-buy discounts)
     tiers: list[tuple[int, float]] = []
@@ -555,6 +553,7 @@ def fetch_hanos_wines() -> list[dict[str, Any]]:
                 "bonus_start_date": pricing["bonus_start_date"],
                 "bonus_end_date": pricing["bonus_end_date"],
                 "upcoming_bonus": pricing["upcoming_bonus"],
+                "country": extract_hanos_country(hit),
                 "image_url": extract_hanos_image(hit),
                 "product_url": build_hanos_product_url(hit, code),
             }
