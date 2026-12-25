@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 from albertwine import classify, cli
 from albertwine.delta import replay_deltas, write_daily_delta
+from albertwine.export_wine import build_wine_site
 from albertwine.stores.gb import asda_ocado_common, common as gb_common, sainsburys, tesco
-from albertwine.stores.nl import beer
+from albertwine.stores.nl import beer, collect_nl_wine
 
 
 def test_gb_normalizes_raw_shop_rows() -> None:
@@ -701,8 +703,37 @@ def test_hoogvliet_tolerates_cdn_count_drift_and_rejects_truncation(monkeypatch:
         hoogvliet.fetch_hoogvliet_wines()
 
 
+def test_wijnbeurs_discount_is_a_bottle_price_even_when_sold_per_six(monkeypatch: Any, tmp_path: Path) -> None:
+    from albertwine.stores.nl import wijnbeurs
+
+    def amount(value: float) -> dict[str, Any]:
+        return {"amount": {"value": value, "currency": "EUR"}}
+
+    attributes = {"pf_type": "Mousserend", "import_productincrement": "6", "p_vpe_content": "0.750000",
+                  "pf_country": "Italië", "pf_region": ["Veneto"], "pf_grape": "Glera"}
+    product = {"sku": "bella", "name": "Bella Vittoria Prosecco", "urlKey": "bella", "inStock": True,
+               "attributes": [{"name": k, "value": v} for k, v in attributes.items()],
+               "price": {"regular": amount(11.99), "final": amount(9.99)}}
+    page = {"data": {"productSearch": {"page_info": {"total_pages": 1}, "items": [{"productView": product}]}}}
+    config = {"public": {"default": {"commerce-endpoint": "https://example.test/graphql"}}}
+    monkeypatch.setattr(wijnbeurs, "http_request",
+                        lambda url, **kw: json.dumps(config if url.endswith("config.json") else page).encode())
+
+    wine, = collect_nl_wine("wijnbeurs")
+    assert (wine["country"], wine["region"], wine["grape"]) == ("Italië", "Veneto", "Glera")
+    match = {"store": "wijnbeurs", "drink": "wine", "sku": "bella", "sellable_wine": True, "color": "sparkling",
+             "vivino_wine_id": 1, "vivino_rating": 4.0, "vivino_ratings_count": 500}
+    key = ("wijnbeurs", "wine", "bella")
+    for kind, rec in (("listings", wine), ("matches", match)):
+        write_daily_delta(tmp_path / kind, "2026-12-24", {key: rec}, touched_scopes={key[:2]})
+    build_wine_site(data_dir=tmp_path, out_dir=tmp_path / "out", today_nl="2026-12-24")
+    row, = json.loads((tmp_path / "out" / "wines-extra.json").read_text())["wines"]
+    assert (row["promo_price_eur"], row["regular_price_eur"], row["online_min_order_qty"]) == (9.99, 11.99, 6)
+    assert "is_multibuy" not in row
+
+
 def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
-    from albertwine.stores.nl import collect_nl_wine, makro
+    from albertwine.stores.nl import makro
 
     branches = {"1": {"city": "Amsterdam"}, "2": {"city": "Den Bosch"}}
     skus = ["A0032", "G0032"]

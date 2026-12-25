@@ -6,8 +6,8 @@ the public GraphQL endpoint and store headers, then paginates productSearch.
 
 Pricing notes:
   - Regular wine SKUs (p_is_package == "0") are priced PER BOTTLE incl. BTW,
-    even when import_productincrement / import_bottlespercase is 6 (captured as
-    min_qualifying_qty when increment > 1, without marking as a promo multibuy).
+    even when import_productincrement / import_bottlespercase is 6. The increment
+    is the smallest online order, so it is stored as online_min_order_qty.
   - Package/proefdoos SKUs (p_is_package == "1") are priced PER PACKAGE/CASE
     containing import_bottlespercase bottles (marked is_multipack=True, total
     volume_ml = bottles * single_bottle_ml).
@@ -265,7 +265,7 @@ def fetch_adobe_wines(store: str) -> list[dict[str, Any]]:
         # Check "2de Doos Halve Prijs" dynamic step promo
         dynstep = str(attrs.get("p_dynstep_status") or "0") == "1"
         is_multibuy = False
-        min_qty = inc if (not is_pkg and inc > 1) else 1
+        min_qty = 1
         multibuy_desc = None
         multibuy_eff = None
         if dynstep:
@@ -318,11 +318,15 @@ def fetch_adobe_wines(store: str) -> list[dict[str, Any]]:
                 "is_offer": is_offer,
                 "is_multibuy": is_multibuy,
                 "min_qualifying_qty": min_qty,
+                "online_min_order_qty": inc if (not is_pkg and inc > 1) else None,
                 "multibuy_desc": multibuy_desc,
                 "multibuy_effective_unit_eur": multibuy_eff,
                 "discount_desc": discount_desc,
                 "ean": ean,
                 "abv": abv,
+                "country": ", ".join(_as_list(attrs.get("pf_country"))) or None,
+                "region": ", ".join(_as_list(attrs.get("pf_region"))) or None,
+                "grape": ", ".join(_as_list(attrs.get("pf_grape"))) or None,
                 "image_url": image_url,
                 "product_url": product_url,
             }
