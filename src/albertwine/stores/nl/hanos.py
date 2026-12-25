@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """HANOS NL wine catalogue & promo collector.
 
 Uses HANOS's public Algolia product index (`hanos-product-nl_nl`) and public
@@ -6,7 +5,7 @@ SAP Commerce OCC price proxy (`/api/proxy/occ/v2/hanos-nl/hanosProducts/prices`)
 — no login required — to pull all active wines across:
   - Rode wijn, Witte wijn, Rosé, Mousserende wijn, Dessertwijn, Grand Cru's,
     Alcoholvrije wijn (excluding Kookwijn)
-  - Port, Sherry, and Vermouth (optional via --no-fortified)
+  - Port, Sherry, and Vermouth
 
 VAT (BTW) handling:
   HANOS is a Dutch horeca wholesaler whose batch price API returns ex-BTW EUR
@@ -15,47 +14,29 @@ VAT (BTW) handling:
     - Alcoholic wines carry 21% BTW
     - Alcohol-free wines (0.0%) carry 9% BTW
     - HANOS rounds incl-BTW prices up to the nearest cent (`ceil` to 2 decimals)
-  All normalized schema price fields (`price_eur`, `regular_price_eur`,
-  `promo_price_eur`, `price_was_eur`, `price_per_75cl_eur`,
-  `multibuy_effective_unit_eur`) are emitted **incl. BTW** so HANOS is directly
-  comparable with Dutch consumer supermarkets. Ex-BTW prices and `vat_rate` are
-  also included for transparency.
+  All prices are emitted **incl. BTW** so HANOS is directly comparable with
+  Dutch consumer supermarkets.
 """
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
 import math
-import os
 import re
-import sys
-import time
 import urllib.parse
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (  # noqa: E402
     AMSTERDAM_TZ,
     amsterdam_today,
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     http_request,
     infer_wine_type,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 HANOS_WEB_BASE = "https://www.hanos.nl"
 HANOS_ALGOLIA_APP_ID = "WZ02525496"
@@ -124,10 +105,9 @@ def algolia_query(params_dict: dict[str, Any]) -> dict[str, Any]:
     return json.loads(raw.decode("utf-8"))
 
 
-def fetch_algolia_filter(facet_filters: list[str]) -> tuple[int, list[dict[str, Any]]]:
+def fetch_algolia_filter(facet_filters: list[str]) -> list[dict[str, Any]]:
     hits: list[dict[str, Any]] = []
     page = 0
-    nb_hits = 0
     while True:
         resp = algolia_query(
             {
@@ -138,17 +118,16 @@ def fetch_algolia_filter(facet_filters: list[str]) -> tuple[int, list[dict[str, 
                 "attributesToRetrieve": json.dumps(ALGOLIA_ATTRIBUTES),
             }
         )
-        nb_hits = int(resp.get("nbHits") or 0)
         batch = resp.get("hits") or []
         hits.extend(batch)
         nb_pages = int(resp.get("nbPages") or 1)
         if page + 1 >= nb_pages or not batch:
             break
         page += 1
-    return nb_hits, hits
+    return hits
 
 
-def crawl_algolia_category(facet_value: str, partition_by_country: bool) -> tuple[int, list[dict[str, Any]]]:
+def crawl_algolia_category(facet_value: str, partition_by_country: bool) -> list[dict[str, Any]]:
     """Fetch all hits for a HANOS Algolia category, partitioning >1000-hit categories by country."""
     if not partition_by_country:
         return fetch_algolia_filter([f"allCategoryNamesAndCodes:{facet_value}"])
@@ -176,7 +155,7 @@ def crawl_algolia_category(facet_value: str, partition_by_country: bool) -> tupl
                         f"allCategoryNamesAndCodes:{facet_value}",
                         f"features.countryOfOrigin:{country}",
                     ]
-                )[1],
+                ),
                 sorted_countries,
             )
         )
@@ -191,18 +170,15 @@ def crawl_algolia_category(facet_value: str, partition_by_country: bool) -> tupl
         neg_filters = [f"allCategoryNamesAndCodes:{facet_value}"] + [
             f"features.countryOfOrigin:-{c}" for c in countries
         ]
-        _, rem_hits = fetch_algolia_filter(neg_filters)
-        for h in rem_hits:
+        for h in fetch_algolia_filter(neg_filters):
             code = str(h.get("code") or "").strip()
             if code:
                 by_code[code] = h
 
-    return reported_total, list(by_code.values())
+    return list(by_code.values())
 
 
-def fetch_price_batch(codes: list[str], delay: float = 0.0) -> list[dict[str, Any]]:
-    if delay > 0:
-        time.sleep(delay)
+def fetch_price_batch(codes: list[str]) -> list[dict[str, Any]]:
     qs = urllib.parse.urlencode(
         {
             "fields": "FULL",
@@ -223,20 +199,12 @@ def fetch_price_batch(codes: list[str], delay: float = 0.0) -> list[dict[str, An
     return payload.get("products") or []
 
 
-def fetch_all_prices(codes: list[str], batch_size: int = 50, workers: int = 4, delay: float = 0.03) -> dict[str, dict[str, Any]]:
-    batches = [codes[i : i + batch_size] for i in range(0, len(codes), batch_size)]
+def fetch_all_prices(codes: list[str]) -> dict[str, dict[str, Any]]:
+    batches = [codes[i : i + 50] for i in range(0, len(codes), 50)]
     prices_by_code: dict[str, dict[str, Any]] = {}
 
-    if workers <= 1:
-        for b in batches:
-            for item in fetch_price_batch(b, delay=delay):
-                c = str(item.get("code") or "").strip()
-                if c:
-                    prices_by_code[c] = item
-        return prices_by_code
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = [ex.submit(fetch_price_batch, b, delay) for b in batches]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+        futs = [ex.submit(fetch_price_batch, b) for b in batches]
         for fut in concurrent.futures.as_completed(futs):
             for item in fut.result():
                 c = str(item.get("code") or "").strip()
@@ -267,8 +235,8 @@ def parse_hanos_promo_date(ts: str | None, *, is_end: bool = False) -> str | Non
     return dt.date().isoformat()
 
 
-def parse_hanos_volume(hit: dict[str, Any]) -> tuple[str | None, int | None, bool, bool]:
-    """Return (size_display, volume_ml, is_multipack, is_standard_75cl)."""
+def parse_hanos_volume(hit: dict[str, Any]) -> tuple[str | None, int | None, bool]:
+    """Return (size_display, volume_ml, is_multipack)."""
     price_unit = (hit.get("priceUnit") or "").strip()
     if not price_unit:
         for lbl in hit.get("aumPriceUnitLabels") or []:
@@ -283,7 +251,6 @@ def parse_hanos_volume(hit: dict[str, Any]) -> tuple[str | None, int | None, boo
 
     size_display = re.sub(r"^per\s+", "", price_unit, flags=re.IGNORECASE).strip() or None
     lower_pu = price_unit.lower()
-    lower_title = title.lower()
 
     # Explicit case/pack sold as 1 selling unit: "per doos 6 fles", "per folie 4 blik", "per tray 60 centiliter"
     if content_unit in ("fles", "blik", "stuks"):
@@ -295,7 +262,7 @@ def parse_hanos_volume(hit: dict[str, Any]) -> tuple[str | None, int | None, boo
         # HANOS data-entry quirk: single 75cl bottles sometimes entered as contentUnit="fles", numberContentUnits=75
         # (with priceUnit=None and aumPriceUnitLabels=["ST_STUKS_1.0|75 fles", "COL_COLLO_6.0|per COLLO à 6 fles"]).
         if content_unit == "fles" and cnt == 75 and not any(k in lower_pu for k in ("doos", "tray", "folie", "pak")):
-            return "fles 75 centiliter", 750, False, True
+            return "fles 75 centiliter", 750, False
         is_mp = cnt > 1 or any(k in lower_pu for k in ("doos", "tray", "folie", "pak"))
         # Try extracting per-bottle volume from title (e.g., "0,75ltr" or "75cl")
         title_ml, title_mp = parse_volume_ml(None, norm_title)
@@ -303,15 +270,7 @@ def parse_hanos_volume(hit: dict[str, Any]) -> tuple[str | None, int | None, boo
             vol_ml = title_ml * cnt
         else:
             vol_ml = title_ml
-        if is_mp:
-            return size_display, vol_ml, True, False
-        is_75 = bool(vol_ml is not None and 700 <= vol_ml <= 760)
-        return size_display, vol_ml, False, is_75
-
-    # Check title for explicit multipack like "3x20cl" or "3x75cl" or "6x75cl"
-    t_vol, t_mp = parse_volume_ml(None, norm_title)
-    if t_mp and t_vol:
-        return size_display, t_vol, True, False
+        return size_display, vol_ml, is_mp
 
     # Parse from priceUnit (normalize Dutch units: centiliter -> cl, milliliter -> ml, liter -> l)
     norm_pu = (
@@ -328,15 +287,10 @@ def parse_hanos_volume(hit: dict[str, Any]) -> tuple[str | None, int | None, boo
         except ValueError:
             vol_ml = None
 
-    is_mp = pu_mp or any(k in lower_pu for k in ("tray", "folie", "pak "))
-    is_keg = "fust" in lower_pu or "fust" in lower_title or "bag-in-box" in lower_title or "bib" in lower_title
-    is_standard_75cl = bool(
-        vol_ml is not None
-        and 700 <= vol_ml <= 760
-        and not is_mp
-        and not is_keg
-    )
-    return size_display, vol_ml, is_mp, is_standard_75cl
+    # A title like "3x75cl" describes a case only if the price unit holds that much too.
+    title_ml, title_mp = parse_volume_ml(None, norm_title)
+    is_mp = pu_mp or (title_mp and title_ml == vol_ml) or any(k in lower_pu for k in ("tray", "folie", "pak "))
+    return size_display, vol_ml, is_mp
 
 
 def build_hanos_product_url(hit: dict[str, Any], code: str) -> str:
@@ -352,24 +306,17 @@ def build_hanos_product_url(hit: dict[str, Any], code: str) -> str:
     return f"{HANOS_WEB_BASE}/nl/p/{code}"
 
 
-def extract_hanos_image(hit: dict[str, Any]) -> str | None:
+def extract_hanos_image(hit: dict[str, Any], *, preferred_size: str = "914Wx914H") -> str | None:
     imgs = hit.get("images") or {}
     if isinstance(imgs, dict):
-        return imgs.get("914Wx914H") or imgs.get("256Wx256H") or imgs.get("main") or imgs.get("96Wx96H")
+        return imgs.get(preferred_size) or imgs.get("914Wx914H") or imgs.get("256Wx256H") or imgs.get("main") or imgs.get("96Wx96H")
     return None
 
 
-def extract_hanos_origin(hit: dict[str, Any]) -> str | None:
-    feats = hit.get("features") or {}
-    if not isinstance(feats, dict):
-        return None
-    countries = feats.get("countryOfOrigin") or feats.get("country") or []
-    appellations = feats.get("appellatie") or []
-    country = countries[0].strip() if isinstance(countries, list) and countries else (countries.strip() if isinstance(countries, str) else None)
-    app = appellations[0].strip() if isinstance(appellations, list) and appellations else (appellations.strip() if isinstance(appellations, str) else None)
-    if country and app and app.lower() != country.lower():
-        return f"{country} — {app}"
-    return country or app or None
+def extract_hanos_country(hit: dict[str, Any]) -> str | None:
+    feats = hit.get("features")
+    countries = feats.get("countryOfOrigin") if isinstance(feats, dict) else None
+    return (countries[0] if isinstance(countries, list) and countries else countries) or None
 
 
 def extract_hanos_brand(hit: dict[str, Any]) -> str | None:
@@ -426,7 +373,6 @@ def extract_hanos_pricing(
     old_ex = float(old_ex_raw) if old_ex_raw is not None else None
     has_direct_drop = old_ex is not None and old_ex > val_ex
 
-    is_promo_flag = bool(pr.get("promotion"))
     promo_label = (pr.get("promotionLabel") or pr.get("longPromotionLabel") or "").strip() or None
     start_d = parse_hanos_promo_date(pr.get("promotionFromDate"), is_end=False)
     end_d = parse_hanos_promo_date(pr.get("promotionToDate"), is_end=True)
@@ -443,13 +389,11 @@ def extract_hanos_pricing(
 
     price_ex = regular_ex
     price_eur = regular_incl
-    promo_price_eur: float | None = None
     price_was_eur: float | None = None
     is_offer = False
     discount_desc: str | None = None
     bonus_start: str | None = None
     bonus_end: str | None = None
-    bonus_period_desc: str | None = None
     upcoming_bonus: dict[str, Any] | None = None
 
     if has_direct_drop:
@@ -467,17 +411,11 @@ def extract_hanos_pricing(
         elif not is_expired:
             price_ex = val_ex
             price_eur = val_incl
-            promo_price_eur = val_incl
             price_was_eur = regular_incl
             is_offer = True
             discount_desc = promo_label or "Actie"
             bonus_start = start_d
             bonus_end = end_d
-            if start_d and end_d:
-                bonus_period_desc = f"{start_d} t/m {end_d}"
-    elif is_promo_flag and promo_label and not is_expired and not is_future:
-        # Highlight badge without a direct single-bottle price drop (e.g. "Uitgelicht")
-        discount_desc = promo_label
 
     # Parse dynamic quantity tiers (staffel / collo multi-buy discounts)
     tiers: list[tuple[int, float]] = []
@@ -513,16 +451,10 @@ def extract_hanos_pricing(
         if not bonus_start and start_d and not is_future and not is_expired:
             bonus_start = start_d
             bonus_end = end_d
-            if start_d and end_d:
-                bonus_period_desc = f"{start_d} t/m {end_d}"
 
     return {
         "price_eur": price_eur,
         "regular_price_eur": regular_incl,
-        "price_ex_btw_eur": round(price_ex, 2),
-        "regular_price_ex_btw_eur": round(regular_ex, 2),
-        "vat_rate": vat_rate,
-        "promo_price_eur": promo_price_eur,
         "price_was_eur": price_was_eur,
         "is_offer": is_offer,
         "is_multibuy": is_multibuy,
@@ -532,31 +464,20 @@ def extract_hanos_pricing(
         "discount_desc": discount_desc,
         "bonus_start_date": bonus_start,
         "bonus_end_date": bonus_end,
-        "bonus_period_desc": bonus_period_desc,
         "upcoming_bonus": upcoming_bonus,
     }
 
 
-def fetch_hanos_wines(
-    *,
-    include_fortified: bool = True,
-    batch_size: int = 50,
-    workers: int = 10,
-    delay: float = 0.0,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    categories = list(WINE_CATEGORIES)
-    if include_fortified:
-        categories.extend(FORTIFIED_CATEGORIES)
+def fetch_hanos_wines() -> list[dict[str, Any]]:
+    categories = WINE_CATEGORIES + FORTIFIED_CATEGORIES
 
     hits_by_code: dict[str, dict[str, Any]] = {}
     hint_by_code: dict[str, tuple[str | None, str]] = {}
-    reported_by_cat: dict[str, int] = {}
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(categories))) as ex:
         cat_results = list(ex.map(lambda c: crawl_algolia_category(c[2], c[3]), categories))
 
-    for (wtype_hint, label, _facet_val, _part_country), (rep_total, hits) in zip(categories, cat_results):
-        reported_by_cat[label] = rep_total
+    for (wtype_hint, label, _facet_val, _part_country), hits in zip(categories, cat_results):
         for h in hits:
             code = str(h.get("code") or "").strip()
             if not code:
@@ -566,17 +487,10 @@ def fetch_hanos_wines(
                 hint_by_code[code] = (wtype_hint, label)
 
     all_codes = sorted(hits_by_code)
-    prices_by_code = fetch_all_prices(
-        all_codes,
-        batch_size=batch_size,
-        workers=workers,
-        delay=delay,
-    )
+    prices_by_code = fetch_all_prices(all_codes)
 
     today_nl = amsterdam_today()
     records: list[dict[str, Any]] = []
-    skipped_non_wine = 0
-    skipped_no_price = 0
 
     for code in all_codes:
         hit = hits_by_code[code]
@@ -584,18 +498,15 @@ def fetch_hanos_wines(
         if not title:
             continue
         if NON_WINE_TITLE_RE.search(title):
-            skipped_non_wine += 1
             continue
 
-        size_display, vol_ml, is_multipack, is_standard_75cl = parse_hanos_volume(hit)
+        size_display, vol_ml, is_multipack = parse_hanos_volume(hit)
         # Skip non-beverage items with unit "stuks" and no liquid volume
         if (hit.get("contentUnit") or "").lower() == "stuks" and vol_ml is None:
-            skipped_non_wine += 1
             continue
 
         price_item = prices_by_code.get(code)
         if not price_item:
-            skipped_no_price += 1
             continue
 
         wtype_hint, cat_label = hint_by_code[code]
@@ -605,7 +516,6 @@ def fetch_hanos_wines(
 
         pricing = extract_hanos_pricing(price_item, vat_rate, today_nl)
         if not pricing:
-            skipped_no_price += 1
             continue
 
         if wtype_hint in ("red", "white", "rose", "sparkling", "fortified", "dessert"):
@@ -619,15 +529,6 @@ def fetch_hanos_wines(
             else:
                 wtype = infer_wine_type(category, subs, title)
 
-        price_eur = pricing["price_eur"]
-        price_per_75cl = (
-            round(price_eur * 750.0 / vol_ml, 2) if (vol_ml and vol_ml > 0) else None
-        )
-
-        non_orderable = bool(price_item.get("nonOrderableProduct"))
-        in_stock = not non_orderable
-        availability = "UNAVAILABLE" if non_orderable else "AVAILABLE"
-
         records.append(
             {
                 "store": "hanos",
@@ -635,23 +536,15 @@ def fetch_hanos_wines(
                 "title": title,
                 "brand": extract_hanos_brand(hit),
                 "category": category,
-                "subcategories": subs,
                 "wine_type": wtype,
                 "is_alcohol_free": is_af,
                 "is_multipack": is_multipack,
                 "size": size_display,
                 "volume_ml": vol_ml,
-                "is_standard_75cl": is_standard_75cl,
-                "in_stock": in_stock,
-                "availability": availability,
-                "price_eur": price_eur,
+                "in_stock": not price_item.get("nonOrderableProduct"),
+                "price_eur": pricing["price_eur"],
                 "regular_price_eur": pricing["regular_price_eur"],
-                "price_ex_btw_eur": pricing["price_ex_btw_eur"],
-                "regular_price_ex_btw_eur": pricing["regular_price_ex_btw_eur"],
-                "vat_rate": vat_rate,
-                "promo_price_eur": pricing["promo_price_eur"],
                 "price_was_eur": pricing["price_was_eur"],
-                "price_per_75cl_eur": price_per_75cl,
                 "is_offer": pricing["is_offer"],
                 "is_multibuy": pricing["is_multibuy"],
                 "min_qualifying_qty": pricing["min_qualifying_qty"],
@@ -660,83 +553,11 @@ def fetch_hanos_wines(
                 "discount_desc": pricing["discount_desc"],
                 "bonus_start_date": pricing["bonus_start_date"],
                 "bonus_end_date": pricing["bonus_end_date"],
-                "bonus_period_desc": pricing["bonus_period_desc"],
                 "upcoming_bonus": pricing["upcoming_bonus"],
-                "ean": None,
-                "abv": None,
-                "origin": extract_hanos_origin(hit),
+                "country": extract_hanos_country(hit),
                 "image_url": extract_hanos_image(hit),
                 "product_url": build_hanos_product_url(hit, code),
-                "_raw": {
-                    "algolia": hit,
-                    "price": price_item,
-                },
             }
         )
 
-    meta = {
-        "include_fortified": include_fortified,
-        "algolia_index": HANOS_ALGOLIA_INDEX,
-        "vat_policy": "prices normalized incl. BTW (21% alcoholic, 9% alcohol-free, cent-ceiling rounded matching HANOS valueWithVat); raw API is ex-BTW",
-        "reported_by_category": reported_by_cat,
-        "algolia_unique_codes": len(all_codes),
-        "prices_returned": len(prices_by_code),
-        "skipped_non_wine": skipped_non_wine,
-        "skipped_no_price": skipped_no_price,
-    }
-    return records, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync HANOS NL wine catalogue & promos")
-    p.add_argument("--db", default=DEFAULT_STORES_DB, help="SQLite DB path (empty to skip DB write)")
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    p.add_argument(
-        "--no-fortified",
-        action="store_true",
-        help="Skip Port, Sherry, and Vermouth categories",
-    )
-    p.add_argument("--batch-size", type=int, default=50, help="SKU batch size for HANOS price API")
-    p.add_argument("--workers", type=int, default=4, help="Concurrent workers for price batches")
-    p.add_argument("--delay", type=float, default=0.03, help="Per-batch delay in seconds")
-    args = p.parse_args()
-
-    conn = connect_store_db(args.db) if args.db else None
-    run_id = start_sync_run(conn, "hanos") if conn else None
-    try:
-        records, meta = fetch_hanos_wines(
-            include_fortified=not args.no_fortified,
-            batch_size=args.batch_size,
-            workers=args.workers,
-            delay=args.delay,
-        )
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store="hanos", records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records("hanos", records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as e:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(e))
-        print(f"ERROR: {e}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()
+    return records

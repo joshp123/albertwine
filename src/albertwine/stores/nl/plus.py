@@ -1,28 +1,23 @@
-#!/usr/bin/env python3
 """Collect PLUS's public wine aisle via its OutSystems product-list JSON API.
 
 Auto-discovers the active OutSystems `moduleVersion`, `PLP_Content*` endpoint path,
 and `apiVersion` from `plus.nl/moduleservices/moduleversioninfo` and `moduleinfo`,
 then fetches all pages of `/producten/wijn-aperitieven` concurrently over HTTP
-(no browser required). --cards accepts previously captured JSONL product arrays.
+(no browser required).
 """
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import json
 import re
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (
-    atomic_write_json,
     detect_alcohol_free,
     http_request,
     infer_wine_type,
     parse_multibuy_mechanic,
     parse_volume_ml,
-    summarize_records,
 )
 
 BASE = "https://www.plus.nl"
@@ -169,24 +164,18 @@ def normalize(p: dict[str, Any]) -> dict[str, Any]:
     offer = new > 0 and new < regular and not multi
     date = lambda k: p.get(k) if p.get(k) and p[k] != "1900-01-01" else None
     wine_type = "fortified" if re.search(r'\b(offley|lillet)\b', title, re.I) else infer_wine_type("Wijn", cats, title)
-    offline_only = bool(p.get("IsOfflineSaleOnly"))
-    available_online = bool(p.get("IsAvailable")) and not offline_only
+    available_online = bool(p.get("IsAvailable")) and not p.get("IsOfflineSaleOnly")
     return {"store": "plus", "sku": p["SKU"], "title": title, "brand": p.get("Brand") or None,
-            "category": "Wijn", "subcategories": cats, "wine_type": wine_type,
+            "category": "Wijn", "wine_type": wine_type,
             "is_alcohol_free": detect_alcohol_free(title, cats), "is_multipack": pack, "size": size or None,
-            "volume_ml": volume, "is_standard_75cl": bool(volume and 700 <= volume <= 760 and not pack),
-            "in_stock": available_online, "availability": "OFFLINE_ONLY" if offline_only else ("AVAILABLE" if available_online else "UNAVAILABLE"),
-            "price_eur": price, "regular_price_eur": regular, "promo_price_eur": price if offer else None,
+            "volume_ml": volume, "in_stock": available_online,
+            "price_eur": price, "regular_price_eur": regular,
             "price_was_eur": regular if offer else None,
-            "price_per_75cl_eur": round(price * 750 / volume, 2) if volume else None,
             "is_offer": offer, "is_multibuy": multi, "min_qualifying_qty": qty,
             "multibuy_desc": desc if multi else None, "multibuy_effective_unit_eur": effective,
             "discount_desc": desc, "bonus_start_date": date("PromotionStartDate"),
-            "bonus_end_date": date("PromotionEndDate"), "bonus_period_desc": None,
-            "upcoming_bonus": None, "ean": p.get("EAN") or None, "abv": None, "origin": None,
-            "image_url": p.get("ImageURL") or None, "product_url": BASE + "/product/" + p["Slug"],
-            "offline_sale_only": offline_only,
-            "data_source": "product_card" if p.get("_dom_only") else "product_list"}
+            "bonus_end_date": date("PromotionEndDate"), "ean": p.get("EAN") or None,
+            "image_url": p.get("ImageURL") or None, "product_url": BASE + "/product/" + p["Slug"]}
 
 
 def collect_normalized() -> list[dict[str, Any]]:
@@ -195,27 +184,3 @@ def collect_normalized() -> list[dict[str, Any]]:
     if not wines:
         raise ValueError("Empty PLUS wine catalogue")
     return wines
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--json-out", required=True)
-    parser.add_argument("--cards", help="JSONL arrays captured from the public aisle")
-    args = parser.parse_args()
-    if args.cards:
-        with open(args.cards, encoding="utf-8") as f:
-            items = [_unwrap_item(item) for line in f for item in json.loads(line)]
-    else:
-        items = collect()
-    wines = [normalize(item) for item in items if is_wine(item) and not item.get("CitrusAdId")]
-    if not wines or len({x["sku"] for x in wines}) != len(wines):
-        raise ValueError("Empty or duplicate wine catalogue")
-    summary = summarize_records("plus", wines)
-    summary.update(source_url=URL, aisle_products=len(items),
-                   dom_only_records=sum(bool(x.get("_dom_only")) for x in items if is_wine(x)))
-    atomic_write_json(Path(args.json_out), {"summary": summary, "wines": wines})
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
-
-
-if __name__ == "__main__":
-    main()

@@ -1,14 +1,11 @@
-#!/usr/bin/env python3
 """Collect Tesco UK beer & cider catalogue in real Google Chrome under Xvfb via raw CDP.
 
-Avoids Playwright's --enable-automation flag (which Tesco's Akamai security check rejects)
-and pipes the collected pages straight into tesco_uk.py --input - for normalization.
+Drives Chrome over CDP because Tesco's Akamai check rejects Playwright's --enable-automation flag.
 Written by AI on 2026.11.29 by model gemini 4 neon.
 """
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 import os
@@ -16,7 +13,6 @@ import shutil
 import signal
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.request
@@ -117,12 +113,9 @@ def _stderr_tail(path: Path, limit: int = 500) -> str:
         return ""
 
 
-def collect_sources(
-    chrome: str | None = None,
-    xvfb_run: str | None = None,
-) -> list:
-    chrome_bin = chrome or os.environ.get("CHROME_BIN", "google-chrome-stable")
-    xvfb_bin = xvfb_run or os.environ.get("XVFB_RUN", "xvfb-run")
+def collect_sources() -> list:
+    chrome_bin = os.environ.get("CHROME_BIN", "google-chrome-stable")
+    xvfb_bin = os.environ.get("XVFB_RUN", "xvfb-run")
     port = free_port()
     prof = tempfile.mkdtemp(prefix="tesco-chrome-")
     stderr_path = Path(prof) / "chrome-stderr.log"
@@ -188,26 +181,4 @@ def collect_sources(
 
 
 def scrape() -> list[dict]:
-    sources = collect_sources()
-    beers, _ = common.normalize_sources(tesco.STORE, sources, tesco.convert)
-    return beers
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--chrome", default=os.environ.get("CHROME_BIN", "google-chrome-stable"))
-    ap.add_argument("--xvfb-run", default=os.environ.get("XVFB_RUN", "xvfb-run"))
-    ap.add_argument("--output", type=Path, required=True)
-    args = ap.parse_args()
-
-    sources = collect_sources(chrome=args.chrome, xvfb_run=args.xvfb_run)
-    tesco_py = Path(__file__).resolve().parent / "tesco.py"
-    subprocess.run(
-        [sys.executable, str(tesco_py), "--input", "-", "--output", str(args.output)],
-        input=json.dumps(sources).encode("utf-8"),
-        check=True,
-    )
-
-
-if __name__ == "__main__":
-    main()
+    return common.normalize_sources(tesco.STORE, collect_sources(), tesco.convert)

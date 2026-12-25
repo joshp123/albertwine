@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-import argparse
+import json
 from pathlib import Path
 from typing import Any
 
 from albertwine import classify, cli
-from albertwine.delta import replay_deltas, write_daily_delta
-from albertwine.stores import gb
+from albertwine.ratings import untappd, vivino
+from albertwine.delta import amsterdam_today, replay_deltas, write_daily_delta
+from albertwine.export_wine import build_wine_site
 from albertwine.stores.gb import asda_ocado_common, common as gb_common, sainsburys, tesco
+from albertwine.stores.nl import beer, collect_nl_wine
 
 
-def test_gb_normalize_sources_and_capture() -> None:
+def test_gb_normalizes_raw_shop_rows() -> None:
     sains_catalogs = [
         {
             "url": "https://www.sainsburys.co.uk/test",
@@ -21,7 +23,7 @@ def test_gb_normalize_sources_and_capture() -> None:
                 [
                     {
                         "id": "12345",
-                        "title": "Test IPA 4x330ml 5.4%",
+                        "title": "Test IPA 4x330ml 0.5%",
                         "category": "Beer",
                         "brand": "Test",
                         "price": 6.0,
@@ -36,12 +38,12 @@ def test_gb_normalize_sources_and_capture() -> None:
             ],
         }
     ]
-    beers, meta = gb_common.normalize_sources(sainsburys.STORE, sains_catalogs, sainsburys.convert)
+    beers = gb_common.normalize_sources(sainsburys.STORE, sains_catalogs, sainsburys.convert)
     assert len(beers) == 1
     assert beers[0]["sku"] == "12345"
     assert beers[0]["pack_count"] == 4
     assert beers[0]["unit_ml"] == 330
-    assert meta["sources"][0]["unique_skus"] == 1
+    assert beers[0]["is_alcohol_free"] is True
 
     tesco_sources = [
         {
@@ -66,46 +68,32 @@ def test_gb_normalize_sources_and_capture() -> None:
             ],
         }
     ]
-    t_beers, _ = gb_common.normalize_sources(tesco.STORE, tesco_sources, tesco.convert)
+    t_beers = gb_common.normalize_sources(tesco.STORE, tesco_sources, tesco.convert)
     assert t_beers[0]["price_gbp"] == 5.5
     assert t_beers[0]["regular_price_gbp"] == 6.5
 
-    ocado_capture = {
-        "meta": {"catalogues": {}},
-        "rows": [
-            {
-                "sku": "77",
-                "title": "Ocado Stout 440ml",
-                "brand": "Brew",
-                "category": "Beer / Stout",
-                "size": "440ml",
-                "price": 3.0,
-                "in_stock": True,
-                "details": {"abv": "5.2%"},
-            }
-        ],
-    }
-    o_beers, o_meta = asda_ocado_common.normalize_capture("ocado_uk", ocado_capture)
+    ocado_rows = [
+        {
+            "sku": "77",
+            "title": "Ocado Stout 440ml",
+            "brand": "Brew",
+            "category": "Beer / Stout",
+            "size": "440ml",
+            "price": 3.0,
+            "in_stock": True,
+            "details": {"abv": "5.2%"},
+        }
+    ]
+    o_beers = asda_ocado_common.normalize_rows("ocado_uk", ocado_rows)
     assert len(o_beers) == 1
     assert o_beers[0]["abv"] == 5.2
-    assert o_meta["sku_count"] == 1
 
 
-def test_collect_gb_lidl_min_ok_and_beerrepublic_cache(monkeypatch: Any, tmp_path: Path) -> None:
-    # Seed previous beerrepublic listing with unit_ml + abv and previous lidl_uk with 4 items.
+def test_collect_gb_accepts_a_small_lidl_and_reports_a_failed_shop(monkeypatch: Any, tmp_path: Path) -> None:
     write_daily_delta(
         tmp_path / "listings",
         "2026-12-01",
         {
-            ("beerrepublic", "beer", "br-1"): {
-                "store": "beerrepublic",
-                "drink": "beer",
-                "sku": "br-1",
-                "title": "Cached IPA",
-                "abv": 6.2,
-                "unit_ml": 440,
-                "price_eur": 4.5,
-            },
             ("lidl_uk", "beer_gb", "l-1"): {
                 "store": "lidl_uk",
                 "drink": "beer_gb",
@@ -114,28 +102,11 @@ def test_collect_gb_lidl_min_ok_and_beerrepublic_cache(monkeypatch: Any, tmp_pat
                 "price_gbp": 1.5,
             },
         },
-        touched_scopes={("beerrepublic", "beer"), ("lidl_uk", "beer_gb")},
-        status_lines=[
-            {"store": "beerrepublic", "drink": "beer", "seen": 1},
-            {"store": "lidl_uk", "drink": "beer_gb", "seen": 1},
-        ],
+        touched_scopes={("lidl_uk", "beer_gb")},
+        status_lines=[{"store": "lidl_uk", "drink": "beer_gb", "seen": 1}],
     )
 
-    seen_cached_br: dict[str, Any] = {}
-
-    def fake_collect_store(store: str, drink: str, *, cached_br: Any = None) -> list[dict[str, Any]]:
-        if store == "beerrepublic":
-            seen_cached_br.update(cached_br or {})
-            return [
-                {
-                    "store": "beerrepublic",
-                    "drink": "beer",
-                    "sku": f"br-{i}",
-                    "title": f"Beer {i}",
-                    "price_eur": 4.0,
-                }
-                for i in range(12)
-            ]
+    def fake_collect_store(store: str, drink: str, **_cache: Any) -> list[dict[str, Any]]:
         if store == "lidl_uk":
             return [
                 {"store": "lidl_uk", "drink": "beer_gb", "sku": f"l-{i}", "title": f"Lidl {i}", "price_gbp": 1.6}
@@ -145,48 +116,16 @@ def test_collect_gb_lidl_min_ok_and_beerrepublic_cache(monkeypatch: Any, tmp_pat
 
     monkeypatch.setattr(cli, "collect_store", fake_collect_store)
 
-    rc = cli.cmd_collect(
-        argparse.Namespace(
-            drink="beer",
-            stores=["beerrepublic"],
-            date="2026-12-02",
-            data_dir=str(tmp_path),
-            no_shrink_guard=False,
-        )
-    )
-    assert rc == 0
-    assert seen_cached_br == {"br-1": (6.2, 440)}
-
-    rc_gb = cli.cmd_collect(
-        argparse.Namespace(
-            drink="beer_gb",
-            stores=["lidl_uk", "aldi_uk"],
-            date="2026-12-02",
-            data_dir=str(tmp_path),
-            no_shrink_guard=False,
-        )
-    )
-    # Any failed shop makes cmd_collect return non-zero while still saving healthy shops + error status
-    assert rc_gb == 1
+    collect_gb = ["--data-dir", str(tmp_path), "collect", "--drink", "beer_gb", "--date", "2026-12-02"]
+    collect_gb += ["--store", "lidl_uk", "--store", "aldi_uk"]
+    # Any failed shop makes collect return non-zero while still saving healthy shops + error status
+    assert cli.main(collect_gb) == 1
     gb_state, gb_fresh = replay_deltas(tmp_path / "listings", drink="beer_gb")
     assert sum(1 for k in gb_state if k[0] == "lidl_uk") == 4
     assert "transient outage" in gb_fresh[("aldi_uk", "beer_gb")]["last_error"]
 
 
-def test_gb_store_dispatch_names() -> None:
-    assert set(gb.GB_BEER_STORES) == {
-        "aldi_uk",
-        "lidl_uk",
-        "asda_uk",
-        "ms_uk",
-        "ocado_uk",
-        "sainsburys_uk",
-        "tesco_uk",
-        "waitrose_uk",
-    }
-
-
-def test_classify_pending_wines_isolates_failed_batch(monkeypatch: Any, tmp_path: Path) -> None:
+def test_classify_leaves_failed_wines_for_the_next_run(monkeypatch: Any, tmp_path: Path) -> None:
     listings = {
         ("ah", "wine", f"{i}"): {
             "store": "ah",
@@ -195,20 +134,28 @@ def test_classify_pending_wines_isolates_failed_batch(monkeypatch: Any, tmp_path
             "title": f"Test Wine {i}",
             "price_eur": 7.99,
         }
-        for i in range(4)
+        for i in range(5)
     }
     write_daily_delta(
         tmp_path / "listings",
         "2026-12-02",
         listings,
         touched_scopes={("ah", "wine")},
-        status_lines=[{"store": "ah", "drink": "wine", "seen": 4}],
+        status_lines=[{"store": "ah", "drink": "wine", "seen": 5}],
     )
 
     monkeypatch.setenv("ALBERTWINE_LLM_URL", "https://example.test/v1")
     monkeypatch.setenv("ALBERTWINE_LLM_MODEL", "test-model")
     monkeypatch.setenv("ALBERTWINE_LLM_API_KEY", "test-key")
-    monkeypatch.setattr(classify.vivino, "search_batch", lambda queries, hits=8: {})
+
+    def fake_search(query: str, _hits: int) -> list[dict[str, Any]]:
+        if query == "Test Wine 4":
+            raise TimeoutError("simulated timeout")
+        return []
+
+    monkeypatch.setattr(vivino, "discover_algolia_config", lambda: ("app", "key", "index"))
+    monkeypatch.setattr(vivino, "fetch_grapes_catalog", lambda: {})
+    monkeypatch.setattr(vivino, "_search", fake_search)
 
     def fake_llm(payload: list[dict[str, Any]], **kwargs: Any) -> list[dict[str, Any]]:
         if any(item["sku"] == "2" for item in payload):
@@ -235,14 +182,16 @@ def test_classify_pending_wines_isolates_failed_batch(monkeypatch: Any, tmp_path
         batch_size=2,
         workers=2,
     )
-    assert summary["pending"] == 4
+    assert summary["pending"] == 5
     assert summary["classified"] == 2
+    assert summary["failed_searches"] == 1
     assert summary["failed_batches"] == 1
 
     matches, _ = replay_deltas(tmp_path / "matches", drink="wine")
     assert ("ah", "wine", "0") in matches
     assert ("ah", "wine", "1") in matches
     assert ("ah", "wine", "2") not in matches
+    assert ("ah", "wine", "4") not in matches
 
 
 def test_cmd_collect_runs_stores_in_parallel_and_passes_cached_records(monkeypatch: Any, tmp_path: Path) -> None:
@@ -268,7 +217,7 @@ def test_cmd_collect_runs_stores_in_parallel_and_passes_cached_records(monkeypat
     lock = threading.Lock()
     received_caches: dict[str, set[str]] = {}
 
-    def fake_collect(store: str, drink: str, *, cached_br: Any = None, cached_records: Any = None) -> list[dict[str, Any]]:
+    def fake_collect(store: str, drink: str, *, cached_records: Any, **_kw: Any) -> list[dict[str, Any]]:
         nonlocal active, max_active
         with lock:
             active += 1
@@ -283,20 +232,29 @@ def test_cmd_collect_runs_stores_in_parallel_and_passes_cached_records(monkeypat
         ]
 
     monkeypatch.setattr(cli, "collect_store", fake_collect)
-    rc = cli.cmd_collect(
-        argparse.Namespace(
-            drink="wine",
-            stores=["ah", "dirk"],
-            date="2026-12-02",
-            data_dir=str(tmp_path),
-            workers=4,
-            no_cache=False,
-            no_shrink_guard=False,
-        )
-    )
-    assert rc == 0
+    collect = ["--data-dir", str(tmp_path), "collect", "--drink", "wine", "--date", "2026-12-02"]
+    assert cli.main([*collect, "--store", "ah", "--store", "dirk"]) == 0
     assert max_active == 2
     assert received_caches == {"ah": {"1"}, "dirk": {"2"}}
+
+
+def test_collect_reports_a_shop_that_returns_nothing_and_keeps_its_listings(monkeypatch: Any, tmp_path: Path) -> None:
+    old = {("vomar", "wine", "1"): {"store": "vomar", "drink": "wine", "sku": "1", "title": "V", "price_eur": 5.0}}
+    write_daily_delta(
+        tmp_path / "listings",
+        "2026-12-07",
+        old,
+        touched_scopes={("vomar", "wine")},
+        status_lines=[{"store": "vomar", "drink": "wine", "seen": 1}],
+    )
+    monkeypatch.setattr(cli, "collect_store", lambda *_a, **_kw: [])
+
+    collect = ["--data-dir", str(tmp_path), "collect", "--drink", "wine", "--store", "vomar", "--date", "2026-12-08"]
+    assert cli.main(collect) == 1
+    listings, status = replay_deltas(tmp_path / "listings")
+    assert listings == old
+    assert status["vomar", "wine"]["last_ok"] == "2026-12-07"
+    assert status["vomar", "wine"]["last_error"] == "collector returned no listings"
 
 
 def test_select_refresh_skus_retries_incomplete_and_rotates() -> None:
@@ -313,16 +271,16 @@ def test_select_refresh_skus_retries_incomplete_and_rotates() -> None:
     assert sum(1 for s in day1 if s.startswith("inc-")) == 20
     assert 1 <= sum(1 for s in day1 if s.startswith("ok-")) <= 15
 
-    # Rotates across days so 100% of Waitrose (206 complete, budget=8) and Ocado (561 complete, budget=15) get covered
+    # Rotates across days so 100% of a small shop (206 complete, budget=8) and Ocado (561 complete, budget=15) get covered
     base = date(2026, 12, 1)
-    waitrose_complete = [f"w-{i:04d}" for i in range(206)]
-    seen_waitrose: set[str] = set()
+    small_complete = [f"w-{i:04d}" for i in range(206)]
+    seen_small: set[str] = set()
     for offset in range(26):
         d = (base + timedelta(days=offset)).isoformat()
-        seen_waitrose.update(
-            select_refresh_skus([], waitrose_complete, day=d, incomplete_budget=6, revalidate_period_days=14, revalidate_budget=8)
+        seen_small.update(
+            select_refresh_skus([], small_complete, day=d, incomplete_budget=6, revalidate_period_days=14, revalidate_budget=8)
         )
-    assert seen_waitrose == set(waitrose_complete)
+    assert seen_small == set(small_complete)
 
     ocado_complete = [f"o-{i:04d}" for i in range(561)]
     seen_ocado: set[str] = set()
@@ -372,12 +330,11 @@ def test_beerrepublic_retries_incomplete_on_fresh_day_and_stays_idempotent_on_re
 
     seen_calls: list[dict[str, Any]] = []
 
-    def fake_collect(store: str, drink: str, *, cached_br: Any = None, cached_records: Any = None) -> list[dict[str, Any]]:
-        seen_calls.append(dict(cached_br or {}))
+    def fake_fetch(known: dict[str, Any]) -> list[dict[str, Any]]:
+        seen_calls.append(known)
         return [
             {
                 "store": "beerrepublic",
-                "drink": "beer",
                 "sku": f"br-{i}",
                 "title": f"Beer {i}",
                 "price_eur": 4.0,
@@ -386,136 +343,82 @@ def test_beerrepublic_retries_incomplete_on_fresh_day_and_stays_idempotent_on_re
             for i in range(12)
         ]
 
-    monkeypatch.setattr(cli, "collect_store", fake_collect)
-    ns = argparse.Namespace(
-        drink="beer",
-        stores=["beerrepublic"],
-        date="2026-12-04",
-        data_dir=str(tmp_path),
-        workers=1,
-        no_cache=False,
-        no_shrink_guard=False,
-    )
-    assert cli.cmd_collect(ns) == 0
+    monkeypatch.setattr(beer, "fetch_beerrepublic_beers", fake_fetch)
+    collect = ["--data-dir", str(tmp_path), "collect", "--drink", "beer", "--store", "beerrepublic", "--date", "2026-12-04"]
+    assert cli.main(collect) == 0
     # Fresh run omits incomplete SKU (`br-missing`) so BeerRepublic retries its HTML page
     assert seen_calls[0] == {"br-ok": (6.0, 440)}
 
-    assert cli.cmd_collect(ns) == 0
+    assert cli.main(collect) == 0
     # Same-day rerun includes all SKUs seen today (including still-blank ones) to avoid backlog churn
     assert "br-11" in seen_calls[1]
 
 
-def test_asda_scrape_returns_raw_capture_for_standalone_save(monkeypatch: Any, tmp_path: Path) -> None:
-    from albertwine.stores.gb import asda
-
-    raw_capture = {
-        "fetched_at": "2026-12-04T00:00:00+00:00",
-        "meta": {"catalogues": {}},
-        "rows": [
-            {
-                "sku": "123",
-                "title": "Test Lager 4 x 440ml",
-                "brand": "Test",
-                "category": "Lager",
-                "size": "4 x 440ml",
-                "price": 5.5,
-                "previous": 6.5,
-                "retailer_per_litre": 3.13,
-                "in_stock": True,
-                "offer": "Rollback",
-                "image": "https://example.com/123.jpg",
-                "url": "https://www.asda.com/groceries/product/lager/test/123",
-                "details": {"abv": "4.8%", "origin": "United Kingdom", "brewer": "Test"},
-            }
-        ],
-    }
-    monkeypatch.setattr(asda, "_collect_capture", lambda **kwargs: raw_capture)
-    capture = asda.scrape()
-    out = tmp_path / "asda.json"
-    asda_ocado_common.save("asda_uk", capture, out)
-    assert out.exists()
-    assert '"price_gbp": 5.5' in out.read_text(encoding="utf-8")
+def _pdf(*texts: tuple[int, int, int, str]) -> bytes:
+    """Build a one-page PDF with (x, y, font size, text) on it."""
+    stream = "".join(f"BT /F1 {size} Tf {x} {y} Td ({text}) Tj ET\n" for x, y, size, text in texts).encode("latin-1")
+    objects = [
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 500 750]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+        b"<</Length %d>>stream\n%sendstream" % (len(stream), stream),
+        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+    ]
+    out, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj%sendobj\n" % (number, body)
+    xref = b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    return out + b"xref\n0 6\n0000000000 65535 f \n%strailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (xref, len(out))
 
 
-def test_lidl_leaflet_pdf_cache_keys_by_url_and_content_hash(monkeypatch: Any, tmp_path: Path) -> None:
+def test_lidl_combines_reviews_with_the_wines_in_its_flyers(monkeypatch: Any, tmp_path: Path) -> None:
     from albertwine.stores.nl import lidl
 
-    monkeypatch.setenv("ALBERTWINE_CACHE_DIR", str(tmp_path / "cache"))
-    pdf_v1 = b"%PDF-1.4 fake leaflet content v1"
-    pdf_v2 = b"%PDF-1.4 fake leaflet content v2"
-    current_pdf = {"bytes": pdf_v1}
-    current_head = {"validators": ('"etag-v1"', "Thu, 04 Dec 2026 00:00:00 GMT", str(len(pdf_v1)))}
-    pdf_downloads = 0
-    extract_calls = 0
-
-    flyer_json = {
-        "flyer": {
-            "pdfUrl": "https://assets.leaflets.schwarz/files/test/flyer.pdf",
-            "startDate": "2026-12-01",
-            "endDate": "2026-12-07",
-            "title": "Week 49",
-            "pages": [{"number": 1, "keyWords": ["wijn", "merlot"], "image": "https://example.test/p1.jpg"}],
-        }
+    today = amsterdam_today()
+    review = """<h3 class="winebyslug__name">Allini</h3><h5 class="winebyslug__labels">Merlot Puglia 2025</h5>
+        <table class="table wineinfo__salepoints--table"><tr><td>%s</td><td>4,99</td></tr></table>"""
+    pdf = _pdf(
+        (40, 600, 11, "Allini Merlot Puglia"), (40, 590, 8, "rode wijn 0,75 l"), (40, 550, 40, "3.99"),
+        (60, 600, 12, "Lidl Plus"), (90, 580, 10, "4.99"),
+        (240, 600, 11, "Brut Champagne"), (240, 590, 8, "0,75 l"), (240, 550, 40, "12.99"),
+        (40, 300, 11, "Bakkerij oliebollen"), (40, 290, 11, "Cava brut"), (40, 280, 8, "0,75 l"), (40, 240, 40, "2.99"),
+    )
+    flyer = {"pdfUrl": "https://assets.test/f.pdf", "startDate": "2020-01-01", "offerStartDate": today, "offerEndDate": today,
+             "pages": [{"number": 1, "keyWords": "wijn", "image": "https://assets.test/p1.jpg"}]}
+    pages = {
+        "/wijn/?": '<a href="https://www.degrotehamersma.nl/wijn/rood/11/allini/">'
+                   '<a href="https://www.degrotehamersma.nl/wijn/rood/12/elders/">',
+        "/alcoholvrij/?": "",
+        "/rood/11/": review % "Lidl",
+        "/rood/12/": review % "Gall &amp; Gall",
+        "service-contact-folders": "/folders/hah-wk52/",
+        "flyer_identifier=hah-wk52": json.dumps({"flyer": flyer}),
     }
+    downloads = []
 
     def fake_http(url: str, timeout: int = 25) -> bytes:
-        nonlocal pdf_downloads
-        if "flyer_identifier=" in url:
-            import json as _json
+        if url.endswith(".pdf"):
+            downloads.append(url)
+            return pdf
+        return next(body for part, body in pages.items() if part in url).encode()
 
-            return _json.dumps(flyer_json).encode("utf-8")
-        pdf_downloads += 1
-        return current_pdf["bytes"]
-
-    def fake_extract(pdf_bytes: bytes, page_nums: list[int] | None = None) -> tuple[dict[int, dict[str, Any]], str]:
-        nonlocal extract_calls
-        extract_calls += 1
-        return {1: {"spans": []}}, "pypdf"
-
-    monkeypatch.setattr(lidl, "_head_validators", lambda _url: current_head["validators"])
+    monkeypatch.setenv("ALBERTWINE_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(lidl, "http_request", fake_http)
-    monkeypatch.setattr(lidl, "extract_pdf_spans", fake_extract)
-    monkeypatch.setattr(
-        lidl,
-        "parse_lidl_leaflet_page",
-        lambda *a, **kw: [{"title": "Cached Merlot", "volume_ml": 750, "price_eur": 4.99}],
-    )
+    monkeypatch.setattr(lidl, "_pdf_version", lambda url: "v1")
 
-    info1, items1, used1 = lidl._process_one_lidl_flyer("wk49")
-    assert pdf_downloads == 1
-    assert extract_calls == 1
-    assert used1 == "pypdf"
-    assert len(items1) == 1
+    rows = {row["title"]: row for row in collect_nl_wine("lidl")}
+    assert set(rows) == {"Allini Merlot Puglia", "Brut Champagne"}
+    merlot = rows["Allini Merlot Puglia"]
+    assert (merlot["price_eur"], merlot["price_was_eur"], merlot["promo_eligibility"]) == (3.99, 4.99, "CARD_ONLY")
+    assert (merlot["bonus_start_date"], merlot["bonus_end_date"]) == (today, today)
+    assert rows["Brut Champagne"]["price_eur"] == 12.99
 
-    # Second run with matching HEAD ETag skips both PDF download and PDF parsing
-    info2, items2, used2 = lidl._process_one_lidl_flyer("wk49")
-    assert pdf_downloads == 1
-    assert extract_calls == 1
-    assert used2 == "cache"
-    assert info2 is not None and info2.get("pdf_cache_hit") is True
-    assert items2 == items1
-
-    # Missing HEAD validators falls back to content SHA-256 and still skips parsing
-    current_head["validators"] = (None, None, None)
-    info3, items3, used3 = lidl._process_one_lidl_flyer("wk49")
-    assert pdf_downloads == 2
-    assert extract_calls == 1
-    assert used3 == "cache"
-    assert info3 is not None and info3.get("pdf_cache_hit") is True
-    assert items3 == items1
-
-    # Same URL with changed ETag + changed bytes but IDENTICAL Last-Modified and Content-Length
-    # must NOT hit cache; it must re-download and re-parse.
-    assert len(pdf_v1) == len(pdf_v2)
-    current_head["validators"] = ('"etag-v2"', "Thu, 04 Dec 2026 00:00:00 GMT", str(len(pdf_v2)))
-    current_pdf["bytes"] = pdf_v2
-    _, _, used4 = lidl._process_one_lidl_flyer("wk49")
-    assert pdf_downloads == 3
-    assert extract_calls == 2
-    assert used4 == "pypdf"
+    collect_nl_wine("lidl")
+    assert len(downloads) == 1  # the unchanged PDF came from the cache
 
 
-def test_sainsburys_missing_payload_fails_run(monkeypatch: Any, tmp_path: Path) -> None:
+def test_sainsburys_missing_payload_fails_run(monkeypatch: Any) -> None:
     import pytest
 
     from albertwine.stores.gb import sainsburys_cffi
@@ -576,9 +479,9 @@ def test_asda_ms_waitrose_stop_uncached_pdps_after_throttle(monkeypatch: Any) ->
         return {"error": 429}
 
     monkeypatch.setattr(asda, "_fetch_pdp_detail", fake_asda_pdp)
-    cap = asda._collect_capture(cached_records=None, workers=1)
+    rows = asda._collect_rows(cached_records=None, workers=1)
     assert len(asda_calls) == 1
-    assert sum(1 for r in cap["rows"] if r["details"].get("error") == "throttled") == 3
+    assert sum(1 for r in rows if r["details"].get("error") == "throttled") == 3
 
     # 2. M&S: after 429 on first uncached PDP, remaining uncached PDPs are NOT requested and collect raises
     ms_pdp_calls: list[str] = []
@@ -684,35 +587,14 @@ def test_asda_ms_waitrose_stop_uncached_pdps_after_throttle(monkeypatch: Any) ->
     assert len(w_pdp_calls) == 1
 
 
-def test_xvfb_display_allocates_distinct_numbers_and_lidl_bbox_sanitizes_control_chars(monkeypatch: Any) -> None:
+def test_xvfb_display_allocates_distinct_numbers() -> None:
     from albertwine.stores.gb.common import xvfb_display
-    from albertwine.stores.nl import lidl
 
     with xvfb_display() as d1:
         with xvfb_display() as d2:
             assert d1 != d2
     with xvfb_display() as d3:
         assert d3 == d1
-
-    xml_with_bel = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<html><body><doc><page width="500" height="750"><flow><block><line>'
-        '<word xMin="37.0" yMin="326.9" xMax="100.0" yMax="338.9">*\x07Barolo</word>'
-        '<word xMin="104.0" yMin="326.9" xMax="150.0" yMax="338.9">Riserva</word>'
-        '</line></block></flow></page></doc></body></html>'
-    )
-
-    class FakeProc:
-        stdout = xml_with_bel
-
-    monkeypatch.setattr(lidl.shutil, "which", lambda name: "/usr/bin/pdftotext" if name == "pdftotext" else None)
-    monkeypatch.setattr(lidl.subprocess, "run", lambda *a, **kw: FakeProc())
-    out = lidl._extract_pdf_spans_pdftotext_bbox(b"%PDF-1.4", [1])
-    assert out is not None and 1 in out
-    spans = out[1]["spans"]
-    assert len(spans) == 1
-    assert spans[0][3] == "* Barolo Riserva"
-    assert 9.5 <= spans[0][2] <= 10.5
 
 
 def test_gall_collect_handles_injected_promo_tiles_and_rejects_truncation(monkeypatch: Any) -> None:
@@ -798,8 +680,92 @@ def test_hoogvliet_tolerates_cdn_count_drift_and_rejects_truncation(monkeypatch:
         hoogvliet.fetch_hoogvliet_wines()
 
 
+def test_wijnbeurs_discount_is_a_bottle_price_even_when_sold_per_six(monkeypatch: Any, tmp_path: Path) -> None:
+    from albertwine.stores.nl import wijnbeurs
+
+    def amount(value: float) -> dict[str, Any]:
+        return {"amount": {"value": value, "currency": "EUR"}}
+
+    attributes = {"pf_type": "Mousserend", "import_productincrement": "6", "p_vpe_content": "0.750000",
+                  "pf_country": "Italië", "pf_region": ["Veneto"], "pf_grape": "Glera"}
+    product = {"sku": "bella", "name": "Bella Vittoria Prosecco", "urlKey": "bella", "inStock": True,
+               "attributes": [{"name": k, "value": v} for k, v in attributes.items()],
+               "price": {"regular": amount(11.99), "final": amount(9.99)}}
+    page = {"data": {"productSearch": {"page_info": {"total_pages": 1}, "items": [{"productView": product}]}}}
+    config = {"public": {"default": {"commerce-endpoint": "https://example.test/graphql"}}}
+    monkeypatch.setattr(wijnbeurs, "http_request",
+                        lambda url, **kw: json.dumps(config if url.endswith("config.json") else page).encode())
+
+    wine, = collect_nl_wine("wijnbeurs")
+    assert (wine["country"], wine["region"], wine["grape"]) == ("Italië", "Veneto", "Glera")
+    match = {"store": "wijnbeurs", "drink": "wine", "sku": "bella", "sellable_wine": True, "color": "sparkling",
+             "vivino_wine_id": 1, "vivino_rating": 4.0, "vivino_ratings_count": 500}
+    key = ("wijnbeurs", "wine", "bella")
+    for kind, rec in (("listings", wine), ("matches", match)):
+        write_daily_delta(tmp_path / kind, "2026-12-24", {key: rec}, touched_scopes={key[:2]})
+    build_wine_site(data_dir=tmp_path, out_dir=tmp_path / "out", today_nl="2026-12-24")
+    row, = json.loads((tmp_path / "out" / "wines-extra.json").read_text())["wines"]
+    assert (row["promo_price_eur"], row["regular_price_eur"], row["online_min_order_qty"]) == (9.99, 11.99, 6)
+    assert "is_multibuy" not in row
+
+
+def test_jumbo_reads_yearless_promotion_dates_and_ignores_slogans() -> None:
+    from albertwine.stores.nl.jumbo import extract_promo_info
+
+    def day(date: int, month: str) -> dict[str, Any]:
+        return {"date": date, "monthShort": month}
+
+    crate = {"price": {"promoPrice": 2399}, "promotions": [
+        {"tags": [{"text": "voor 23,99"}], "start": day(1, "jan"), "end": day(5, "jan")}]}
+    today = amsterdam_today()
+    promo = extract_promo_info(crate, 27.95, today)
+    assert (promo["price_eur"], promo["price_was_eur"], promo["is_offer"]) == (23.99, 27.95, True)
+    assert promo["bonus_start_date"] <= today
+
+    slogan = {"price": {}, "promotions": [{"tags": [{"text": "Vanaf 4,99"}, {"text": "OP=OP"}]}]}
+    promo = extract_promo_info(slogan, 12.99, today)
+    assert (promo["price_eur"], promo["is_offer"], promo["discount_desc"]) == (12.99, False, None)
+
+
+def test_shop_text_is_cleaned_to_what_the_shop_means() -> None:
+    from albertwine.stores.nl import gall, okhuysen
+
+    nested = r'''{\"item_id\":\"1\",\"item_name\":\"X\",\"item_brand\":\"Terre de l'\\u00c9lu\",'''
+    nested += r'''\"item_category\":\"Ros\\u00e9 wijn\",\"price\":9.5,\"discount\":0}'''
+    item = okhuysen.parse_ga4_items(nested)["1"]
+    assert (item["item_brand"], item["item_category"]) == ("Terre de l'Élu", "Rosé wijn")
+    quoted = okhuysen.parse_ga4_items(nested.replace(r"\"X\"", r"\"Maupiti \\\"Rouge\\\"\""))["1"]
+    assert quoted["item_name"] == 'Maupiti "Rouge"'
+
+    card = {"product": {"id": 1, "name": "Merlot", "category": "Wijn/Rood", "price": 10.0}, "href": "/1"}
+    sticker = gall.normalize({**card, "labels": ["Zacht &\n Fruitig 2e halve prijs Nieuw"]})
+    assert (sticker["multibuy_desc"], sticker["multibuy_effective_unit_eur"]) == ("2e halve prijs", 7.5)
+    assert gall.normalize({**card, "labels": ["Wijnbox Gratis verzending"]})["discount_desc"] is None
+    assert gall.normalize({**card, "labels": ["2e 50% korting"]})["min_qualifying_qty"] == 2
+
+
+def test_second_one_free_is_a_multibuy_at_albert_heijn() -> None:
+    from albertwine.stores.nl.ah import evaluate_discount
+
+    offer = evaluate_discount({"currentPrice": 8.0, "bonusMechanism": "2e gratis"})
+    assert (offer["min_qualifying_qty"], offer["effective_unit_eur"]) == (2, 4.0)
+
+
+def test_aldi_beer_offer_shows_the_old_price(monkeypatch: Any) -> None:
+    from albertwine.stores.nl import aldi, collect_nl_beer
+
+    hit = {"objectID": "7", "name": "Schultenbräu Pils 0,5 l", "currentPrice": {
+        "priceValue": 0.79, "strikePrice": {"strikePriceValue": 0.99}}}
+    results = {"props": {"pageProps": {"algoliaState": {"initialResults": {"x": {"results": [{"hits": [hit]}]}}}}}}
+    page = f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(results)}</script>'
+    monkeypatch.setattr(aldi, "http_request", lambda url, **kw: page.encode())
+
+    beer_, = collect_nl_beer("aldi")
+    assert (beer_["price_eur"], beer_["price_was_eur"], beer_["is_offer"]) == (0.79, 0.99, True)
+
+
 def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
-    from albertwine.stores.nl import collect_nl_wine, makro
+    from albertwine.stores.nl import makro
 
     branches = {"1": {"city": "Amsterdam"}, "2": {"city": "Den Bosch"}}
     skus = ["A0032", "G0032"]
@@ -857,9 +823,9 @@ def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
     # delta intact, including a product added earlier that day.
     import urllib.error
 
-    args = argparse.Namespace(drink="wine", stores=["makro"], date="2026-12-05",
-                              data_dir=str(tmp_path), workers=1, no_shrink_guard=True)
-    assert cli.cmd_collect(args) == 0
+    args = ["--data-dir", str(tmp_path), "collect", "--drink", "wine", "--store", "makro", "--date", "2026-12-05",
+            "--no-shrink-guard"]
+    assert cli.main(args) == 0
     before, _ = replay_deltas(tmp_path / "listings")
     assert set(before) == {("makro", "wine", skus[0])}
     for fault in ("missing", "throttled"):
@@ -871,10 +837,10 @@ def test_makro_prices_available_packs_across_branches(monkeypatch, tmp_path):
             return api(path, **params)
 
         monkeypatch.setattr(makro, "_get", incomplete)
-        assert cli.cmd_collect(args) != 0
+        assert cli.main(args) != 0
         after, status = replay_deltas(tmp_path / "listings")
         assert after == before
-        assert status["makro", "wine"]["last_ok"] == args.date
+        assert status["makro", "wine"]["last_ok"] == "2026-12-05"
         assert status["makro", "wine"]["last_error"]
 
 
@@ -890,3 +856,46 @@ def test_makro_bulk_discount_uses_displayed_net_tier_price() -> None:
     assert "mix and match" in offer["multibuy_desc"]
     assert offer["regular_price_eur"] == 6.35
     assert offer["multibuy_effective_unit_eur"] == 5.72
+
+
+def test_low_alcohol_beers_match_their_own_untappd_entry() -> None:
+    queries = [q for q, _ in untappd.build_store_queries({"store": "jumbo", "title": "Leffe Blond 0.0% 24-pack", "brand": "Leffe"})]
+    assert queries and all("0.0" in q for q in queries)
+
+    ghost_ship = {"store": "tesco_uk", "title": "Adnams Ghost Ship 0.5% 500Ml", "brand": "Adnams", "abv": 0.5}
+    alcohol_free = {"beer_name": "Ghost Ship 0.5%", "brewery_name": "Adnams", "type_name": "Non-Alcoholic Beer - Pale Ale", "beer_abv": 0.5, "rating_count": 10923}
+    full_strength = {"beer_name": "Ghost Ship", "brewery_name": "Adnams", "type_name": "Pale Ale - English", "beer_abv": 4.5, "rating_count": 90000}
+    assert untappd.score_candidate(ghost_ship, alcohol_free)[0] > 0.72
+    assert untappd.score_candidate(ghost_ship, full_strength)[0] < 0
+
+
+def test_albert_heijn_offer_still_applies_on_its_last_day(monkeypatch: Any) -> None:
+    from albertwine.stores.nl import ah
+
+    wine = {"webshopId": 1, "title": "Campo Viejo", "currentPrice": 7.29, "bonusMechanism": "VOOR 5.49", "salesUnitSize": "0,75 l"}
+    monkeypatch.setattr(ah, "_sweep_taxonomies", lambda taxonomies: [(wine, "red")])
+    [row] = ah.collect("wine")
+    assert (row["price_eur"], row["price_was_eur"], row["is_offer"]) == (5.49, 7.29, True)
+
+
+def test_makro_retries_a_server_error_once_but_stops_when_throttled(monkeypatch: Any) -> None:
+    from urllib.error import HTTPError
+
+    import pytest
+
+    from albertwine.stores.nl import makro
+
+    replies: list[Any] = [HTTPError("u", 500, "", {}, None), b"{}", HTTPError("u", 429, "", {}, None)]  # type: ignore[arg-type]
+
+    def reply(*_a: Any, **_kw: Any) -> bytes:
+        answer = replies.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(makro.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(makro, "http_request", reply)
+    assert makro._get("x") == {}
+    with pytest.raises(HTTPError):
+        makro._get("x")
+    assert replies == []

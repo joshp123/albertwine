@@ -1,38 +1,23 @@
-#!/usr/bin/env python3
 """Pull the Dutch wine catalogue from Picnic's storefront API.
 
-Reads a verified Picnic auth token JSON file (`{"authKey": "..."}`) from
---token-file or $PICNIC_TOKEN_FILE and fetches all
+Reads a verified Picnic auth token JSON file (`{"authKey": "..."}`) and fetches all
 wine subcategories under L1 "Wijn & bubbels" (category 33826).
-
-Persists into the shared append-only stores.sqlite via stores/common.py and/or
-writes normalized JSON aligned with dirk_sync.py and jumbo_sync.py.
 """
 
 from __future__ import annotations
 
-import argparse
 import base64
 import binascii
 import json
-import os
 import re
-import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
-from albertwine.stores.common import (  # noqa: E402
-    atomic_write_json,
-    connect_store_db,
-    finish_sync_run,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
-)
+from albertwine.stores.common import parse_multibuy_mechanic, parse_volume_ml
+
 
 BASE_URL = "https://storefront-prod.nl.picnicinternational.com/api/15"
 IMAGE_CDN = "https://storefront-prod.nl.picnicinternational.com/static/images/{image_id}/medium.png"
@@ -56,14 +41,6 @@ _VAN_VOOR_RE = re.compile(
     re.IGNORECASE,
 )
 _VOL_ML_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(ml|cl|l|liter)\b", re.IGNORECASE)
-_MULTIPACK_RE = re.compile(r"(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(ml|cl|l|liter)\b", re.IGNORECASE)
-_MULTIBUY_PATTERNS = [
-    re.compile(r"\b(\d+)\s*voor\s*€?\s*(\d+(?:[.,]\d+)?)", re.IGNORECASE),
-    re.compile(r"\b2e\s*=?\s*(\d+)%\s*korting\b", re.IGNORECASE),
-    re.compile(r"\b2e\s+halve\s+prijs\b", re.IGNORECASE),
-    re.compile(r"\b(\d+)\s*\+\s*(\d+)\s*gratis\b", re.IGNORECASE),
-    re.compile(r"\bbij\s+(\d+)\b", re.IGNORECASE),
-]
 
 
 def load_token(token_file: Path) -> str:
@@ -95,54 +72,6 @@ def api_get(path: str, token: str) -> dict[str, Any]:
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")[:300]
         raise RuntimeError(f"Picnic HTTP {exc.code} on {path}: {body}") from exc
-
-
-def parse_volume_ml(unit_quantity: str, title: str) -> tuple[int | None, bool, bool]:
-    """Return (volume_ml, is_standard_75cl, is_multipack)."""
-    text = f"{unit_quantity} {title}".strip()
-    m_pack = _MULTIPACK_RE.search(text)
-    if m_pack:
-        count = int(m_pack.group(1))
-        val = float(m_pack.group(2).replace(",", "."))
-        unit = m_pack.group(3).lower()
-        per = val * (1000 if unit in ("l", "liter") else 10 if unit == "cl" else 1)
-        return int(round(count * per)), False, count > 1
-
-    m = _VOL_ML_RE.search(unit_quantity) or _VOL_ML_RE.search(title)
-    if m:
-        val = float(m.group(1).replace(",", "."))
-        unit = m.group(2).lower()
-        ml = int(round(val * (1000 if unit in ("l", "liter") else 10 if unit == "cl" else 1)))
-        is_75 = (700 <= ml <= 760) and ("doos" not in text.lower()) and ("bag" not in text.lower())
-        return ml, is_75, False
-
-    lower = text.lower()
-    if any(k in lower for k in ("doos", "bag-in-box", "blik", "mini", "piccolo", "magnum")):
-        return None, False, False
-    return 750, True, False
-
-
-def parse_multibuy(promo_text: str, single_price: float) -> tuple[int, float | None]:
-    if not promo_text:
-        return 1, None
-    m = re.search(r"\b(\d+)\s*voor\s*€?\s*(\d+(?:[.,]\d+)?)", promo_text, re.IGNORECASE)
-    if m:
-        qty = int(m.group(1))
-        total = float(m.group(2).replace(",", "."))
-        if qty >= 2 and total > 0:
-            return qty, round(total / qty, 2)
-    m = re.search(r"\b2e\s*=?\s*(\d+)%\s*korting\b", promo_text, re.IGNORECASE)
-    if m:
-        pct = int(m.group(1))
-        return 2, round(single_price * (2 - pct / 100.0) / 2.0, 2)
-    if re.search(r"\b2e\s+halve\s+prijs\b", promo_text, re.IGNORECASE):
-        return 2, round(single_price * 0.75, 2)
-    m = re.search(r"\b(\d+)\s*\+\s*(\d+)\s*gratis\b", promo_text, re.IGNORECASE)
-    if m:
-        buy, free = int(m.group(1)), int(m.group(2))
-        if buy + free >= 2:
-            return buy + free, round(single_price * buy / (buy + free), 2)
-    return 1, None
 
 
 def extract_cards(tree: Any) -> list[dict[str, Any]]:
@@ -211,7 +140,6 @@ def parse_card(card: dict[str, Any], wine_type: str, subcat_label: str) -> dict[
         brand = m_brand.group(1).strip()
 
     regular_price_eur = price_eur
-    promo_price_eur: float | None = None
     price_was_eur: float | None = None
     is_offer = False
     m_vv = _VAN_VOOR_RE.search(a11y)
@@ -220,22 +148,21 @@ def parse_card(card: dict[str, Any], wine_type: str, subcat_label: str) -> dict[
         now = round(int(m_vv.group(3)) + int(m_vv.group(4)) / 100.0, 2)
         if was > now > 0:
             regular_price_eur = was
-            promo_price_eur = now
             price_was_eur = was
             price_eur = now
             is_offer = True
 
     discount_desc = ""
     multibuy_desc = ""
+    is_multibuy, min_qty, multibuy_eff = False, 1, None
     for txt in clean_md:
-        if any(p.search(txt) for p in _MULTIBUY_PATTERNS):
-            multibuy_desc = txt
+        found, qty, unit_eur = parse_multibuy_mechanic(txt, regular_price_eur)
+        if found:
+            is_multibuy, min_qty, multibuy_eff, multibuy_desc = True, qty, unit_eur, txt
         elif re.search(r"(\d+%\s*korting|^nu\s*€|\bkorting\b|\bactie\b|\bop=op\b)", txt, re.IGNORECASE):
             if not discount_desc:
                 discount_desc = txt
 
-    min_qty, multibuy_eff = parse_multibuy(multibuy_desc, regular_price_eur)
-    is_multibuy = bool(multibuy_desc and min_qty >= 2)
     if is_offer and not discount_desc and regular_price_eur > price_eur:
         pct = int(round((1 - price_eur / regular_price_eur) * 100))
         discount_desc = f"{pct}% korting" if pct >= 5 else "Aanbieding"
@@ -248,8 +175,9 @@ def parse_card(card: dict[str, Any], wine_type: str, subcat_label: str) -> dict[
     )
     eff_type = "other" if wine_type == "non_alcoholic" else wine_type
 
-    vol_ml, is_75, is_mp = parse_volume_ml(unit_qty, title)
-    price_per_75 = round(price_eur * 750.0 / vol_ml, 2) if (vol_ml and vol_ml > 0) else price_eur
+    vol_ml, is_mp = parse_volume_ml(unit_qty, title)
+    if vol_ml is None and not re.search(r"doos|bag-in-box|blik|mini|piccolo|magnum", f"{unit_qty} {title}", re.I):
+        vol_ml = 750
 
     return {
         "store": "picnic",
@@ -257,40 +185,28 @@ def parse_card(card: dict[str, Any], wine_type: str, subcat_label: str) -> dict[
         "title": title,
         "brand": brand or None,
         "category": f"Wijn & bubbels / {subcat_label}",
-        "subcategories": [subcat_label],
         "wine_type": eff_type,
         "is_alcohol_free": is_alcohol_free,
         "is_multipack": is_mp,
         "size": unit_qty if _VOL_ML_RE.search(unit_qty) else (f"{vol_ml} ml" if vol_ml else unit_qty),
         "volume_ml": vol_ml,
-        "is_standard_75cl": is_75,
         "in_stock": True,
-        "availability": "app_only",
         "price_eur": price_eur,
         "regular_price_eur": regular_price_eur,
-        "promo_price_eur": promo_price_eur,
         "price_was_eur": price_was_eur,
-        "price_per_75cl_eur": price_per_75,
         "is_offer": is_offer,
         "is_multibuy": is_multibuy,
         "min_qualifying_qty": min_qty,
         "multibuy_desc": multibuy_desc or None,
         "multibuy_effective_unit_eur": multibuy_eff,
         "discount_desc": discount_desc or None,
-        "bonus_start_date": None,
-        "bonus_end_date": None,
-        "bonus_period_desc": None,
-        "upcoming_bonus": None,
-        "ean": None,
-        "abv": None,
-        "origin": None,
         "image_url": image_url,
         "product_url": f"https://picnic.app/nl/link/store/product?id={sku}",
         "_raw": su,
     }
 
 
-def fetch_picnic_wines(token: str, delay_s: float = 0.25) -> list[dict[str, Any]]:
+def fetch_picnic_wines(token: str) -> list[dict[str, Any]]:
     by_sku: dict[str, dict[str, Any]] = {}
     for wine_type, cat_id, subcat_label in WINE_L2_CATEGORIES:
         tree = api_get(f"/pages/L2-category-page-root?category_id={cat_id}", token)
@@ -303,51 +219,5 @@ def fetch_picnic_wines(token: str, delay_s: float = 0.25) -> list[dict[str, Any]
                 by_sku[item["sku"]] = item
             elif wine_type == "non_alcoholic":
                 existing["is_alcohol_free"] = True
-                if subcat_label not in existing["subcategories"]:
-                    existing["subcategories"].append(subcat_label)
-        if delay_s > 0:
-            time.sleep(delay_s)
-    return sorted(by_sku.values(), key=lambda x: (x["wine_type"], x["price_eur"], x["title"]))
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Sync Picnic NL wine catalogue")
-    parser.add_argument(
-        "--token-file",
-        default=os.environ.get("PICNIC_TOKEN_FILE", ""),
-        help="Path to Picnic token JSON file (or set PICNIC_TOKEN_FILE)",
-    )
-    parser.add_argument("--db", default="", help="Optional stores.sqlite path")
-    parser.add_argument("--json-out", "--out", dest="json_out", default="", help="Output JSON path")
-    parser.add_argument("--delay", type=float, default=0.25, help="Delay between category fetches")
-    args = parser.parse_args()
-
-    token = load_token(Path(args.token_file).expanduser())
-    records = fetch_picnic_wines(token, delay_s=args.delay)
-
-    obs_added = 0
-    if args.db:
-        conn = connect_store_db(args.db)
-        run_id = start_sync_run(conn, "picnic", {"categories": len(WINE_L2_CATEGORIES)})
-        try:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store="picnic", records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added)
-        except Exception as exc:
-            finish_sync_run(conn, run_id, "error", len(records), obs_added, error=str(exc))
-            raise
-        finally:
-            conn.close()
-
-    clean_records = strip_private_fields(records)
-    summary = summarize_records("picnic", clean_records)
-    summary["observations_added"] = obs_added
-
-    if args.json_out:
-        atomic_write_json(Path(args.json_out), {"summary": summary, "wines": clean_records})
-
-    print(json.dumps(summary, indent=2))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+        time.sleep(0.25)
+    return list(by_sku.values())

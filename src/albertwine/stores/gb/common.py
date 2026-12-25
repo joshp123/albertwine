@@ -1,16 +1,11 @@
-"""Snapshot normalization and browser runner shared by the UK grocery collectors."""
+"""Tesco and Sainsbury's normalization, and Xvfb displays for the Chrome collectors."""
 
-import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from decimal import Decimal
-import json
 import math
 import os
 from pathlib import Path
 import re
-import sys
-from tempfile import NamedTemporaryFile
 import threading
 from typing import Iterator
 
@@ -108,7 +103,7 @@ def normalize(store, p, current, regular, was, descriptions):
     abv_match = ABV.search(title)
     abv = float(abv_match[1].replace(",", ".")) if abv_match else None
     category = p.get("category") or "Beer & Cider"
-    alcohol_free = abv == 0 or bool(ALCOHOL_FREE.search(title)) or category.lower() == "no alcohol"
+    alcohol_free = (abv is not None and abv <= 0.5) or bool(ALCOHOL_FREE.search(title)) or category.lower() == "no alcohol"
     if abv is None and re.search(r"(?<!\d)0[.,]0\b", title):
         abv = 0.0
     return {
@@ -119,49 +114,16 @@ def normalize(store, p, current, regular, was, descriptions):
         "abv": abv, "origin": p.get("origin"), "brewer": p.get("brewer"),
         "in_stock": p["inStock"] is True, "price_gbp": float(current), "regular_price_gbp": float(regular),
         "price_was_gbp": float(was) if was is not None else None,
-        "gbp_per_litre": round(current / volume, 2) if volume else None,
         "is_offer": bool(descriptions), "discount_desc": ", ".join(dict.fromkeys(descriptions)) or None,
         "image_url": p.get("image"), "product_url": p.get("url"),
     }
 
 
-def browser_data(url, collect, cdp, channel):
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as playwright:
-        if cdp:
-            browser = playwright.chromium.connect_over_cdp(cdp)
-            context = browser.contexts[0]
-        else:
-            browser = playwright.chromium.launch(channel=channel)
-            context = browser.new_context()
-        page = context.new_page()
-        try:
-            response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
-            if response is None or not response.ok:
-                status = response.status if response is not None else "No response"
-                raise RuntimeError(f"{status} {url}: {page.title()}")
-            return page.evaluate(collect, {"url": url})
-        finally:
-            page.close()
-            if not cdp:
-                browser.close()
-
-
 def normalize_sources(store, sources, convert):
-    meta = {
-        "sources": [], "excluded_non_drinks": [], "excluded_unpriced": [], "marketplace_skus": [],
-        "price_basis": "One pack, including an available single-pack loyalty price. Multi-buys are descriptive.",
-        "availability_scope": "Anonymous online catalogue without a selected delivery postcode.",
-    }
     beers = {}
     for source in sources:
         items = [p for page in source["pages"] for p in page]
         unique = {p["id"] for p in items}
-        meta["sources"].append({
-            "url": source["url"], "listed_total": source["total"],
-            "pages": len(source["pages"]), "rows": len(items), "unique_skus": len(unique),
-        })
         min_expected = max(1, int(source["total"] * 0.95))
         if len(unique) < min_expected:
             raise ValueError(f"{source['url']} lists {source['total']} items, retrieved {len(unique)} distinct SKUs")
@@ -169,55 +131,14 @@ def normalize_sources(store, sources, convert):
             if p["id"] in beers:
                 continue
             if p.get("price") is None or p["price"] <= 0:
-                meta["excluded_unpriced"].append({"sku": p["id"], "title": p["title"]})
                 continue
             title = p["title"]
             equipment = re.search(r"\b(?:beer dispenser|beer carrier box|beer socks)\b", title, re.I)
             device = re.search(r"\bnitrosurge device\b", title, re.I) and not UNIT_MEASURE.search(title)
             other_food = re.search(r"\b(?:honey mead|flapjacks)\b", title, re.I)
             if equipment or device or other_food:
-                meta["excluded_non_drinks"].append({"sku": p["id"], "title": p["title"]})
                 continue
-            item = convert(p)
-            beers[p["id"]] = item
-            if p.get("marketplace"):
-                meta["marketplace_skus"].append(item["sku"])
+            beers[p["id"]] = convert(p)
     if not beers:
         raise ValueError(f"{store} returned no priced beer or cider")
-    return list(beers.values()), meta
-
-
-def run(store, url, collect, convert):
-    parser = argparse.ArgumentParser(description=f"Save a {store} beer and cider snapshot.")
-    browser = parser.add_mutually_exclusive_group()
-    browser.add_argument("--browser-js", action="store_true", help="Print the expression for an open retailer tab.")
-    browser.add_argument("--input", type=Path, help="Normalize collected JSON. Use - for stdin.")
-    browser.add_argument("--cdp", help="Connect to an existing Chromium browser via its CDP URL.")
-    parser.add_argument("--channel", default="chrome", help="Playwright browser channel (default: chrome).")
-    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / f"{store}.json")
-    args = parser.parse_args()
-    if args.browser_js:
-        print(f"({collect})({json.dumps({'url': url})})")
-        return
-    if args.input == Path("-"):
-        sources = json.load(sys.stdin)
-    elif args.input:
-        sources = json.loads(args.input.read_text())
-    else:
-        sources = browser_data(url, collect, args.cdp, args.channel)
-
-    beers, meta = normalize_sources(store, sources, convert)
-    snapshot = {
-        "store": store, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "meta": meta, "beers": beers,
-    }
-    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent, delete=False) as temp:
-        temp_path = Path(temp.name)
-        try:
-            json.dump(snapshot, temp, ensure_ascii=False, allow_nan=False, indent=2)
-            temp.write("\n")
-            temp.flush()
-            temp_path.replace(args.output)
-        finally:
-            temp_path.unlink(missing_ok=True)
-    print(f"{store}: {len(beers)} SKUs written to {args.output}")
+    return list(beers.values())

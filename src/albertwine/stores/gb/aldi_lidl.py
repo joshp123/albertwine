@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Fetch UK beer & cider catalogues from Aldi UK (public JSON API) and Lidl UK (SSR grid JSON).
 
 Written by AI on 2026.11.28 by model gemini 4 neon.
@@ -6,15 +5,12 @@ Written by AI on 2026.11.28 by model gemini 4 neon.
 
 from __future__ import annotations
 
-import argparse
 import html as htmllib
 import json
 import re
-import sys
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.nl.beer import extract_abv_from_text, is_non_beer_noise, make_pack_label, parse_beer_pack
@@ -23,10 +19,6 @@ UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
-
-
-def utcnow() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def http_get(url: str, accept: str = "*/*") -> bytes:
@@ -75,14 +67,14 @@ def is_uk_non_beer(title: str, category: str = "") -> bool:
     return False
 
 
-def fetch_aldi_uk(service_point: str = "C091") -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def fetch_aldi_uk() -> list[dict[str, Any]]:
     raw_by_sku: dict[str, dict[str, Any]] = {}
     offset = 0
     while True:
         url = (
             "https://asl.api.aldi.co.uk/commerce/v3/product-search"
             f"?currency=GBP&serviceType=walk-in&categoryKey=1588161416978055001"
-            f"&limit=30&offset={offset}&sort=relevance&servicePoint={urllib.parse.quote(service_point)}"
+            f"&limit=30&offset={offset}&sort=relevance&servicePoint=C091"
         )
         data = json.loads(http_get(url, accept="application/json").decode("utf-8"))
         rows = data.get("data") or []
@@ -129,7 +121,6 @@ def fetch_aldi_uk(service_point: str = "C091") -> tuple[list[dict[str, Any]], di
                     cand_uml = int(round((vol_l * 1000.0) / cnt))
                     if 200 <= cand_uml <= 660:
                         pc, uml = cnt, cand_uml
-        gbp_per_l = round(price_gbp / vol_l, 2) if (vol_l and vol_l > 0) else None
 
         assets = p.get("assets") or []
         img = None
@@ -157,13 +148,10 @@ def fetch_aldi_uk(service_point: str = "C091") -> tuple[list[dict[str, Any]], di
                 "volume_l": vol_l,
                 "size": make_pack_label(pc, uml, selling_size),
                 "abv": extract_abv_from_text(title),
-                "origin": None,
-                "brewer": None,
                 "in_stock": True,
                 "price_gbp": price_gbp,
                 "regular_price_gbp": regular_gbp,
                 "price_was_gbp": was_gbp if has_offer else None,
-                "gbp_per_litre": gbp_per_l,
                 "is_offer": has_offer,
                 "discount_desc": discount_desc,
                 "image_url": img,
@@ -171,10 +159,10 @@ def fetch_aldi_uk(service_point: str = "C091") -> tuple[list[dict[str, Any]], di
             }
         )
 
-    return beers, {"service_point": service_point, "raw_count": len(raw_by_sku), "kept": len(beers)}
+    return beers
 
 
-def fetch_lidl_uk() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def fetch_lidl_uk() -> list[dict[str, Any]]:
     terms = ("beer", "lager", "cider", "ale", "ipa", "stout", "pilsner", "alcohol free beer")
     by_sku: dict[str, dict[str, Any]] = {}
     today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -255,7 +243,6 @@ def fetch_lidl_uk() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 m_ppl = re.search(r"£\s*([0-9]+(?:\.[0-9]+)?)\s*/\s*l\b", pkg_txt, re.I)
                 if m_ppl and float(m_ppl.group(1)) > 0:
                     vol_l = round(price_gbp / float(m_ppl.group(1)), 4)
-            gbp_per_l = round(price_gbp / vol_l, 2) if (vol_l and vol_l > 0) else None
 
             img = p.get("image") or (p.get("cutoutimageV2") or {}).get("image")
             if isinstance(img, dict):
@@ -277,13 +264,10 @@ def fetch_lidl_uk() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 "volume_l": vol_l,
                 "size": make_pack_label(pc, uml, pkg_left),
                 "abv": extract_abv_from_text(title, keyfacts),
-                "origin": None,
-                "brewer": None,
                 "in_stock": True,
                 "price_gbp": round(price_gbp, 2),
                 "regular_price_gbp": round(regular_gbp, 2),
                 "price_was_gbp": round(was_gbp, 2) if was_gbp else None,
-                "gbp_per_litre": gbp_per_l,
                 "is_offer": is_offer,
                 "discount_desc": discount_desc,
                 "image_url": img if isinstance(img, str) and img.startswith("http") else None,
@@ -291,29 +275,4 @@ def fetch_lidl_uk() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             }
 
     beers = sorted(by_sku.values(), key=lambda x: (x["title"].lower(), x["sku"]))
-    return beers, {"terms": list(terms), "kept": len(beers)}
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out-dir", type=Path, required=True)
-    args = ap.parse_args()
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-
-    aldi_beers, aldi_meta = fetch_aldi_uk()
-    lidl_beers, lidl_meta = fetch_lidl_uk()
-
-    ts = utcnow()
-    (args.out_dir / "aldi_uk.json").write_text(
-        json.dumps({"store": "aldi_uk", "fetched_at": ts, "meta": aldi_meta, "beers": aldi_beers}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    (args.out_dir / "lidl_uk.json").write_text(
-        json.dumps({"store": "lidl_uk", "fetched_at": ts, "meta": lidl_meta, "beers": lidl_beers}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    print(json.dumps({"aldi_uk": aldi_meta, "lidl_uk": lidl_meta}, indent=2))
-
-
-if __name__ == "__main__":
-    main()
+    return beers

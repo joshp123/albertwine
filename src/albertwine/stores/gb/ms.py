@@ -1,6 +1,3 @@
-# /// script
-# dependencies = ["curl-cffi"]
-# ///
 """Collect M&S UK beer & cider catalogue over HTTP with curl_cffi (no browser required).
 
 Selects the Southbank Place (SE1 7ND, store id 919) Foodhall via the `MS_FOOD_STORE`
@@ -20,14 +17,12 @@ from urllib.parse import quote, urlencode, urljoin
 
 from curl_cffi import requests as cffi_requests
 
-from albertwine.stores.common import select_refresh_skus
-from albertwine.stores.gb.catalogue import first_match, money, normalized, parser_for, write_snapshot
+from albertwine.stores.gb.catalogue import first_match, money, normalized
 
 STORE = "ms_uk"
 BASE = "https://www.marksandspencer.com"
 AISLE = f"{BASE}/food/l/drinks/alcoholic-drinks"
 IMAGE = "https://assets.digitalcontent.marksandspencer.app/image/upload/w_420,q_auto,f_auto/"
-POSTCODE = "SE1 7ND"
 FOODHALL = "SOUTHBANK PLACE"
 STORE_ID = "919"
 STORE_COOKIE_VAL = quote(json.dumps({"id": STORE_ID, "name": FOODHALL}, separators=(",", ":")))
@@ -141,13 +136,9 @@ def _normalize_from_parts(
 
 def collect(
     *,
-    executable_path: str | None = None,
-    channel: str | None = None,
     cached_records: dict[str, dict[str, Any]] | None = None,
     workers: int = 2,
-    daily_refresh: bool = True,
-) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, tuple[dict[str, Any], str]], list[dict[str, Any]]]:
-    del executable_path, channel  # no browser needed
+) -> list[dict[str, Any]]:
     tls = threading.local()
 
     def _sess() -> cffi_requests.Session:
@@ -214,7 +205,6 @@ def collect(
                 for pg in sorted(pmap):
                     pages_by_path[path].append(pmap[pg])
 
-    categories: dict[str, int] = {}
     unique: dict[str, tuple[dict[str, Any], str]] = {}
     for category, path in cat_specs:
         products: dict[str, dict[str, Any]] = {}
@@ -226,7 +216,6 @@ def collect(
                     products[product["id"]] = product
         if len(products) != total:
             raise RuntimeError(f"{path}: found {len(products)} of {total} products")
-        categories[path] = total
         for sku, product in products.items():
             if sku not in unique or (not unique[sku][0].get("price") and product.get("price")):
                 unique[sku] = (product, category)
@@ -234,11 +223,8 @@ def collect(
     if not any(product.get("price") for product, _ in unique.values()):
         raise RuntimeError(f"M&S returned no shelf prices for {FOODHALL}")
 
-    # Determine which SKUs can reuse static PDP metadata vs need live PDP fetch
-    mandatory_pdp: list[tuple[str, dict[str, Any], str]] = []
-    cached_rows: dict[str, dict[str, Any]] = {}
-    incomplete_cached: list[str] = []
-    complete_cached: list[str] = []
+    # A product page adds the strength, origin and brewer, which don't change: only read new ones.
+    need_pdp: list[tuple[str, dict[str, Any], str]] = []
     rows_by_sku: dict[str, dict[str, Any]] = {}
 
     for sku, (product, category) in unique.items():
@@ -265,75 +251,37 @@ def collect(
             and (prev.get("size") or "") == expected_size
             and prev.get("unit_ml") is not None
         ):
-            size = prev.get("size") or expected_size
-            abv = prev.get("abv")
-            origin = prev.get("origin")
-            brewer = prev.get("brewer")
             row = _normalize_from_parts(
                 product,
                 category,
-                size=size,
-                abv=abv,
-                origin=origin,
-                brewer=brewer,
+                size=expected_size,
+                abv=prev.get("abv"),
+                origin=prev.get("origin"),
+                brewer=prev.get("brewer"),
             )
             # Preserve exact description-derived pack_count / unit_ml / volume_l if weight omitted pack count
             if row.get("pack_count") != prev.get("pack_count") or row.get("unit_ml") != prev.get("unit_ml"):
                 row["pack_count"] = prev["pack_count"]
                 row["unit_ml"] = prev["unit_ml"]
                 row["volume_l"] = prev.get("volume_l")
-                if row.get("volume_l") and row.get("price_gbp") is not None:
-                    row["gbp_per_litre"] = round(row["price_gbp"] / row["volume_l"], 2)
-            cached_rows[sku] = row
             rows_by_sku[sku] = row
-            if abv is None or not origin:
-                incomplete_cached.append(sku)
-            else:
-                complete_cached.append(sku)
         else:
-            mandatory_pdp.append((sku, product, category))
+            need_pdp.append((sku, product, category))
 
-    refresh_skus = (
-        select_refresh_skus(
-            incomplete_cached,
-            complete_cached,
-            incomplete_budget=8,
-            revalidate_period_days=14,
-            revalidate_budget=8,
-        )
-        if (cached_records and daily_refresh)
-        else set()
-    )
-    need_pdp = mandatory_pdp + [(sku, unique[sku][0], unique[sku][1]) for sku in sorted(refresh_skus)]
     throttled = threading.Event()
 
     def _fetch_pdp(item: tuple[str, dict[str, Any], str]) -> tuple[str, dict[str, Any]]:
         sku, product, category = item
-        if throttled.is_set():
-            if sku in cached_rows:
-                return sku, cached_rows[sku]
-            raise RuntimeError(f"M&S PDP fetch aborted after throttle for {sku}")
         time.sleep(0.15)
         if throttled.is_set():
-            if sku in cached_rows:
-                return sku, cached_rows[sku]
             raise RuntimeError(f"M&S PDP fetch aborted after throttle for {sku}")
         url = urljoin(BASE, product["seoUrl"])
-        try:
-            r = _sess().get(url, headers=HEADERS, timeout=25)
-            if r.status_code in (403, 429, 503):
-                throttled.set()
-                if sku in cached_rows:
-                    return sku, cached_rows[sku]
-                raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
-            if r.status_code != 200:
-                raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
-            detail = _extract_view_model(url, r.text)
-        except Exception:
-            if sku in cached_rows:
-                throttled.set()
-                return sku, cached_rows[sku]
-            raise
+        r = _sess().get(url, headers=HEADERS, timeout=25)
+        if r.status_code in (403, 429, 503):
+            throttled.set()
+        if r.status_code != 200:
+            raise RuntimeError(f"M&S PDP HTTP {r.status_code} on {url}")
+        detail = _extract_view_model(url, r.text)
         description = " ".join(filter(None, (detail.get("description"), detail.get("descriptionExpanded"))))
         size, abv, origin, brewer = product_details(product, description)
         return sku, _normalize_from_parts(
@@ -348,59 +296,6 @@ def collect(
 
     if need_pdp:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(need_pdp)))) as pool:
-            futs = {pool.submit(_fetch_pdp, item): item[0] for item in need_pdp}
-            first_err: Exception | None = None
-            for fut in concurrent.futures.as_completed(futs):
-                sku = futs[fut]
-                if fut.cancelled():
-                    if sku in cached_rows:
-                        rows_by_sku[sku] = cached_rows[sku]
-                    elif first_err is None:
-                        first_err = RuntimeError(f"M&S PDP fetch aborted after throttle for {sku}")
-                    continue
-                try:
-                    res_sku, row = fut.result()
-                    rows_by_sku[res_sku] = row
-                except Exception as exc:
-                    if first_err is None:
-                        first_err = exc
-                if throttled.is_set():
-                    for pending in futs:
-                        pending.cancel()
-            if first_err is not None:
-                raise first_err
+            rows_by_sku.update(pool.map(_fetch_pdp, need_pdp))
 
-    beers: list[dict[str, Any]] = []
-    unpriced: list[dict[str, Any]] = []
-    for sku in unique:
-        row = rows_by_sku[sku]
-        (beers if row["price_gbp"] is not None else unpriced).append(row)
-    return beers, categories, unique, unpriced
-
-
-def main() -> None:
-    parser = parser_for(STORE)
-    parser.add_argument("--channel", help="Ignored (HTTP collector)")
-    parser.add_argument("--executable-path", help="Ignored (HTTP collector)")
-    args = parser.parse_args()
-    beers, categories, unique, unpriced = collect(
-        executable_path=args.executable_path,
-        channel=args.channel,
-    )
-    write_snapshot(
-        args.output,
-        STORE,
-        {
-            "store_name": FOODHALL,
-            "store_postcode": POSTCODE,
-            "category_counts": categories,
-            "catalogue_count": len(unique),
-            "unpriced_count": len(unpriced),
-            "unpriced_products": unpriced,
-        },
-        beers,
-    )
-
-
-if __name__ == "__main__":
-    main()
+    return [rows_by_sku[sku] for sku in unique if rows_by_sku[sku]["price_gbp"] is not None]

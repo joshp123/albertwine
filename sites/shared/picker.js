@@ -3,7 +3,7 @@
  * Reuses the `.store-dropdown-panel` / `.store-dd-*` design system from `sites/shared/base.css`.
  */
 
-function foldSearchText(value) {
+export function foldSearchText(value) {
   return String(value || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")

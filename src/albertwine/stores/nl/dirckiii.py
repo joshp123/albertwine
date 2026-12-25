@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """DirckIII (dirckiii.nl) wine catalogue & promo collector.
 
 Queries DirckIII's public Magento 2 GraphQL endpoint across:
@@ -12,33 +11,19 @@ and Magento price_tiers multibuy pricing.
 
 from __future__ import annotations
 
-import argparse
 import html as html_mod
 import json
-import os
 import re
-import sys
-from pathlib import Path
 from typing import Any
 
 from albertwine.stores.common import (
-    atomic_write_json,
-    connect_store_db,
     detect_alcohol_free,
-    finish_sync_run,
     http_request,
     infer_wine_type,
     parse_iso_date,
     parse_volume_ml,
-    save_store_snapshot,
-    start_sync_run,
-    strip_private_fields,
-    summarize_records,
 )
 
-DEFAULT_STORES_DB = os.environ.get(
-    "STORES_DB", str(Path(os.environ.get("ALBERTWINE_DATA", "data")) / ".cache" / "stores.sqlite")
-)
 
 DIRCKIII_BASE = "https://www.dirckiii.nl"
 DIRCKIII_GRAPHQL = f"{DIRCKIII_BASE}/graphql"
@@ -62,15 +47,13 @@ IGNORED_CAT_NAMES = {
     "nieuw",
     "sterke drank",
     "kado",
+    "bier",
 }
 
 PRODUCTS_QUERY = """
 query DirckIIIProducts($catId: String!, $page: Int!, $pageSize: Int!) {
   products(filter: {category_id: {eq: $catId}}, pageSize: $pageSize, currentPage: $page) {
-    total_count
     page_info {
-      current_page
-      page_size
       total_pages
     }
     items {
@@ -84,10 +67,6 @@ query DirckIIIProducts($catId: String!, $page: Int!, $pageSize: Int!) {
       special_to_date
       price_tiers {
         quantity
-        discount {
-          amount_off
-          percent_off
-        }
         final_price {
           value
         }
@@ -96,11 +75,9 @@ query DirckIIIProducts($catId: String!, $page: Int!, $pageSize: Int!) {
         minimum_price {
           regular_price {
             value
-            currency
           }
           final_price {
             value
-            currency
           }
           discount {
             amount_off
@@ -112,9 +89,7 @@ query DirckIIIProducts($catId: String!, $page: Int!, $pageSize: Int!) {
         url
       }
       categories {
-        id
         name
-        url_key
       }
     }
   }
@@ -158,22 +133,17 @@ def map_dirckiii_wine_type(cats: list[str], title: str) -> str:
     return infer_wine_type("Wijn", cats, title)
 
 
-def fetch_dirckiii_wines(include_fortified: bool = True) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    cat_ids = WINE_CATEGORY_IDS if include_fortified else ("3", "5")
+def fetch_dirckiii_wines() -> list[dict[str, Any]]:
     items_by_sku: dict[str, dict[str, Any]] = {}
-    cat_counts: dict[str, int] = {}
 
-    for cat_id in cat_ids:
+    for cat_id in WINE_CATEGORY_IDS:
         page = 1
-        page_size = 100
         while True:
             data = dirckiii_graphql(
                 PRODUCTS_QUERY,
-                {"catId": cat_id, "page": page, "pageSize": page_size},
+                {"catId": cat_id, "page": page, "pageSize": 100},
             )
             block = data.get("products") or {}
-            if page == 1:
-                cat_counts[cat_id] = int(block.get("total_count") or 0)
             items = block.get("items") or []
             for it in items:
                 sku = str(it.get("sku") or it.get("id") or "").strip()
@@ -212,15 +182,9 @@ def fetch_dirckiii_wines(include_fortified: bool = True) -> tuple[list[dict[str,
         percent_off = float(disc.get("percent_off") or 0)
         is_offer = final_price < regular_price and amount_off > 0
 
-        promo_price_eur = final_price if is_offer else None
         price_was_eur = regular_price if is_offer else None
         bonus_start = parse_iso_date(it.get("special_from_date")) if is_offer else None
         bonus_end = parse_iso_date(it.get("special_to_date")) if is_offer else None
-        bonus_period_desc = (
-            f"{bonus_start} t/m {bonus_end}"
-            if (bonus_start and bonus_end)
-            else (f"vanaf {bonus_start}" if bonus_start else None)
-        )
         discount_desc = None
         if is_offer:
             if percent_off > 0:
@@ -270,8 +234,6 @@ def fetch_dirckiii_wines(include_fortified: bool = True) -> tuple[list[dict[str,
         if vol_ml is None and not is_multipack and not re.search(r"\b(mini|piccolo|magnum|jeroboam|box|bib|tap|pak)\b", title, re.I):
             vol_ml = 750
             size = "75 cl"
-        is_standard_75cl = bool(vol_ml is not None and 700 <= vol_ml <= 760 and not is_multipack)
-        price_per_75cl = round(final_price * 750.0 / vol_ml, 2) if vol_ml else None
         is_af = detect_alcohol_free(title, subcats)
         wtype = map_dirckiii_wine_type(subcats, title)
 
@@ -286,22 +248,16 @@ def fetch_dirckiii_wines(include_fortified: bool = True) -> tuple[list[dict[str,
                 "store": "dirckiii",
                 "sku": sku,
                 "title": title,
-                "brand": None,
                 "category": category,
-                "subcategories": subcats,
                 "wine_type": wtype,
                 "is_alcohol_free": is_af,
                 "is_multipack": is_multipack,
                 "size": size,
                 "volume_ml": vol_ml,
-                "is_standard_75cl": is_standard_75cl,
                 "in_stock": in_stock,
-                "availability": stock_status,
                 "price_eur": final_price,
                 "regular_price_eur": regular_price,
-                "promo_price_eur": promo_price_eur,
                 "price_was_eur": price_was_eur,
-                "price_per_75cl_eur": price_per_75cl,
                 "is_offer": is_offer,
                 "is_multibuy": is_multibuy,
                 "min_qualifying_qty": min_qty,
@@ -310,63 +266,9 @@ def fetch_dirckiii_wines(include_fortified: bool = True) -> tuple[list[dict[str,
                 "discount_desc": discount_desc,
                 "bonus_start_date": bonus_start,
                 "bonus_end_date": bonus_end,
-                "bonus_period_desc": bonus_period_desc,
-                "upcoming_bonus": None,
-                "ean": None,
-                "abv": None,
-                "origin": None,
                 "image_url": img_url,
                 "product_url": product_url,
-                "_raw": it,
             }
         )
 
-    meta = {
-        "endpoint": DIRCKIII_GRAPHQL,
-        "category_counts": cat_counts,
-        "include_fortified": include_fortified,
-    }
-    return records, meta
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description="Sync DirckIII Dutch wine catalogue & promos")
-    p.add_argument("--db", default=DEFAULT_STORES_DB, help="SQLite DB path (empty to skip DB write)")
-    p.add_argument("--json-out", help="Optional path to write clean normalized JSON")
-    p.add_argument("--no-fortified", action="store_true", help="Skip Vermouth category")
-    args = p.parse_args()
-
-    conn = connect_store_db(args.db) if args.db else None
-    run_id = start_sync_run(conn, "dirckiii") if conn else None
-    try:
-        records, meta = fetch_dirckiii_wines(include_fortified=not args.no_fortified)
-        obs_added = 0
-        if conn and run_id is not None:
-            obs_added = save_store_snapshot(conn, run_id=run_id, store="dirckiii", records=records)
-            finish_sync_run(conn, run_id, "ok", len(records), obs_added, meta=meta)
-
-        summary = summarize_records("dirckiii", records)
-        summary["observations_added"] = obs_added
-        summary["meta"] = meta
-
-        if args.json_out:
-            atomic_write_json(
-                Path(args.json_out),
-                {
-                    "summary": summary,
-                    "wines": strip_private_fields(records),
-                },
-            )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-    except Exception as e:
-        if conn and run_id is not None:
-            finish_sync_run(conn, run_id, "error", 0, 0, error=str(e))
-        print(f"ERROR: {e}", file=sys.stderr)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-
-if __name__ == "__main__":
-    main()
+    return records

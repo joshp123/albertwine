@@ -3,49 +3,32 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from albertwine.delta import amsterdam_today, default_data_dir, default_repo_root, replay_deltas
-from albertwine.ratings.untappd import UK_CANONICAL_BID_REMAP, UK_SKU_BID_OVERRIDES
+from albertwine.delta import amsterdam_today, replay_deltas
+from albertwine.export_common import (
+    atomic_write_json,
+    atomic_write_json_gz,
+    clean_text_separators,
+    freshness_by_store,
+    utcnow,
+)
+from albertwine.export_wine import SUPERMARKETS
 
+MIN_RATINGS = 50
 STYLE_MAP_PATH = Path(__file__).resolve().parent / "ratings" / "style_map.json"
-
-CLOSED_STYLE_KEYS = {
-    "beer:pils_lager",
-    "beer:blond",
-    "beer:tripel_strong",
-    "beer:dubbel_quad",
-    "beer:ipa",
-    "beer:wit_weizen",
-    "beer:bock_stout",
-    "beer:lambic_wild",
-    "beer:strong_lager",
-    "beer:other_beer",
-    "beer:fruit_pastry",
-    "cider_radler:cider",
-    "cider_radler:radler_shandy",
-    "na:pils_lager",
-    "na:blond_dark",
-    "na:ipa",
-    "na:wit_weizen",
-    "na:radler_fruit",
-}
 
 TAP_KEG_RE = re.compile(
     r"\b(tapvat|biervat|partyvat|partytap|vaatje|vaatjes|fust|keykeg|perfect\s*draft|"
     r"blade|mini[\s-]*keg|lager[\s-]*kegs|beer[\s-]*kegs?|keg|torp|draught\s*master)\b",
     re.I,
 )
-PACK_LABEL_RE = re.compile(r"^(\d+ × \d+ ml|\d+ ml|\d+(?:\.\d+)? L)$")
-BANNED_DATA_SEP_RE = re.compile(r"[·•‣∙●・]|\s\|\s")
-
 EXACT_MULTIPACK_ML: dict[int, tuple[int, int]] = {
     1320: (4, 330),
     1760: (4, 440),
@@ -73,10 +56,6 @@ STYLE_EXCLUDED, STYLE_MAP = _load_style_map()
 UNMAPPED_STYLES_SEEN: set[str] = set()
 
 
-def utcnow() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def london_today() -> str:
     return datetime.now(ZoneInfo("Europe/London")).strftime("%Y-%m-%d")
 
@@ -92,7 +71,7 @@ def resolve_multipack(
 ) -> tuple[int, int | None, float]:
     pc = int(pack_count or 1)
     uml = int(unit_ml) if unit_ml else None
-    total_ml = int(round(vol_l * 1000)) if vol_l > 0 else (pc * uml if (pc and uml) else 0)
+    total_ml = int(round(vol_l * 1000))
     if pc > 1 or total_ml <= 750:
         return pc, uml, vol_l
 
@@ -135,31 +114,11 @@ def is_tap_keg(
     return int(pack_count or 1) == 1 and unit_ml is not None and int(unit_ml) >= 4000
 
 
-def clean_text_separators(text: str | None) -> str | None:
-    if text is None:
-        return None
-    s = str(text).strip()
-    if not s:
-        return ""
-    s = re.sub(r"\s*[·•‣∙●・]\s*", ", ", s)
-    s = re.sub(r"\s*\|\s*", ": ", s)
-    s = re.sub(r"\s{2,}", " ", s)
-    return s.strip()
-
-
 def clean_brewery_name(brewery_name: str | None) -> str:
     br = (brewery_name or "").strip()
     if " / " in br:
         br = br.split(" / ", 1)[0].strip()
     return clean_text_separators(br) or ""
-
-
-def pack_bucket(pack_count: int, vol_l: float) -> str:
-    if pack_count >= 12 or vol_l >= 5.0:
-        return "crate"
-    if pack_count >= 4 or vol_l >= 1.1:
-        return "multipack"
-    return "single"
 
 
 def format_pack_label(pc: int, uml: int | None, raw_size: str | None) -> str:
@@ -250,15 +209,12 @@ def classify_beer(
     display_name: str,
     abv: float,
     is_na: bool,
-    packs: list[dict[str, Any]],
 ) -> tuple[str | None, str | None]:
     st = (style or "").strip()
     stl = st.lower()
     nm = display_name.lower()
 
-    if st in STYLE_EXCLUDED or stl.startswith("mead"):
-        return None, None
-    if not any((p.get("volume_l") or 0) > 0 for p in packs):
+    if st in STYLE_EXCLUDED or stl.startswith(("mead", "wine", "rtd")):
         return None, None
 
     if is_na or abv <= 0.55:
@@ -272,12 +228,6 @@ def classify_beer(
             if m_tab == "na":
                 return "na", m_grp
             return "na", "blond_dark"
-        if any(stl.startswith(p) for p in ("non-alcoholic - ipa", "non-alcoholic - pale ale")):
-            return "na", "ipa"
-        if stl.startswith("non-alcoholic - wheat"):
-            return "na", "wit_weizen"
-        if any(stl.startswith(p) for p in ("non-alcoholic - lager", "non-alcoholic - pilsner")):
-            return "na", "pils_lager"
         if "radler" in nm or "desperados" in nm or "cider" in stl:
             return "na", "radler_fruit"
         return "na", "blond_dark"
@@ -298,32 +248,67 @@ def classify_beer(
     return "beer", "other_beer"
 
 
-def assert_clean_export(beers: list[dict[str, Any]]) -> None:
-    for b in beers:
-        sk = f"{b.get('tab')}:{b.get('style_group')}"
-        if sk not in CLOSED_STYLE_KEYS:
-            raise ValueError(f"Unrecognized style key in export: {sk!r} (bid={b.get('bid')})")
-        for field in ("display_name", "brewery"):
-            val = b.get(field) or ""
-            if BANNED_DATA_SEP_RE.search(val):
-                raise ValueError(f"Banned separator in {field}={val!r} (bid={b.get('bid')})")
-        for pk in b.get("packs") or []:
-            pl = pk.get("pack_label") or ""
-            if not PACK_LABEL_RE.match(pl):
-                raise ValueError(f"Invalid pack_label={pl!r} for {pk.get('store')}:{pk.get('sku')}")
-            dd = pk.get("discount_desc") or ""
-            if dd and BANNED_DATA_SEP_RE.search(dd):
-                raise ValueError(f"Banned separator in discount_desc={dd!r} for {pk.get('store')}:{pk.get('sku')}")
-            mb = pk.get("multibuy")
-            if isinstance(mb, dict) and mb.get("discount_desc") and BANNED_DATA_SEP_RE.search(mb["discount_desc"]):
-                raise ValueError(f"Banned separator in multibuy={mb['discount_desc']!r} for {pk.get('store')}:{pk.get('sku')}")
+def _publishable_beers(
+    by_bid: dict[int, list[dict[str, Any]]], meta_by_bid: dict[int, dict[str, Any]]
+) -> tuple[list[dict[str, Any]], Counter[str], Counter[str], Counter[str]]:
+    """Turn packs grouped by Untappd id into published beers, plus counts per tab, style and store."""
+    beers: list[dict[str, Any]] = []
+    tab_counts: Counter[str] = Counter()
+    style_counts: Counter[str] = Counter()
+    store_beer_counts: Counter[str] = Counter()
 
+    for bid, packs in by_bid.items():
+        ub = meta_by_bid[bid]
+        rating = round(float(ub["rating"]), 2) if ub.get("rating") else None
+        ratings_count = int(ub.get("ratings_count") or 0)
+        if not rating or ratings_count < MIN_RATINGS:
+            continue
 
-def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, path)
+        packs.sort(key=lambda p: (p["eur_per_litre"], p["price_eur"], p["store"]))
+        abv = round(float(ub.get("beer_abv") or 0), 1)
+        is_na = bool(ub.get("is_non_alcoholic")) or abv <= 0.55 or all(p.get("_is_na_hint") for p in packs)
+        display_name = clean_display_name(ub.get("beer_name") or "", ub.get("brewery_name") or "")
+        tab, style_group = classify_beer(ub.get("type_name"), display_name, abv, is_na)
+        if not tab or not style_group:
+            continue
+
+        img = next((p["image_url"] for p in packs if p.get("image_url") and p["store"] == "ah"), None)
+        if not img:
+            img = next((p["image_url"] for p in packs if p.get("image_url") and p["store"] != "drankdozijn"), None)
+        if not img:
+            img = ub.get("beer_label")
+
+        stores_present = sorted({p["store"] for p in packs})
+        for st in stores_present:
+            store_beer_counts[st] += 1
+        tab_counts[tab] += 1
+        style_counts[f"{tab}:{style_group}"] += 1
+
+        clean_packs = [{k: v for k, v in p.items() if k not in ("image_url", "_is_na_hint")} for p in packs]
+
+        beers.append(
+            {
+                "bid": bid,
+                "tab": tab,
+                "style_group": style_group,
+                "name": ub.get("beer_name") or "",
+                "brewery": clean_brewery_name(ub.get("brewery_name")),
+                "country": (ub.get("country") or "").strip() or None,
+                "display_name": display_name,
+                "style": ub.get("type_name") or "",
+                "abv": abv,
+                "ibu": int(ub["beer_ibu"]) if ub.get("beer_ibu") else None,
+                "rating": rating,
+                "ratings_count": ratings_count,
+                "untappd_url": f"https://untappd.com/b/{ub['beer_slug']}/{bid}" if ub.get("beer_slug") else None,
+                "image_url": img,
+                "stores": stores_present,
+                "packs": clean_packs,
+            }
+        )
+
+    beers.sort(key=lambda b: (b["packs"][0]["eur_per_litre"], -b["rating"]))
+    return beers, tab_counts, style_counts, store_beer_counts
 
 
 def _build_nl_beer(
@@ -331,7 +316,6 @@ def _build_nl_beer(
     out_dir: Path,
     *,
     today_nl: str,
-    min_ratings: int = 50,
 ) -> dict[str, Any]:
     listings, store_freshness = replay_deltas(data_dir / "listings", drink="beer")
     matches, _ = replay_deltas(data_dir / "matches", drink="beer")
@@ -354,7 +338,7 @@ def _build_nl_beer(
         if vol_l <= 0:
             store_sku_stats[st]["no_volume"] += 1
             continue
-        url = r.get("product_url") or (f"https://www.ah.nl{r['web_path']}" if r.get("web_path") else None)
+        url = r.get("product_url")
         pc, uml, vol_l = resolve_multipack(
             int(r.get("pack_count") or 1),
             int(r["unit_ml"]) if r.get("unit_ml") else None,
@@ -367,10 +351,10 @@ def _build_nl_beer(
             store_sku_stats[st]["excluded_keg"] += 1
             continue
 
-        if st == "ah" and r.get("price_now_cents"):
-            now_c = int(r["price_now_cents"] or 0)
-            was_c = int(r.get("price_was_cents") or 0)
-            eff_c = int(r.get("effective_unit_price_cents") or 0)
+        if st == "ah":
+            price_eur = r["price_eur"]
+            was_price_eur = r.get("price_was_eur") or 0
+            multibuy_eff_eur = r.get("multibuy_effective_unit_eur")
             min_qty = int(r.get("min_qualifying_qty") or 1)
             promo_elig = (r.get("promo_eligibility") or "").upper()
             bonus_start = r.get("bonus_start_date")
@@ -383,10 +367,11 @@ def _build_nl_beer(
             is_active = not is_future and not is_expired
             is_multibuy = min_qty > 1
 
-            has_drop = was_c > now_c > 0
-            regular_eur = round((was_c if has_drop else now_c) / 100.0, 2)
-            promo_single_eur = round(now_c / 100.0, 2) if has_drop else None
-            multibuy_eff_eur = round(eff_c / 100.0, 2) if (is_multibuy and 0 < eff_c < now_c) else None
+            has_drop = was_price_eur > price_eur
+            regular_eur = was_price_eur if has_drop else price_eur
+            promo_single_eur = price_eur if has_drop else None
+            if not is_multibuy or not multibuy_eff_eur or multibuy_eff_eur >= price_eur:
+                multibuy_eff_eur = None
 
             open_eur = regular_eur
             was_eur = None
@@ -472,7 +457,6 @@ def _build_nl_beer(
                 "pack_label": format_pack_label(pc, uml, r.get("size")),
                 "pack_count": pc,
                 "unit_ml": uml,
-                "pack_bucket": pack_bucket(pc, vol_l),
                 "volume_l": vol_l,
                 "price_eur": open_eur,
                 "regular_price_eur": regular_eur,
@@ -491,74 +475,9 @@ def _build_nl_beer(
             }
         )
 
-    beers: list[dict[str, Any]] = []
-    tab_counts: Counter[str] = Counter()
-    style_counts: Counter[str] = Counter()
-    store_beer_counts: Counter[str] = Counter()
-
-    for bid, packs in by_bid.items():
-        ub = meta_by_bid[bid]
-        rating = round(float(ub["rating"]), 2) if ub.get("rating") else None
-        ratings_count = int(ub.get("ratings_count") or 0)
-        if not rating or ratings_count < min_ratings:
-            continue
-
-        packs.sort(key=lambda p: (p["eur_per_litre"], p["price_eur"], p["store"]))
-        abv = round(float(ub.get("beer_abv") or 0), 1)
-        is_na = bool(ub.get("is_non_alcoholic")) or abv <= 0.55 or all(p.get("_is_na_hint") for p in packs)
-        display_name = clean_display_name(ub.get("beer_name") or "", ub.get("brewery_name") or "")
-        tab, style_group = classify_beer(ub.get("type_name"), display_name, abv, is_na, packs)
-        if not tab or not style_group:
-            continue
-
-        img = next((p["image_url"] for p in packs if p.get("image_url") and p["store"] == "ah"), None)
-        if not img:
-            img = next((p["image_url"] for p in packs if p.get("image_url") and p["store"] != "drankdozijn"), None)
-        if not img:
-            img = ub.get("beer_label")
-
-        stores_present = sorted({p["store"] for p in packs})
-        for st in stores_present:
-            store_beer_counts[st] += 1
-        tab_counts[tab] += 1
-        style_counts[f"{tab}:{style_group}"] += 1
-
-        clean_packs = []
-        for p in packs:
-            cp = {k: v for k, v in p.items() if k not in ("image_url", "_is_na_hint")}
-            if p["store"] == "ah":
-                cp["ah_url"] = p["url"]
-            clean_packs.append(cp)
-
-        beers.append(
-            {
-                "bid": bid,
-                "tab": tab,
-                "style_group": style_group,
-                "name": ub.get("beer_name") or "",
-                "brewery": clean_brewery_name(ub.get("brewery_name")),
-                "country": (ub.get("country") or "").strip() or None,
-                "display_name": display_name,
-                "style": ub.get("type_name") or "",
-                "abv": abv,
-                "ibu": int(ub["beer_ibu"]) if ub.get("beer_ibu") else None,
-                "rating": rating,
-                "ratings_count": ratings_count,
-                "untappd_url": f"https://untappd.com/b/{ub['beer_slug']}/{bid}" if ub.get("beer_slug") else None,
-                "image_url": img,
-                "stores": stores_present,
-                "packs": clean_packs,
-            }
-        )
-
-    beers.sort(key=lambda b: (b["packs"][0]["eur_per_litre"], -b["rating"]))
-    assert_clean_export(beers)
+    beers, tab_counts, style_counts, store_beer_counts = _publishable_beers(by_bid, meta_by_bid)
 
     generated_at = utcnow()
-    freshness_out = {
-        st: {k: v for k, v in info.items() if k not in ("store", "drink")}
-        for (st, _dr), info in sorted(store_freshness.items())
-    }
     summary = {
         "generated_at": generated_at,
         "today_nl": today_nl,
@@ -566,12 +485,19 @@ def _build_nl_beer(
         "tabs": dict(tab_counts),
         "stores_unique_beers": dict(sorted(store_beer_counts.items())),
         "stores_sku_coverage": {st: dict(c) for st, c in sorted(store_sku_stats.items())},
-        "store_freshness": freshness_out,
+        "store_freshness": freshness_by_store(store_freshness),
         "styles": dict(sorted(style_counts.items())),
         "promos": dict(promo_stats),
     }
-    atomic_write_json(out_dir / "beers.json", {"generated_at": generated_at, "today_nl": today_nl, "beers": beers})
-    atomic_write_json(out_dir / "summary.json", summary)
+    atomic_write_json(out_dir / "beers.json", {"generated_at": generated_at, "today_nl": today_nl, "beers": beers}, compact=True)
+    # The page draws the supermarkets' beers, its default view, while the larger rest downloads.
+    # `stores` lists every shop in both files, so the shop picker is complete from the start.
+    stores = sorted(store_beer_counts)
+    in_supermarkets = [b for b in beers if not SUPERMARKETS.isdisjoint(b["stores"])]
+    elsewhere = [b for b in beers if SUPERMARKETS.isdisjoint(b["stores"])]
+    atomic_write_json_gz(out_dir / "beers-supermarkets.json.gz", {"stores": stores, "beers": in_supermarkets})
+    atomic_write_json_gz(out_dir / "beers-extra.json.gz", {"stores": stores, "beers": elsewhere})
+    atomic_write_json(out_dir / "summary.json", summary, compact=True)
     return summary
 
 
@@ -580,7 +506,6 @@ def _build_gb_beer(
     out_dir: Path,
     *,
     today_uk: str,
-    min_ratings: int = 50,
 ) -> dict[str, Any]:
     listings, store_freshness = replay_deltas(data_dir / "listings", drink="beer_gb")
     matches, _ = replay_deltas(data_dir / "matches", drink="beer_gb")
@@ -599,7 +524,6 @@ def _build_gb_beer(
             store_sku_stats[st][str(m.get("match_status") or "unmatched")] += 1
             continue
         bid = int(m["bid"])
-        bid = UK_SKU_BID_OVERRIDES.get((st, sku), UK_CANONICAL_BID_REMAP.get(bid, bid))
         meta_by_bid.setdefault(bid, m)
 
         vol_l = float(item.get("volume_l") or 0)
@@ -633,12 +557,6 @@ def _build_gb_beer(
             shelf_gbp = round(regular_gbp, 2)
             was_out = None
             is_offer = False
-        elif item.get("card_price_gbp") is not None:
-            card_price_gbp = round(float(item["card_price_gbp"]), 2)
-            card_label = item.get("card_label") or loyalty_label
-            shelf_gbp = round(price_gbp, 2)
-            was_out = None
-            is_offer = False
         else:
             shelf_gbp = round(price_gbp, 2)
             is_offer = bool(item.get("is_offer")) and bool(was_gbp and was_gbp > shelf_gbp + 0.001)
@@ -657,7 +575,6 @@ def _build_gb_beer(
                 "pack_label": format_pack_label(pc, uml, item.get("size")),
                 "pack_count": pc,
                 "unit_ml": uml,
-                "pack_bucket": pack_bucket(pc, vol_l),
                 "volume_l": vol_l,
                 "price_eur": shelf_gbp,
                 "regular_price_eur": round(regular_gbp, 2),
@@ -665,7 +582,7 @@ def _build_gb_beer(
                 "card_price_eur": card_price_gbp,
                 "card_label": card_label,
                 "is_bonus": is_offer,
-                "is_online_only": st == "ocado_uk" or bool(item.get("is_online_only")),
+                "is_online_only": st == "ocado_uk",
                 "discount_desc": raw_desc,
                 "bonus_start_date": None,
                 "bonus_end_date": None,
@@ -679,63 +596,9 @@ def _build_gb_beer(
             }
         )
 
-    beers: list[dict[str, Any]] = []
-    tab_counts: Counter[str] = Counter()
-    style_counts: Counter[str] = Counter()
-    store_beer_counts: Counter[str] = Counter()
-
-    for bid, packs in by_bid.items():
-        ub = meta_by_bid[bid]
-        rating = round(float(ub["rating"]), 2) if ub.get("rating") else None
-        ratings_count = int(ub.get("ratings_count") or 0)
-        if not rating or ratings_count < min_ratings:
-            continue
-
-        packs.sort(key=lambda p: (p["eur_per_litre"], p["price_eur"], p["store"]))
-        abv = round(float(ub.get("beer_abv") or 0), 1)
-        is_na = bool(ub.get("is_non_alcoholic")) or abv <= 0.55 or all(p.get("_is_na_hint") for p in packs)
-        display_name = clean_display_name(ub.get("beer_name") or "", ub.get("brewery_name") or "")
-        tab, style_group = classify_beer(ub.get("type_name"), display_name, abv, is_na, packs)
-        if not tab or not style_group:
-            continue
-
-        img = next((p["image_url"] for p in packs if p.get("image_url")), None) or ub.get("beer_label")
-        stores_present = sorted({p["store"] for p in packs})
-        for st in stores_present:
-            store_beer_counts[st] += 1
-        tab_counts[tab] += 1
-        style_counts[f"{tab}:{style_group}"] += 1
-
-        clean_packs = [{k: v for k, v in p.items() if k not in ("image_url", "_is_na_hint")} for p in packs]
-        beers.append(
-            {
-                "bid": bid,
-                "tab": tab,
-                "style_group": style_group,
-                "name": ub.get("beer_name") or "",
-                "brewery": clean_brewery_name(ub.get("brewery_name")),
-                "country": (ub.get("country") or "").strip() or None,
-                "display_name": display_name,
-                "style": ub.get("type_name") or "",
-                "abv": abv,
-                "ibu": int(ub["beer_ibu"]) if ub.get("beer_ibu") else None,
-                "rating": rating,
-                "ratings_count": ratings_count,
-                "untappd_url": f"https://untappd.com/b/{ub['beer_slug']}/{bid}" if ub.get("beer_slug") else None,
-                "image_url": img,
-                "stores": stores_present,
-                "packs": clean_packs,
-            }
-        )
-
-    beers.sort(key=lambda b: (b["packs"][0]["eur_per_litre"], -b["rating"]))
-    assert_clean_export(beers)
+    beers, tab_counts, style_counts, store_beer_counts = _publishable_beers(by_bid, meta_by_bid)
 
     generated_at = utcnow()
-    freshness_out = {
-        st: {k: v for k, v in info.items() if k not in ("store", "drink")}
-        for (st, _dr), info in sorted(store_freshness.items())
-    }
     gb_dir = out_dir / "gb"
     summary = {
         "country": "gb",
@@ -747,7 +610,7 @@ def _build_gb_beer(
         "tabs": dict(tab_counts),
         "stores_unique_beers": dict(sorted(store_beer_counts.items())),
         "stores_sku_coverage": {st: dict(c) for st, c in sorted(store_sku_stats.items())},
-        "store_freshness": freshness_out,
+        "store_freshness": freshness_by_store(store_freshness),
         "styles": dict(sorted(style_counts.items())),
     }
     atomic_write_json(
@@ -758,23 +621,22 @@ def _build_gb_beer(
             "symbol": "£",
             "generated_at": generated_at,
             "today_nl": today_uk,
+            "stores": sorted(store_beer_counts),
             "beers": beers,
         },
+        compact=True,
     )
-    atomic_write_json(gb_dir / "summary.json", summary)
+    atomic_write_json(gb_dir / "summary.json", summary, compact=True)
     return summary
 
 
 def build_beer_site(
     *,
-    data_dir: Path | None = None,
-    out_dir: Path | None = None,
+    data_dir: Path,
+    out_dir: Path,
     today_nl: str | None = None,
     today_uk: str | None = None,
-    min_ratings: int = 50,
 ) -> dict[str, Any]:
-    data_dir = data_dir or default_data_dir()
-    out_dir = out_dir or (default_repo_root() / "sites" / "beerculator" / "data")
-    nl_summary = _build_nl_beer(data_dir, out_dir, today_nl=today_nl or amsterdam_today(), min_ratings=min_ratings)
-    gb_summary = _build_gb_beer(data_dir, out_dir, today_uk=today_uk or london_today(), min_ratings=min_ratings)
+    nl_summary = _build_nl_beer(data_dir, out_dir, today_nl=today_nl or amsterdam_today())
+    gb_summary = _build_gb_beer(data_dir, out_dir, today_uk=today_uk or london_today())
     return {"nl": nl_summary, "gb": gb_summary}

@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import functools
+import gzip
 import http.server
+import json
 import threading
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-BEERCULATOR_DATA = ROOT / "sites" / "beerculator" / "data" / "beers.json"
-ALBERTWINE_DATA = ROOT / "sites" / "albertwine" / "data" / "wines-supermarkets.json"
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -28,9 +28,19 @@ def _serve_sites() -> tuple[http.server.ThreadingHTTPServer, str]:
     return srv, f"http://{host}:{port}"
 
 
+def _answer_catalogue(page, pattern: str, payload: dict) -> None:
+    """Answer the page's catalogue downloads with `payload`, gzipped when it asks for a `.gz` file."""
+
+    def answer(route) -> None:
+        body = json.dumps(payload).encode()
+        route.fulfill(body=gzip.compress(body) if route.request.url.endswith(".gz") else body)
+
+    page.route(pattern, answer)
+
+
 @pytest.fixture(scope="module")
 def browser_and_server():
-    sync_api = pytest.importorskip("playwright.sync_api")
+    sync_api = pytest.importorskip("playwright.sync_api")  # the Nix build has no browser
 
     srv, base_url = _serve_sites()
     try:
@@ -38,10 +48,7 @@ def browser_and_server():
             try:
                 browser = p.chromium.launch(headless=True)
             except Exception:
-                try:
-                    browser = p.chromium.launch(headless=True, channel="chrome")
-                except Exception as exc:
-                    pytest.skip(f"Headless Chromium unavailable: {exc}")
+                browser = p.chromium.launch(headless=True, channel="chrome")
             try:
                 yield browser, base_url
             finally:
@@ -61,6 +68,7 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
     fixed_beers = {
         "generated_at": "2026-12-04T17:59:00Z",
         "today_nl": "2026-12-04",
+        "stores": ["ah"],
         "beers": [
             {
                 "bid": 5860,
@@ -85,7 +93,6 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
                         "pack_label": "24 × 300 ml",
                         "pack_count": 24,
                         "unit_ml": 300,
-                        "pack_bucket": "crate",
                         "volume_l": 7.2,
                         "price_eur": 14.99,
                         "regular_price_eur": 19.99,
@@ -106,7 +113,6 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
                         "pack_label": "6 × 500 ml",
                         "pack_count": 6,
                         "unit_ml": 500,
-                        "pack_bucket": "multipack",
                         "volume_l": 3.0,
                         "price_eur": 9.99,
                         "regular_price_eur": 9.99,
@@ -133,8 +139,8 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
 
     try:
         page.clock.set_fixed_time("2026-12-04T17:59:00Z")
-        page.route("**/data/beers.json", lambda route: route.fulfill(json=fixed_beers))
-        page.route("**/data/beers-gb.json", lambda route: route.fulfill(json={"beers": []}))
+        _answer_catalogue(page, "**/data/beers-supermarkets.json.gz", fixed_beers)
+        _answer_catalogue(page, "**/data/beers-extra.json.gz", {"stores": ["ah"], "beers": []})
         page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/beerculator/", wait_until="networkidle")
         page.wait_for_selector("#beer-tbody tr")
@@ -207,13 +213,11 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
 
         # Next-week preview legend must say "Cheaper next week", never "Cheaper now"
         page.click("#drawer-close")
-        next_week_btn = page.locator("#bonus-next-week")
-        if next_week_btn.is_visible() and not next_week_btn.is_disabled():
-            next_week_btn.click()
-            legend_text = page.locator("#chart-legend").text_content() or ""
-            assert "Cheaper now" not in legend_text
-            assert "Cheaper next week 1" in legend_text
-            assert page.locator("#saved-nav-deal-desktop").is_hidden()
+        page.click("#bonus-next-week")
+        legend_text = page.locator("#chart-legend").text_content() or ""
+        assert "Cheaper now" not in legend_text
+        assert "Cheaper next week 1" in legend_text
+        assert page.locator("#saved-nav-deal-desktop").is_hidden()
 
         assert not errors, f"Unexpected page errors: {errors}"
     finally:
@@ -239,7 +243,6 @@ def test_albertwine_detail_drawer_saves_and_removes_other_shops_independently(br
                 "main_grape": "Tempranillo",
                 "volume_ml": 750,
                 "is_standard_75cl": True,
-                "match_status": "matched",
                 "rating": 4.1,
                 "ratings_count": 12000,
                 "price_eur": 9.99,
@@ -255,7 +258,6 @@ def test_albertwine_detail_drawer_saves_and_removes_other_shops_independently(br
                 "main_grape": "Tempranillo",
                 "volume_ml": 750,
                 "is_standard_75cl": True,
-                "match_status": "matched",
                 "rating": 4.1,
                 "ratings_count": 12000,
                 "price_eur": 11.49,
@@ -266,7 +268,7 @@ def test_albertwine_detail_drawer_saves_and_removes_other_shops_independently(br
 
     try:
         page.clock.set_fixed_time("2026-12-04T17:59:00Z")
-        page.route("**/data/wines*.json", lambda route: route.fulfill(json=fixed_wines))
+        _answer_catalogue(page, "**/data/wines*.json*", fixed_wines)
         page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/albertwine/", wait_until="networkidle")
         page.locator("[data-preset-id=all]").click()
@@ -332,7 +334,6 @@ def test_adding_gall_compares_baglio_at_the_selected_weeks_price(browser_and_ser
             "main_grape": grape,
             "volume_ml": 750,
             "is_standard_75cl": True,
-            "match_status": "matched",
             "ratings_count": 4500,
         }
         wines = [
@@ -343,6 +344,7 @@ def test_adding_gall_compares_baglio_at_the_selected_weeks_price(browser_and_ser
                 "vivino_wine_id": 3979395,
                 "title": f"Baglio di Grisi {grape}",
                 "price_eur": 8.99,
+                "regular_price_eur": 8.99,
                 "rating": 3.8,
                 "upcoming_bonus": {"price_eur": 6.74, "start_date": "2026-12-07", "end_date": "2026-12-13"},
             },
@@ -353,10 +355,11 @@ def test_adding_gall_compares_baglio_at_the_selected_weeks_price(browser_and_ser
                 "vivino_wine_id": 2,
                 "title": f"Riporta {grape} Appassite",
                 "price_eur": 7.99,
+                "regular_price_eur": 7.99,
                 "rating": 4.0,
             },
         ]
-        page.route("**/data/wines*.json", lambda route: route.fulfill(json={"wines": wines}))
+        _answer_catalogue(page, "**/data/wines*.json*", {"wines": wines})
         page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/albertwine/", wait_until="networkidle")
         page.locator("[data-preset-id=all]").click()

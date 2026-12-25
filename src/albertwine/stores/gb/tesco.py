@@ -1,6 +1,6 @@
-"""Collect Tesco category data in a browser and write a normalized snapshot."""
+"""The Tesco page script, and the step that turns one product into a normalized listing."""
 
-from albertwine.stores.gb.common import run, normalize, single_pack_price
+from albertwine.stores.gb.common import normalize, single_pack_price
 
 STORE = "tesco_uk"
 URL = "https://www.tesco.com/shop/en-GB/browse/groceries-and-essentials/drinks/beer-and-cider"
@@ -127,7 +127,3 @@ def convert(p):
             was = offer["before"]
             regular = was
     return normalize(STORE, p, current, regular, was, [offer["text"] for offer in offers])
-
-
-if __name__ == "__main__":
-    run(STORE, URL, COLLECT, convert)

@@ -71,6 +71,7 @@ function makeState(overrides = {}) {
     selectedStyles: getDefaultStyleKeys(),
     selectedCountries: new Set(),
     stores: new Set(getDefaultStoreIds(country)),
+    availableStoreIds: getDefaultStoreIds(country),
     bonusMode: "current",
     minPrice: 1.0,
     maxPrice: 8.0,
@@ -282,7 +283,7 @@ test("NL & UK saved beers track exact pack, separate UK loyalty cards as card-on
   const picnicHit = nlSum.items.find((i) => i.key === "picnic:picnic:s1045913");
   assert.equal(picnicHit.dealKind, "cheaper_now");
   assert.equal(picnicHit.priceDrop.fromPrice, 8.79);
-  assert.equal(picnicHit.priceDrop.toPrice, 7.99);
+  assert.equal(picnicHit.pack.price_eur, 7.99);
   assert.equal(nlSum.items.find((i) => i.key === "ah:210145").dealKind, "bonus_next");
 
   // UK view sees ONLY UK saved beers (2): Asda Offer is cheaper_now; Tesco Clubcard stays card_only!
@@ -301,48 +302,8 @@ test("NL & UK saved beers track exact pack, separate UK loyalty cards as card-on
   const ukVm = computeViewModel(ukBeers, ukState);
   const tescoPt = ukVm.universe.find((p) => p.listingKey === "tesco_uk:390101038");
   const asdaPt = ukVm.universe.find((p) => p.listingKey === "asda_uk:9221259");
-  assert.ok(asdaPt && !asdaPt.isSavedExtra);
-  assert.ok(tescoPt && tescoPt.isSavedExtra, "Non-representative saved UK pack gets its own chart heart");
-  assert.equal(isPackSaved(tescoPt.bp, reloaded, ukBeers), true);
-  assert.equal(getPackListingKey(tescoPt.bp), "tesco_uk:390101038");
-
-  // Clearing UK saved beers leaves NL saved beers untouched
-  const afterClearUk = clearSavedBeersForCountry(reloaded, "gb");
-  assert.equal(afterClearUk.size, 4);
-  assert.equal(afterClearUk.has("tesco_uk:390101038"), false);
-  assert.equal(afterClearUk.has("ah:210145"), true);
-});
-
-test("Beerculator bc_saved_* cookie chunks split 65 saved packs without dropping and expire stale chunks", () => {
-  const jar = createMockCookieJar();
-  const big = new Map();
-  for (let i = 0; i < 65; i += 1) {
-    const sku = `b${200000 + i}`;
-    const key = `ah:${sku}`;
-    big.set(key, {
-      key,
-      store: "ah",
-      sku,
-      saved_price_eur: +(2.49 + (i % 10)).toFixed(2),
-      saved_at: "2026-12-04",
-      title: `Craft Double IPA Batch #${i}`,
-      pack_label: "4 × 330 ml",
-      product_url: `https://www.ah.nl/producten/product/wi${200000 + i}`,
-    });
-  }
-  persistSavedBeers(big, jar);
-  assert.ok(jar.store.size >= 3, `Expected >= 3 chunks, got ${jar.store.size}`);
-  for (const [name, val] of jar.store.entries()) {
-    assert.match(name, /^bc_saved_\d+$/);
-    assert.ok(val.length <= 3500);
-  }
-  const loaded = loadPersistedSavedBeers(jar);
-  assert.equal(loaded.size, 65);
-  assert.equal(loaded.get("ah:b200064").pack_label, "4 × 330 ml");
-
-  persistSavedBeers(new Map(), jar);
-  assert.equal(jar.store.size, 0);
-  assert.equal(loadPersistedSavedBeers(jar).size, 0);
+  assert.ok(ukVm.points.includes(asdaPt));
+  assert.ok(tescoPt && !ukVm.points.includes(tescoPt), "a saved pack that isn't the cheapest gets its own heart");
 });
 
 test("buildChartLegendHtml uses Bonus for NL, Offer for UK, and next-week label during preview", () => {

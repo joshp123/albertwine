@@ -14,8 +14,6 @@ import {
   computeSavedBeerSummary,
   computeViewModel,
   findBetterAlternative,
-  formatReviews,
-  formatReviewsShort,
   formatShortWeekday,
   getAllStyleKeysForTabs,
   getAxisMeta,
@@ -29,7 +27,6 @@ import {
   getStyleMeta,
   isPackSaved,
   isSavedBeerCheaperNow,
-  isTapKegPack,
   loadPersistedSavedBeers,
   persistSavedBeers,
   resolvePackPricing,
@@ -38,6 +35,7 @@ import {
   styleKey,
   toggleSavedBeerPack,
 } from "./core.js";
+import { fetchCatalogueJson } from "../shared/catalogue.js";
 import { createBandChart } from "../shared/chart.js";
 import { formatFacetTriggerValue, renderFacetPanel } from "../shared/picker.js";
 import {
@@ -51,6 +49,7 @@ import {
   buildSavedDrawerItemInnerHtml,
   buildSearchItemInnerHtml,
   escapeHtml,
+  formatReviewsShort,
   getBottlePlaceholder,
   renderBetterAlt,
 } from "../shared/render.js";
@@ -115,6 +114,7 @@ const state = {
   selectedStyles: getDefaultStyleKeys(),
   selectedCountries: new Set(),
   stores: loadSavedStores(initCfg.country),
+  availableStoreIds: [],
   storePickerCleared: false,
   bonusMode: "current",
   minPrice: initMeta.defaultMin,
@@ -123,14 +123,26 @@ const state = {
   hoveredListingKey: null,
   selectedListingKey: null,
   selectedBeer: null,
-  clusterItems: null,
   savedDrawerOpen: false,
   confirmingClearSaved: false,
   mobileSearchOpen: false,
   savedBeers: loadPersistedSavedBeers(),
 };
 
+// "No limit": the right edge of the chart moves when shops are added, so it can't stand for that.
+const NO_MAX_PRICE = 99;
+
+// Dutch supermarkets come first, so the page can draw while the larger file downloads. Fetching
+// both at once would share a phone's bandwidth and show the first beer about 0.4 s later.
+const CATALOGUE_URLS = {
+  nl: ["./data/beers-supermarkets.json.gz", "./data/beers-extra.json.gz"],
+  gb: ["./data/gb/beers.json"],
+};
+
 let allBeers = [];
+let catalogueLoaded = false;
+let catalogueFailed = false;
+let latestBeerLoad = 0;
 let countryNotice = "";
 let lastVm = null;
 let chart = null;
@@ -139,6 +151,7 @@ let countrySearch = "";
 let countryExpanded = false;
 
 const $ = (id) => document.getElementById(id);
+const reviewsText = (n) => `${formatReviewsShort(n)} reviews`;
 
 function isMobileViewport() {
   return window.matchMedia("(max-width: 720px)").matches;
@@ -211,6 +224,9 @@ function setDropdownOpen(which, open) {
     $("saved-drawer").hidden = true;
     renderSavedNavButtons(lastVm ? computeSavedBeerSummary(allBeers, state, lastVm.todayNl) : { totalCount: 0, cheaperNowCount: 0 });
   }
+  // Closing drops an unfinished "Clear" and the country search, so draw the panel afresh.
+  if (open && lastVm && which === "store") renderStoreDropdown(lastVm);
+  if (open && lastVm && which === "country") renderCountryDropdown(lastVm);
   for (const [key, ids] of Object.entries(DROPDOWN_IDS)) {
     const isTarget = key === which;
     const nextOpen = isTarget ? open : false;
@@ -232,7 +248,6 @@ function closeAllOverlays({ restoreFocus = false } = {}) {
   state.storePickerCleared = false;
   countrySearch = "";
   $("cluster-sheet-panel").hidden = true;
-  state.clusterItems = null;
   hideStylePopover();
   if (state.savedDrawerOpen) {
     state.savedDrawerOpen = false;
@@ -271,7 +286,8 @@ function openInlineHandleEdit(which, box) {
   editingHandleWhich = which;
   const curVal = which === "min" ? state.minPrice : Math.min(state.maxPrice, lastVm.maxDom);
   input.step = lastVm.meta.step;
-  input.value = lastVm.ax === "ppu" ? curVal.toFixed(2) : String(Math.round(curVal * 2) / 2);
+  input.value = curVal.toFixed(2);
+  input.dataset.openedValue = input.value;
   input.style.left = `${Math.max(4, Math.round(box.left - 4))}px`;
   input.style.top = `${Math.round(box.top - 2)}px`;
   input.style.width = `${Math.max(58, Math.round(box.width + 6))}px`;
@@ -287,6 +303,7 @@ function commitInlineHandleEdit() {
   editingHandleWhich = null;
   const str = input.value.trim();
   input.hidden = true;
+  if (str === input.dataset.openedValue) return;
   const num = str === "" ? null : Number(str);
   if (num !== null && !Number.isFinite(num)) return;
 
@@ -294,11 +311,11 @@ function commitInlineHandleEdit() {
     state.minPrice =
       num === null || num <= lastVm.minDom
         ? lastVm.minDom
-        : Math.min(state.maxPrice - lastVm.meta.minGap, num);
+        : Math.min(Math.min(state.maxPrice, lastVm.maxDom) - lastVm.meta.minGap, num);
   } else {
     state.maxPrice =
       num === null || num >= lastVm.maxDom
-        ? lastVm.maxDom
+        ? NO_MAX_PRICE
         : Math.max(state.minPrice + lastVm.meta.minGap, num);
   }
   render({ rebuildChart: false });
@@ -878,7 +895,7 @@ function renderPresetsAndOfferControls(vm) {
     btn.setAttribute("aria-pressed", String(isAct));
     btn.addEventListener("click", () => {
       state.minPrice = p.min;
-      state.maxPrice = pMax;
+      state.maxPrice = p.max;
       render({ rebuildChart: false });
     });
     wrap.appendChild(btn);
@@ -898,7 +915,7 @@ function renderPresetsAndOfferControls(vm) {
   if (vm.bonusMode === "next_week") {
     const fromTxt = vm.nextWeekStart ? ` from ${formatShortDate(vm.nextWeekStart)}` : "";
     $("next-week-banner-text").textContent =
-      `Previewing next week's Bonus prices${fromTxt} (Albert Heijn and Dirk; regular prices elsewhere).`;
+      `Previewing next week's Bonus prices${fromTxt}.`;
     nwBanner.hidden = false;
   } else {
     nwBanner.hidden = true;
@@ -908,6 +925,11 @@ function renderPresetsAndOfferControls(vm) {
 /* ============================================================
    Typed row/price models (rendered via sites/shared/render.js)
    ============================================================ */
+/** The price of a coming offer, or its own words when that price needs several packs. */
+function upcomingOffer(up, priceText) {
+  return up.min_qty > 1 && up.discount_desc ? up.discount_desc : priceText;
+}
+
 function beerOriginParts(b) {
   const parts = [];
   if (b.brewery) parts.push({ text: b.brewery });
@@ -942,7 +964,7 @@ function beerPriceModel(p, vm) {
     if (cardMetric != null && bp.card_label) {
       subNote = `${sym}${cardMetric.toFixed(2)}${suffix} with ${bp.card_label}`;
     } else if (upcomingMetric != null && bp.upcoming_bonus?.start_date) {
-      subNote = `From ${formatShortWeekday(bp.upcoming_bonus.start_date)} ${sym}${upcomingMetric.toFixed(2)}${suffix}`;
+      subNote = `From ${formatShortWeekday(bp.upcoming_bonus.start_date)} ${upcomingOffer(bp.upcoming_bonus, `${sym}${upcomingMetric.toFixed(2)}${suffix}`)}`;
     }
   }
 
@@ -1035,10 +1057,9 @@ function renderTableAndMobile(vm) {
     empty.hidden = false;
     const rangeTxt = formatRangePhrase(vm);
     const resetBtn = $("reset-range-btn");
+    resetBtn.hidden = Boolean(countryNotice);
     if (countryNotice) {
       $("empty-msg").textContent = countryNotice;
-      resetBtn.dataset.action = "all_prices";
-      resetBtn.textContent = "Show all prices";
     } else if (!vm.points.length && state.selectedCountries.size > 0) {
       $("empty-msg").textContent = "No beers match these filters.";
       resetBtn.dataset.action = "clear_filters";
@@ -1089,7 +1110,7 @@ function renderTableAndMobile(vm) {
       otherStores,
       currency: vm.symbol,
       ratingText: b.rating.toFixed(2),
-      reviewsText: formatReviews(b.ratings_count),
+      reviewsText: reviewsText(b.ratings_count),
       priceModel,
       buyHtml: desktopBuyHtml,
     });
@@ -1132,7 +1153,7 @@ function renderTableAndMobile(vm) {
       otherStores,
       currency: vm.symbol,
       ratingText: b.rating.toFixed(2),
-      reviewsShortText: `${formatReviewsShort(b.ratings_count)} reviews`,
+      reviewsShortText: reviewsText(b.ratings_count),
       priceModel,
       buyHtml: mobileBuyHtml,
     });
@@ -1155,7 +1176,6 @@ function openClusterSheet(items) {
     openDrawer(items[0].b, lastVm, { focusListingKey: items[0].listingKey });
     return;
   }
-  state.clusterItems = items;
   const lead = items[0];
   const offerWord = state.country === "gb" ? "Offer" : "Bonus";
   const samePrice = items.every((pt) => Math.abs(pt.x - lead.x) <= 0.05);
@@ -1184,7 +1204,6 @@ function openClusterSheet(items) {
     });
     btn.addEventListener("click", () => {
       $("cluster-sheet-panel").hidden = true;
-      state.clusterItems = null;
       openDrawer(pt.b, lastVm, { focusListingKey: pt.listingKey });
     });
     list.appendChild(btn);
@@ -1193,13 +1212,13 @@ function openClusterSheet(items) {
   syncScrim();
 }
 
-function buildDrawerPriceText(best, vm) {
-  const sym = vm.symbol;
-  const suffix = vm.meta.suffix;
-  const metricKey = vm.ax === "ppu" ? "eur_per_unit" : "eur_per_litre";
-  const wasMetricKey = vm.ax === "ppu" ? "was_per_unit" : "was_per_litre";
-  const cardMetricKey = vm.ax === "ppu" ? "card_per_unit" : "card_per_litre";
-  const upMetricKey = vm.ax === "ppu" ? "upcoming_per_unit" : "upcoming_per_litre";
+function buildDrawerPriceText(best, ax) {
+  const sym = getCurrencySymbol(state.country);
+  const suffix = getAxisMeta(ax, state.country).suffix;
+  const metricKey = ax === "ppu" ? "eur_per_unit" : "eur_per_litre";
+  const wasMetricKey = ax === "ppu" ? "was_per_unit" : "was_per_litre";
+  const cardMetricKey = ax === "ppu" ? "card_per_unit" : "card_per_litre";
+  const upMetricKey = ax === "ppu" ? "upcoming_per_unit" : "upcoming_per_litre";
   const offerWord = state.country === "gb" ? "Offer" : "Bonus";
 
   const x = best[metricKey];
@@ -1223,7 +1242,7 @@ function buildDrawerPriceText(best, vm) {
     return `${sym}${x.toFixed(2)}${suffix} (${sym}${xCard.toFixed(2)}${suffix} with ${best.card_label})${packSuffix}`;
   }
   if (xUp && best.upcoming_bonus?.start_date) {
-    return `${sym}${x.toFixed(2)}${suffix} (${sym}${xUp.toFixed(2)}${suffix} from ${formatShortWeekday(best.upcoming_bonus.start_date)})${packSuffix}`;
+    return `${sym}${x.toFixed(2)}${suffix} (${upcomingOffer(best.upcoming_bonus, `${sym}${xUp.toFixed(2)}${suffix}`)} from ${formatShortWeekday(best.upcoming_bonus.start_date)})${packSuffix}`;
   }
   return `${sym}${x.toFixed(2)}${suffix}${packSuffix}`;
 }
@@ -1236,12 +1255,14 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
     renderSavedNavButtons(computeSavedBeerSummary(allBeers, state, vm.todayNl));
   }
   state.selectedBeer = b;
-  const metricKey = vm.ax === "ppu" ? "eur_per_unit" : "eur_per_litre";
+  // An alcohol-free beer has no price per unit of alcohol.
+  const ax = b.tab === "na" ? "ppl" : vm.ax;
+  const meta = getAxisMeta(ax, vm.country);
+  const metricKey = ax === "ppu" ? "eur_per_unit" : "eur_per_litre";
   const sym = vm.symbol;
   const offerWord = state.country === "gb" ? "Offer" : "Bonus";
 
-  const validPacks = (b.packs || []).filter((pk) => !isTapKegPack(pk));
-  const allResolved = validPacks
+  const allResolved = b.packs
     .map((pk) => resolvePackPricing(pk, b.abv, vm.todayNl, { bonusMode: vm.bonusMode }))
     .filter((pk) => pk[metricKey] != null && pk[metricKey] > 0)
     .sort((a, c) => a[metricKey] - c[metricKey] || a.price_eur - c.price_eur);
@@ -1256,13 +1277,10 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
     focusedPack ||
     activeResolved[0] ||
     allResolved[0] ||
-    resolvePackPricing(validPacks[0] || b.packs[0], b.abv, vm.todayNl, { bonusMode: vm.bonusMode });
+    resolvePackPricing(b.packs[0], b.abv, vm.todayNl, { bonusMode: vm.bonusMode });
   const bestKey = getPackListingKey(best);
   state.selectedListingKey = bestKey;
-  const pt =
-    vm.universe.find((x) => x.listingKey === bestKey) ||
-    vm.points.find((x) => x.b.bid === b.bid) ||
-    null;
+  const pt = vm.universe.find((x) => x.listingKey === bestKey) || null;
   const bestStore = getStoreMeta(best.store);
   const styleInfo = getStyleMeta(b.tab, b.style_group);
 
@@ -1289,7 +1307,7 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
     if (pt.inBand) {
       valueNote = "Top pick for this price";
     } else {
-      valueNote = `${pt.gap.toFixed(2)}★ below best beer at ${vm.meta.fmt(pt.x)}${vm.meta.suffix} (${pt.top.toFixed(2)}★)`;
+      valueNote = `${pt.gap.toFixed(2)}★ below best beer at ${meta.fmt(pt.x)}${meta.suffix} (${pt.top.toFixed(2)}★)`;
       altBeer = findBetterAlternative(pt, vm);
     }
   } else if (!state.stores.has(best.store)) {
@@ -1305,7 +1323,7 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
           isCheaper: altBeer.x < pt.x,
           title: altBeer.b.display_name,
           storeShort: getStoreMeta(altBeer.bp.store).shortLabel,
-          priceText: `${vm.meta.fmt(altBeer.x)}${vm.meta.suffix}`,
+          priceText: `${meta.fmt(altBeer.x)}${meta.suffix}`,
           ratingText: `${altBeer.y.toFixed(2)}★`,
           onOpen: () => openDrawer(altBeer.b, vm),
         }
@@ -1313,8 +1331,8 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
   );
 
   const kvRows = [
-    ["Untappd", `${b.rating.toFixed(2)}★ (${formatReviews(b.ratings_count)})`],
-    ["Price", buildDrawerPriceText(best, vm)],
+    ["Untappd", `${b.rating.toFixed(2)}★ (${reviewsText(b.ratings_count)})`],
+    ["Price", buildDrawerPriceText(best, ax)],
     ["Value", valueNote],
     ["Shop", bestStore.label],
   ];
@@ -1331,7 +1349,7 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
   $("drawer-kv").innerHTML = buildDrawerKvHtml(kvRows);
 
   $("drawer-packs-heading").textContent = "All packs across shops";
-  $("drawer-col-metric").textContent = vm.meta.drawerColLabel;
+  $("drawer-col-metric").textContent = meta.drawerColLabel;
 
   const tbody = $("drawer-packs");
   tbody.textContent = "";
@@ -1377,7 +1395,7 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
         el(
           "div",
           "price-note",
-          `${sym}${pk.upcoming_bonus.price_eur.toFixed(2)} from ${formatShortWeekday(pk.upcoming_bonus.start_date)}`
+          `${upcomingOffer(pk.upcoming_bonus, `${sym}${pk.upcoming_bonus.price_eur.toFixed(2)}`)} from ${formatShortWeekday(pk.upcoming_bonus.start_date)}`
         )
       );
     } else if (pk.multibuy?.discount_desc) {
@@ -1386,7 +1404,7 @@ function openDrawer(b, vm, { focusListingKey = null } = {}) {
       tdShelf.appendChild(sub);
     }
 
-    const tdMetric = el("td", "num", `${vm.meta.fmt(pk[metricKey])}${vm.meta.suffix}`);
+    const tdMetric = el("td", "num", `${meta.fmt(pk[metricKey])}${meta.suffix}`);
     const tdSave = el("td", "num pack-save-cell");
     if (pkKey) {
       const saved = isPackSaved(pk, state.savedBeers, allBeers);
@@ -1534,7 +1552,7 @@ function beerDrawerPriceModel(item, country) {
     !cardTag &&
     upMetric != null &&
     pk.upcoming_bonus?.start_date
-      ? `From ${formatShortWeekday(pk.upcoming_bonus.start_date)} ${sym}${upMetric.toFixed(2)}${unitSuffix}`
+      ? `From ${formatShortWeekday(pk.upcoming_bonus.start_date)} ${upcomingOffer(pk.upcoming_bonus, `${sym}${upMetric.toFixed(2)}${unitSuffix}`)}`
       : null;
 
   return {
@@ -1613,7 +1631,9 @@ function renderSavedNavAndDrawer(vm) {
           ? `${sym}${(pk.eur_per_litre ?? pk.price_eur).toFixed(2)}${pk.eur_per_litre ? "/L" : ""} at ${getStoreMeta(pk.store).label} (unchecked in Shops)`
           : !pk
             ? missingShop
-              ? `No longer listed at ${missingShop.label}`
+              ? catalogueLoaded
+                ? `No longer listed at ${missingShop.label}`
+                : `Not loaded yet (${missingShop.label})`
               : "No longer listed"
             : "";
       const heartHtml = buildHeartBtnHtml({
@@ -1697,15 +1717,11 @@ function renderSavedNavAndDrawer(vm) {
 /* ============================================================
    Desktop & Mobile Search
    ============================================================ */
-function renderSearchList(container, query, { onPick, metaEl = null }) {
+function renderSearchList(container, query, onPick) {
   const q = query.trim();
   container.textContent = "";
-  if (q.length < 2) {
-    if (metaEl) metaEl.textContent = "";
-    return false;
-  }
+  if (q.length < 2) return false;
   const hits = searchAllBeers(allBeers, q, state.stores, lastVm?.todayNl, state.bonusMode);
-  if (metaEl) metaEl.textContent = hits.length ? `${hits.length} matches` : `No beers matched "${q}".`;
   if (!hits.length) {
     container.appendChild(el("div", "search-empty", `No beers matched "${q}".`));
     return true;
@@ -1716,7 +1732,7 @@ function renderSearchList(container, query, { onPick, metaEl = null }) {
 
   for (const hit of hits) {
     const { b, bp } = hit;
-    const sm = getStoreMeta(bp?.store || "ah");
+    const sm = getStoreMeta(bp.store);
     const useAx = b.tab === "na" ? "eur_per_litre" : ax === "ppu" ? "eur_per_unit" : "eur_per_litre";
     const suf = b.tab === "na" ? "/L" : meta.suffix;
     const val = bp?.[useAx];
@@ -1765,6 +1781,7 @@ function render({ rebuildChart = true } = {}) {
   document.body.dataset.beerTab = vm.primaryTab;
 
   renderCountrySwitch();
+  renderCatalogueBanner();
   renderSavedNavAndDrawer(vm);
   if (rebuildChart) {
     renderTypeNav(vm);
@@ -1787,6 +1804,11 @@ function render({ rebuildChart = true } = {}) {
   renderTableAndMobile(vm);
 }
 
+function refreshOpenSearch() {
+  if (state.mobileSearchOpen) $("mobile-search-input").dispatchEvent(new Event("input"));
+  if (!$("desktop-search-results").hidden) $("desktop-search").dispatchEvent(new Event("input"));
+}
+
 async function loadCountryData(country) {
   state.country = country;
   state.stores = loadSavedStores(country);
@@ -1806,28 +1828,52 @@ async function loadCountryData(country) {
   state.minPrice = nm.defaultMin;
   state.maxPrice = nm.defaultMax;
 
-  const url = country === "gb" ? "./data/gb/beers.json" : "./data/beers.json";
+  await loadBeers(country);
+}
+
+function isAnyOtherShopSelected() {
+  return [...state.stores].some((id) => getStoreMeta(id).group !== "supermarket");
+}
+
+async function loadBeers(country) {
+  // Retry and quick country switches can start a load while an older one is still running.
+  const thisLoad = ++latestBeerLoad;
+  catalogueLoaded = false;
+  catalogueFailed = false;
+  const beers = [];
   try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    allBeers = json.beers || [];
-    const present = new Set();
-    for (const b of allBeers) {
-      for (const pk of b.packs || []) {
-        if (!isTapKegPack(pk)) present.add(pk.store);
+    for (const url of CATALOGUE_URLS[country]) {
+      const part = await fetchCatalogueJson(url);
+      if (thisLoad !== latestBeerLoad) return;
+      beers.push(...part.beers);
+      state.availableStoreIds = part.stores;
+      catalogueLoaded = url === CATALOGUE_URLS[country].at(-1);
+      if (![...state.stores].some((id) => part.stores.includes(id))) {
+        state.stores = new Set(getDefaultStoreIds(country).filter((id) => part.stores.includes(id)));
       }
+      // Supermarket beers alone give the wrong top picks when other shops are selected.
+      if (!catalogueLoaded && isAnyOtherShopSelected()) continue;
+      allBeers = [...beers];
+      render({ rebuildChart: true });
+      refreshOpenSearch();
     }
-    const valid = [...state.stores].filter((id) => present.has(id));
-    if (!valid.length && present.size > 0) {
-      state.stores = new Set(getDefaultStoreIds(country).filter((id) => present.has(id)));
-      if (!state.stores.size) state.stores = new Set(present);
-    }
-  } catch {
-    allBeers = [];
-    countryNotice = country === "gb" ? "Could not load UK beers." : "Could not load beer catalogue.";
+  } catch (err) {
+    if (thisLoad !== latestBeerLoad) return;
+    console.error(err);
+    allBeers = beers;
+    catalogueFailed = true;
+    if (!beers.length) countryNotice = country === "gb" ? "Could not load UK beers." : "Could not load beer catalogue.";
+    render({ rebuildChart: true });
   }
-  render({ rebuildChart: true });
+}
+
+/** Say so while the list is missing shops, whether they are still downloading or failed to. */
+function renderCatalogueBanner() {
+  $("catalogue-banner").hidden = !catalogueFailed && (catalogueLoaded || !isAnyOtherShopSelected());
+  $("catalogue-banner-text").textContent = catalogueFailed
+    ? "Could not load beers from every shop."
+    : "Loading beers from the other shops...";
+  $("catalogue-retry-btn").hidden = !catalogueFailed;
 }
 
 function wireEvents() {
@@ -1839,6 +1885,10 @@ function wireEvents() {
     $(ids.panel).addEventListener("click", (e) => e.stopPropagation());
   }
 
+  $("catalogue-retry-btn").addEventListener("click", () => {
+    countryNotice = "";
+    loadBeers(state.country);
+  });
   $("sheet-scrim").addEventListener("click", () => closeAllOverlays({ restoreFocus: true }));
   $("drawer-close").addEventListener("click", () => closeAllOverlays());
   $("saved-drawer-close")?.addEventListener("click", () => closeAllOverlays());
@@ -1898,7 +1948,7 @@ function wireEvents() {
       return;
     }
     state.minPrice = lastVm.minDom;
-    state.maxPrice = lastVm.maxDom;
+    state.maxPrice = NO_MAX_PRICE;
     state.bonusMode = "current";
     render({ rebuildChart: true });
   });
@@ -1944,11 +1994,9 @@ function wireEvents() {
   const dBox = $("desktop-search-results");
   dInput.addEventListener("input", () => {
     dClear.hidden = !dInput.value;
-    dBox.hidden = !renderSearchList(dBox, dInput.value, {
-      onPick: (b) => {
-        dBox.hidden = true;
-        if (lastVm) openDrawer(b, lastVm);
-      },
+    dBox.hidden = !renderSearchList(dBox, dInput.value, (b) => {
+      dBox.hidden = true;
+      openDrawer(b, lastVm);
     });
   });
   dClear.addEventListener("click", () => {
@@ -1961,31 +2009,32 @@ function wireEvents() {
   const mInput = $("mobile-search-input");
   const mClear = $("mobile-search-clear");
   const mBox = $("mobile-search-results");
-  const mMeta = $("mobile-search-meta");
   $("mobile-search-btn").addEventListener("click", () => setMobileSearchOpen(true));
   $("mobile-search-cancel").addEventListener("click", () => setMobileSearchOpen(false));
   mInput.addEventListener("input", () => {
     mClear.hidden = !mInput.value;
-    renderSearchList(mBox, mInput.value, {
-      metaEl: mMeta,
-      onPick: (b) => {
-        setMobileSearchOpen(false);
-        if (lastVm) openDrawer(b, lastVm);
-      },
+    renderSearchList(mBox, mInput.value, (b) => {
+      setMobileSearchOpen(false);
+      openDrawer(b, lastVm);
     });
   });
   mClear.addEventListener("click", () => {
     mInput.value = "";
     mClear.hidden = true;
     mBox.textContent = "";
-    mMeta.textContent = "";
     mInput.focus();
   });
 
   let resizeTimer;
+  let drawnWidth = window.innerWidth;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => render({ rebuildChart: true }), 120);
+    // Phones also fire this when the address bar slides away, which changes only the height.
+    if (window.innerWidth === drawnWidth) return;
+    resizeTimer = setTimeout(() => {
+      drawnWidth = window.innerWidth;
+      render({ rebuildChart: true });
+    }, 120);
   });
 }
 
@@ -1997,7 +2046,7 @@ async function init() {
     onWindowLive: (nextMin, nextMax) => {
       if (!lastVm) return;
       state.minPrice = nextMin == null ? lastVm.minDom : nextMin;
-      state.maxPrice = nextMax == null ? lastVm.maxDom : nextMax;
+      state.maxPrice = nextMax == null || nextMax >= lastVm.maxDom ? NO_MAX_PRICE : nextMax;
       render({ rebuildChart: false });
     },
     onHoverKey: (key) => setHoveredListingKey(key),
@@ -2035,11 +2084,9 @@ async function init() {
           max: maxUnbounded ? null : st.maxPrice,
         };
       },
-      getBonusMode: (st) => st?.bonusMode || "current",
       isOffer: (p) => Boolean(p.bp.is_bonus || p.bp.is_next_week_preview),
       formatPrice: (val, _cur, vm) => `${vm.meta.fmt(val)}${vm.meta.suffix}`,
       formatHandleLabel: (val, _cur, vm) => vm.meta.fmtHandle(val),
-      formatMinUnboundedLabel: (_cur, minP, vm) => vm.meta.fmtHandle(minP),
       formatTickLabel: (val, cur, { isEdgeCap, vm }) => {
         const txt = vm.ax === "ppu" ? `${cur}${val.toFixed(2)}` : `${cur}${val % 1 === 0 ? val : val.toFixed(1)}`;
         return isEdgeCap ? `${txt}+` : txt;

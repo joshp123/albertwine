@@ -1,25 +1,24 @@
-"""Untappd public Algolia search, NL/GB beer matching, and batch rating refresh.
-
-Uses Untappd's public read-only client-side Algolia search credentials (overridable
-via UNTAPPD_ALGOLIA_APP_ID / UNTAPPD_ALGOLIA_API_KEY).
-"""
+"""Untappd public Algolia search, NL/GB beer matching, and batch rating refresh."""
 
 from __future__ import annotations
 
 import concurrent.futures
 import json
-import os
 import re
 import unicodedata
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable
 from typing import Any
 
+from albertwine.ratings import fetch_algolia_objects
+
 # Public client-side read-only search credentials embedded in untappd.com's frontend.
-APP_ID = os.environ.get("UNTAPPD_ALGOLIA_APP_ID", "9WBO4RQ3HO")
-API_KEY = os.environ.get("UNTAPPD_ALGOLIA_API_KEY", "1d347324d67ec472bb7132c66aead485")
+APP_ID = "9WBO4RQ3HO"
+API_KEY = "1d347324d67ec472bb7132c66aead485"
 MULTI_URL = f"https://{APP_ID.lower()}-dsn.algolia.net/1/indexes/*/queries"
-OBJECTS_URL = f"https://{APP_ID.lower()}-dsn.algolia.net/1/indexes/*/objects"
+
+MIN_SCORE = 0.72
 
 STOPWORDS = {
     "bier", "beer", "beers", "speciaalbier", "pils", "pilsener", "pilsner", "blond", "blonde",
@@ -62,19 +61,10 @@ UK_EXPLICIT_BIDS: list[tuple[re.Pattern[str], int, str]] = [
     (re.compile(r"\bmadr[ií]\b(?!.*(?:0\.0|zero|limon))", re.I), 4220038, "uk_madri_4_6"),
     (re.compile(r"\bleffe\s+blond(?:e)?\b(?!.*(?:0\.0|zero|alcohol[- ]?free))", re.I), 6184921, "uk_leffe_blonde_6_0"),
     (re.compile(r"\bbudweiser\b(?!.*(?:budvar|zero|0\.0|alcohol[- ]?free))", re.I), 4672242, "uk_budweiser_4_5"),
-    (re.compile(r"\bblack\s+sheep\b(?!.*(?:milk\s+stout|golden|riggwelter|best\s+bitter|respire|0\.0|zero))", re.I), 23059, "uk_black_sheep_ale"),
+    (re.compile(r"\bblack\s+sheep\b(?!.*(?:milk\s+stout|golden|blonde|riggwelter|best\s+bitter|respire|0\.0|zero))", re.I), 23059, "uk_black_sheep_ale"),
     (re.compile(r"\btribute\b(?!.*(?:extra|0\.0|zero))", re.I), 5512, "uk_st_austell_tribute"),
     (re.compile(r"\bbrewdog\s+lost\b(?!.*(?:0\.0|zero))", re.I), 2593729, "uk_brewdog_lost_lager"),
 ]
-
-UK_CANONICAL_BID_REMAP: dict[int, int] = {
-    4139257: 2593729,  # BrewDog Lost -> BrewDog Lost Lager
-}
-
-UK_SKU_BID_OVERRIDES: dict[tuple[str, str], int] = {
-    ("asda_uk", "628702"): 23059,
-    ("ms_uk", "60073090"): 5512,
-}
 
 
 def norm_text(s: str | None) -> str:
@@ -174,6 +164,7 @@ def build_store_queries(row: dict[str, Any]) -> list[tuple[str, bool]]:
     title = row.get("title") or ""
     brand = row.get("brand") or ""
 
+    title = re.sub(r"(?<![\d.,])0(?:[.,]0+)?\s*%", " 0.0 ", title)  # keep "0%": it is part of the beer's name
     t_clean = re.sub(r"\b\d+\s*[x×]\s*\d+(?:[.,]\d+)?\s*(?:ml|cl|ltr|litre|liter|l)\b", " ", title, flags=re.I)
     t_clean = re.sub(r"\b\d+(?:[.,]\d+)?\s*(?:ml|cl|ltr|litre|liter|l)\b", " ", t_clean, flags=re.I)
     t_clean = re.sub(r"\b\d{1,2}(?:[.,]\d)?\s*%\s*(?:abv|vol)?\b", " ", t_clean, flags=re.I)
@@ -214,10 +205,10 @@ def _algolia_headers() -> dict[str, str]:
     }
 
 
-def _algolia_chunk(chunk: list[tuple[str, bool]], hits_per_page: int) -> list[list[dict[str, Any]]]:
+def _algolia_chunk(chunk: list[tuple[str, bool]]) -> list[list[dict[str, Any]]]:
     reqs = []
     for q, opt in chunk:
-        p: dict[str, Any] = {"query": q, "hitsPerPage": hits_per_page}
+        p: dict[str, Any] = {"query": q, "hitsPerPage": 8}
         if opt:
             p["removeWordsIfNoResults"] = "allOptional"
         reqs.append({"indexName": "beer", "params": urllib.parse.urlencode(p)})
@@ -232,29 +223,10 @@ def _algolia_chunk(chunk: list[tuple[str, bool]], hits_per_page: int) -> list[li
     return [r.get("hits", []) for r in data.get("results", [])]
 
 
-def algolia_batch(
-    queries: list[tuple[str, bool]],
-    *,
-    hits_per_page: int = 8,
-    workers: int = 6,
-) -> list[list[dict[str, Any]]]:
-    chunk_size = 40
-    chunks = [queries[i : i + chunk_size] for i in range(0, len(queries), chunk_size)]
-    if len(chunks) <= 1 or workers <= 1:
-        results: list[list[dict[str, Any]]] = []
-        for ch in chunks:
-            results.extend(_algolia_chunk(ch, hits_per_page))
-        return results
-
-    chunk_results: list[list[list[dict[str, Any]]]] = [[] for _ in chunks]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        futs = {pool.submit(_algolia_chunk, ch, hits_per_page): idx for idx, ch in enumerate(chunks)}
-        for fut in concurrent.futures.as_completed(futs):
-            chunk_results[futs[fut]] = fut.result()
-    results = []
-    for cr in chunk_results:
-        results.extend(cr)
-    return results
+def algolia_batch(queries: list[tuple[str, bool]]) -> list[list[dict[str, Any]]]:
+    chunks = [queries[i : i + 40] for i in range(0, len(queries), 40)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        return [hits for found in pool.map(_algolia_chunk, chunks) for hits in found]
 
 
 def normalize_untappd_hit(h: dict[str, Any]) -> dict[str, Any]:
@@ -281,107 +253,24 @@ def normalize_untappd_hit(h: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def fetch_brewery_countries(
-    brewery_ids: list[int],
-    *,
-    batch_size: int = 500,
-    workers: int = 8,
-) -> dict[int, str]:
-    """Fetch brewery country names by brewery_id from Untappd's public Algolia brewery index."""
-    unique_ids = sorted({int(b) for b in brewery_ids if b})
-    if not unique_ids:
-        return {}
-    batches = [unique_ids[i : i + batch_size] for i in range(0, len(unique_ids), batch_size)]
-
-    def _fetch(batch: list[int]) -> dict[int, str]:
-        payload = {
-            "requests": [
-                {
-                    "indexName": "brewery",
-                    "objectID": str(bid),
-                    "attributesToRetrieve": ["brewery_id", "brewery_country"],
-                }
-                for bid in batch
-            ]
-        }
-        req = urllib.request.Request(
-            OBJECTS_URL,
-            data=json.dumps(payload).encode("utf-8"),
-            headers=_algolia_headers(),
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        out: dict[int, str] = {}
-        for item in data.get("results") or []:
-            if not item or not item.get("brewery_id"):
-                continue
-            ctry = (item.get("brewery_country") or "").strip()
-            if ctry:
-                out[int(item["brewery_id"])] = ctry
-        return out
-
-    merged: dict[int, str] = {}
-    if len(batches) == 1 or workers <= 1:
-        for b in batches:
-            merged.update(_fetch(b))
-    else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            for res in pool.map(_fetch, batches):
-                merged.update(res)
-    return merged
+def _add_missing_countries(beers: Iterable[dict[str, Any]]) -> None:
+    """Fill in the brewery's country, which the beer index often leaves out."""
+    missing = [b for b in beers if b.get("brewery_id") and not b.get("country")]
+    breweries = fetch_algolia_objects(
+        APP_ID, _algolia_headers(), "brewery", [b["brewery_id"] for b in missing], ["brewery_id", "brewery_country"]
+    )
+    countries = {int(b["brewery_id"]): (b.get("brewery_country") or "").strip() for b in breweries if b.get("brewery_id")}
+    for beer in missing:
+        if country := countries.get(int(beer["brewery_id"])):
+            beer["country"] = country
 
 
-def fetch_beers_by_ids(
-    bids: list[int],
-    *,
-    batch_size: int = 500,
-    workers: int = 8,
-    include_country: bool = True,
-) -> dict[int, dict[str, Any]]:
+def fetch_beers_by_ids(bids: list[int]) -> dict[int, dict[str, Any]]:
     """Fetch fresh Untappd beer metadata + ratings (and brewery country) by BID via Algolia `/objects`."""
-    unique_bids = sorted({int(b) for b in bids if b})
-    if not unique_bids:
-        return {}
-    batches = [unique_bids[i : i + batch_size] for i in range(0, len(unique_bids), batch_size)]
-
-    def _fetch(batch: list[int]) -> dict[int, dict[str, Any]]:
-        payload = {"requests": [{"indexName": "beer", "objectID": str(b)} for b in batch]}
-        req = urllib.request.Request(
-            OBJECTS_URL,
-            data=json.dumps(payload).encode("utf-8"),
-            headers=_algolia_headers(),
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        out: dict[int, dict[str, Any]] = {}
-        for item in data.get("results") or []:
-            if not item or not item.get("bid"):
-                continue
-            norm = normalize_untappd_hit(item)
-            out[int(norm["bid"])] = norm
-        return out
-
-    merged: dict[int, dict[str, Any]] = {}
-    if len(batches) == 1 or workers <= 1:
-        for b in batches:
-            merged.update(_fetch(b))
-    else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            for res in pool.map(_fetch, batches):
-                merged.update(res)
-
-    if include_country and merged:
-        brewery_ids = [int(v["brewery_id"]) for v in merged.values() if v.get("brewery_id") and not v.get("country")]
-        if brewery_ids:
-            countries = fetch_brewery_countries(brewery_ids, batch_size=batch_size, workers=workers)
-            for rec in merged.values():
-                brid = rec.get("brewery_id")
-                if brid and not rec.get("country") and int(brid) in countries:
-                    rec["country"] = countries[int(brid)]
-
-    return merged
+    items = fetch_algolia_objects(APP_ID, _algolia_headers(), "beer", bids)
+    beers = {int(item["bid"]): normalize_untappd_hit(item) for item in items if item.get("bid")}
+    _add_missing_countries(beers.values())
+    return beers
 
 
 def check_uk_unrated_variant(item: dict[str, Any]) -> str | None:
@@ -421,10 +310,12 @@ def check_uk_unrated_variant(item: dict[str, Any]) -> str | None:
 def score_candidate(row: dict[str, Any], hit: dict[str, Any]) -> tuple[float, str]:
     title = row.get("title") or ""
     brand = (row.get("brand") or "").strip()
-    is_af = bool(row.get("is_alcohol_free")) or bool(
-        re.search(r"\b0[.,]0\b|alcoholvrij|alkoholfrei|non[- ]alcoholic", title, re.I)
-    )
     store_abv = row.get("abv")
+    is_af = (
+        bool(row.get("is_alcohol_free"))
+        or (store_abv is not None and float(store_abv) <= 0.55)
+        or bool(re.search(r"\b0[.,]0\b|(?<![\d.,])0(?:[.,][0-5]\d?)?\s*%|alcoholvrij|alkoholfrei|non[- ]alcoholic", title, re.I))
+    )
 
     h_name = hit.get("beer_name") or ""
     h_brew = hit.get("brewery_name") or ""
@@ -526,11 +417,7 @@ def score_candidate(row: dict[str, Any], hit: dict[str, Any]) -> tuple[float, st
     elif cand_brew_toks and (cand_brew_toks & distinctive_src):
         brew_bonus = 0.20
 
-    exact_bonus = 0.0
-    if cand_name and len(cand_name) >= 4 and cand_name in src_full:
-        exact_bonus = 0.22
-    elif src_full and cand_full and src_full == cand_full:
-        exact_bonus = 0.35
+    exact_bonus = 0.22 if len(cand_name) >= 4 and cand_name in src_full else 0.0
 
     abv_bonus = 0.0
     if store_abv is not None and h_abv > 0:
@@ -593,42 +480,28 @@ def score_candidate(row: dict[str, Any], hit: dict[str, Any]) -> tuple[float, st
     return round(score, 3), reason
 
 
-def match_beer_listings(
-    listings: list[dict[str, Any]],
-    *,
-    is_gb: bool = False,
-    min_score: float = 0.72,
-) -> list[dict[str, Any]]:
+def match_beer_listings(listings: list[dict[str, Any]], *, is_gb: bool = False) -> list[dict[str, Any]]:
     """Match unseen NL or GB beer listings to Untappd via Algolia."""
-    if not listings:
-        return []
-
     explicit_meta: dict[int, dict[str, Any]] = {}
     if is_gb:
         explicit_meta = fetch_beers_by_ids([bid for _, bid, _ in UK_EXPLICIT_BIDS])
 
     results: list[dict[str, Any]] = []
-    to_query: list[tuple[dict[str, Any], list[tuple[str, bool]]]] = []
+    to_query: list[tuple[dict[str, Any], dict[str, str], list[tuple[str, bool]]]] = []
     unique_queries: list[tuple[str, bool]] = []
     q_seen: set[tuple[str, bool]] = set()
 
     for item in listings:
-        store = str(item["store"])
-        drink = str(item.get("drink") or ("beer_gb" if is_gb else "beer"))
-        sku = str(item["sku"])
+        identity = {
+            "store": str(item["store"]),
+            "drink": str(item.get("drink") or ("beer_gb" if is_gb else "beer")),
+            "sku": str(item["sku"]),
+        }
 
         if is_gb:
             unrated_reason = check_uk_unrated_variant(item)
             if unrated_reason:
-                results.append(
-                    {
-                        "store": store,
-                        "drink": drink,
-                        "sku": sku,
-                        "match_status": "uk_variant_unrated",
-                        "reason": unrated_reason,
-                    }
-                )
+                results.append({**identity, "match_status": "uk_variant_unrated", "reason": unrated_reason})
                 continue
 
             explicit_hit = None
@@ -642,111 +515,42 @@ def match_beer_listings(
                             break
             if explicit_hit:
                 bid, tag = explicit_hit
-                meta = explicit_meta[bid]
-                results.append(
-                    {
-                        "store": store,
-                        "drink": drink,
-                        "sku": sku,
-                        "match_status": "matched",
-                        "reason": tag,
-                        **meta,
-                    }
-                )
+                results.append({**identity, "match_status": "matched", "reason": tag, **explicit_meta[bid]})
                 continue
 
         qs = build_store_queries(item)
-        to_query.append((item, qs))
+        to_query.append((item, identity, qs))
         for q in qs:
             if q not in q_seen:
                 q_seen.add(q)
                 unique_queries.append(q)
 
-    if unique_queries:
-        hit_lists = algolia_batch(unique_queries, hits_per_page=8)
-        query_hits = dict(zip(unique_queries, hit_lists))
-        for item, qs in to_query:
-            store = str(item["store"])
-            drink = str(item.get("drink") or ("beer_gb" if is_gb else "beer"))
-            sku = str(item["sku"])
-            cands: dict[int, dict[str, Any]] = {}
-            for q in qs:
-                for h in query_hits.get(q, [])[:8]:
-                    cands.setdefault(int(h["bid"]), h)
+    query_hits = dict(zip(unique_queries, algolia_batch(unique_queries)))
+    for item, identity, qs in to_query:
+        cands: dict[int, dict[str, Any]] = {}
+        for q in qs:
+            for h in query_hits.get(q, []):
+                cands.setdefault(int(h["bid"]), h)
+        if not cands:
+            results.append({**identity, "match_status": "unmatched", "reason": "no_hits"})
+            continue
 
-            scored = sorted(
-                ((score_candidate(item, h)[0], h, score_candidate(item, h)[1]) for h in cands.values()),
-                key=lambda t: t[0],
-                reverse=True,
-            )
-            best_score = scored[0][0] if scored else -99.0
-            best_hit = scored[0][1] if scored else None
-            best_reason = scored[0][2] if scored else "no_hits"
-            is_tie = (
-                len(scored) >= 2
-                and best_score >= min_score
-                and (best_score - scored[1][0]) < 0.03
-                and int(scored[0][1]["bid"]) != int(scored[1][1]["bid"])
-            )
-
-            if best_hit is not None and best_score >= min_score and not is_tie:
-                s_abv = item.get("abv")
-                h_abv = float(best_hit.get("beer_abv") or 0)
-                if is_gb and s_abv is not None and float(s_abv) > 0.55 and h_abv > 0.55 and abs(float(s_abv) - h_abv) > 0.4:
-                    results.append(
-                        {
-                            "store": store,
-                            "drink": drink,
-                            "sku": sku,
-                            "match_status": "uk_variant_unrated",
-                            "reason": f"abv_cut({s_abv} vs {h_abv})",
-                        }
-                    )
-                    continue
-                meta = normalize_untappd_hit(best_hit)
-                results.append(
-                    {
-                        "store": store,
-                        "drink": drink,
-                        "sku": sku,
-                        "match_status": "matched",
-                        "confidence": best_score,
-                        "reason": best_reason,
-                        **meta,
-                    }
-                )
-            elif is_tie:
-                results.append(
-                    {
-                        "store": store,
-                        "drink": drink,
-                        "sku": sku,
-                        "match_status": "ambiguous",
-                        "reason": f"tie({scored[0][1]['bid']} vs {scored[1][1]['bid']})",
-                    }
-                )
+        scored = sorted(((*score_candidate(item, h), h) for h in cands.values()), key=lambda t: t[0], reverse=True)
+        score, reason, hit = scored[0]
+        if score < MIN_SCORE:
+            results.append({**identity, "match_status": "unmatched", "reason": reason})
+        elif len(scored) > 1 and score - scored[1][0] < 0.03:
+            reason = f"tie({hit['bid']} vs {scored[1][2]['bid']})"
+            results.append({**identity, "match_status": "ambiguous", "reason": reason})
+        else:
+            s_abv = item.get("abv")
+            h_abv = float(hit.get("beer_abv") or 0)
+            if is_gb and s_abv is not None and float(s_abv) > 0.55 and h_abv > 0.55 and abs(float(s_abv) - h_abv) > 0.4:
+                reason = f"abv_cut({s_abv} vs {h_abv})"
+                results.append({**identity, "match_status": "uk_variant_unrated", "reason": reason})
             else:
-                results.append(
-                    {
-                        "store": store,
-                        "drink": drink,
-                        "sku": sku,
-                        "match_status": "unmatched",
-                        "reason": best_reason,
-                    }
-                )
+                meta = normalize_untappd_hit(hit)
+                results.append({**identity, "match_status": "matched", "confidence": score, "reason": reason, **meta})
 
-    # Populate brewery country on all newly matched results in one batched lookup
-    missing_country_brids = [
-        int(r["brewery_id"])
-        for r in results
-        if r.get("match_status") == "matched" and r.get("brewery_id") and not r.get("country")
-    ]
-    if missing_country_brids:
-        countries = fetch_brewery_countries(missing_country_brids)
-        for r in results:
-            brid = r.get("brewery_id")
-            if brid and not r.get("country") and int(brid) in countries:
-                r["country"] = countries[int(brid)]
-
+    _add_missing_countries(r for r in results if r["match_status"] == "matched")
     return results

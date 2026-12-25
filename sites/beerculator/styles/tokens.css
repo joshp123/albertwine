@@ -1,6 +1,6 @@
 /* Colour and theme tokens for Beerculator (Hop Green Canvas & Beer Labels).
  * Layout, typography, radii, spacing, and control height live in sites/shared/base.css.
- * Enforced by scripts/check_tokens.py --all.
+ * Enforced by scripts/check_tokens.py.
  */
 
 :root {
@@ -36,14 +36,7 @@
   /* Semantic beer accent (overridden per drink tab on body[data-beer-tab]) */
   --accent: #1b5e38;
   --accent-hover: #134629;
-  --tab-accent: #3ea86b;
   --accent-ink: #ffffff;
-
-  /* Aliases consumed by shared/base.css */
-  --wine: #1b5e38;
-  --wine-hover: #134629;
-  --wine-tab-accent: #3ea86b;
-  --wine-ink: #ffffff;
 
   /* Fixed drink-tab dot colours */
   --dot-beer: #3ea86b;
@@ -77,19 +70,11 @@
 body[data-beer-tab="cider_radler"] {
   --accent: #8c5a18;
   --accent-hover: #6e4511;
-  --tab-accent: #d99b38;
-  --wine: #8c5a18;
-  --wine-hover: #6e4511;
-  --wine-tab-accent: #d99b38;
 }
 
 body[data-beer-tab="na"] {
   --accent: #225c6e;
   --accent-hover: #184452;
-  --tab-accent: #58a6bd;
-  --wine: #225c6e;
-  --wine-hover: #184452;
-  --wine-tab-accent: #58a6bd;
 }
 
 /* Beer-specific header mark and tab dots */

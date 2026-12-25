@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 from pathlib import Path
 
@@ -35,7 +36,7 @@ def test_wine_export_drops_unrated_and_keeps_gall_ah_separate(tmp_path: Path) ->
             "regular_price_eur": 7.99,
             "is_offer": True,
             "discount_desc": "Bonus",
-            "web_path": "/producten/product/wi9001",
+            "product_url": "https://www.ah.nl/producten/product/wi9001",
         },
         ("ah", "wine", "5001"): {
             "store": "ah",
@@ -109,9 +110,11 @@ def test_wine_export_drops_unrated_and_keeps_gall_ah_separate(tmp_path: Path) ->
     )
 
     summary = build_wine_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02")
+    for name in ("wines-supermarkets.json", "wines-extra.json"):
+        assert gzip.decompress((out_dir / f"{name}.gz").read_bytes()) == (out_dir / name).read_bytes()
     assert summary["total_active_skus"] == 3  # gall and gall_ah stay separate per shop until shop choice is known
     assert summary["unclassified_skus"] == 1
-    assert summary["total_matched_eligible"] == 2
+    assert summary["total_distinct_rated"] == 1
     assert "ah" in summary["store_freshness"]
 
     wines = json.loads((out_dir / "wines.json").read_text(encoding="utf-8"))["wines"]
@@ -158,7 +161,7 @@ def test_wine_export_keeps_card_only_discount_separate_from_shelf_price_and_pres
             "is_offer": True,
             "promo_eligibility": "GALL_CARD",
             "discount_desc": "10% Gall & Gall Kaartkorting",
-            "web_path": "/producten/product/wi421907",
+            "product_url": "https://www.ah.nl/producten/product/wi421907",
         },
         ("dekamarkt", "wine", "6553"): {
             "store": "dekamarkt",
@@ -312,12 +315,12 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
             "pack_count": 6,
             "unit_ml": 300,
             "volume_l": 1.8,
-            "price_now_cents": 549,
-            "price_was_cents": 699,
+            "price_eur": 5.49,
+            "price_was_eur": 6.99,
             "bonus_start_date": "2026-12-01",
             "bonus_end_date": "2026-12-06",
             "discount_desc": "Bonus",
-            "web_path": "/producten/product/wi10",
+            "product_url": "https://www.ah.nl/producten/product/wi10",
         },
         ("ah", "beer", "11"): {
             "store": "ah",
@@ -327,7 +330,7 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
             "pack_count": 1,
             "unit_ml": 6000,
             "volume_l": 6.0,
-            "price_now_cents": 2499,
+            "price_eur": 24.99,
         },
         ("tesco_uk", "beer_gb", "20"): {
             "store": "tesco_uk",
@@ -410,6 +413,12 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
     )
 
     res = build_beer_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02", today_uk="2026-12-02")
+    first, rest = (
+        json.loads(gzip.decompress((out_dir / f"beers-{part}.json.gz").read_bytes())) for part in ("supermarkets", "extra")
+    )
+    assert first["stores"] == rest["stores"] == ["ah"]
+    assert [b["bid"] for b in first["beers"]] == [4010]
+    assert rest["beers"] == []
     assert res["nl"]["published_beers"] == 1
     assert res["nl"]["stores_sku_coverage"]["ah"]["excluded_keg"] == 1
     assert res["gb"]["published_beers"] == 1

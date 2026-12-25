@@ -12,15 +12,15 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import re
+import sys
 import threading
 import urllib.parse
-from datetime import datetime, timezone
 from typing import Any
 
 from curl_cffi import requests as cffi_requests
 
 from albertwine.stores.common import select_refresh_skus
-from albertwine.stores.gb.asda_ocado_common import main, normalize_capture
+from albertwine.stores.gb.asda_ocado_common import normalize_rows
 
 ASDA_ORIGIN = "https://www.asda.com"
 ASDA_DEFAULT_STORE_ID = "4565"
@@ -123,8 +123,6 @@ def _compact_hit(raw: dict[str, Any]) -> dict[str, Any] | None:
     category = taxonomy.get("SHELF_NAME") or taxonomy.get("AISLE_NAME") or taxonomy.get("DEPT_NAME") or ""
     if NITROSURGE_RE.search(title):
         return None
-    ppu_fmt = str(price.get("PRICEPERUOMFORMATTED") or "")
-    retailer_per_litre = price.get("PRICEPERUOM") if re.search(r"/LT$", ppu_fmt, re.I) else None
     stock_map = raw.get("STOCK") or {}
     in_stock = (stock_map.get(ASDA_DEFAULT_STORE_ID) or 0) > 0 if isinstance(stock_map, dict) else False
     offer_parts: list[str] = []
@@ -143,7 +141,6 @@ def _compact_hit(raw: dict[str, Any]) -> dict[str, Any] | None:
         "size": raw.get("PACK_SIZE") or "",
         "price": price["PRICE"],
         "previous": price.get("WASPRICE"),
-        "retailer_per_litre": retailer_per_litre,
         "in_stock": in_stock,
         "offer": " / ".join(offer_parts),
         "image": image,
@@ -191,17 +188,17 @@ def _fetch_pdp_detail(sess: cffi_requests.Session, url: str) -> dict[str, Any]:
         "abv": abv_entry.get("text") if abv_entry else None,
         "brewer": m_brew.group(1).strip() if m_brew else None,
         "image": m_img.group(1) if m_img else None,
-        "url": (m_canon.group(1) if m_canon else None) or product.get("originalUrl") or str(r.url),
+        "url": urllib.parse.urljoin(ASDA_ORIGIN, (m_canon.group(1) if m_canon else None) or product.get("originalUrl") or str(r.url)),
     }
 
 
-def _collect_capture(
+def _collect_rows(
     *,
     cached_records: dict[str, dict[str, Any]] | None = None,
     workers: int = 4,
     daily_refresh: bool = True,
-) -> dict[str, Any]:
-    """Collect raw Asda UK capture dict via Algolia + polite curl_cffi PDP enrichment."""
+) -> list[dict[str, Any]]:
+    """Collect raw Asda UK rows via Algolia + polite curl_cffi PDP enrichment."""
     sess = cffi_requests.Session(impersonate="chrome131")
     app_id, api_key, index_name = ALGOLIA_FALLBACK_APP_ID, ALGOLIA_FALLBACK_API_KEY, ALGOLIA_INDEX
 
@@ -235,18 +232,11 @@ def _collect_capture(
 
     results = _algolia_multi_query(sess, app_id, api_key, index_name, queries)
     rows_by_sku: dict[str, dict[str, Any]] = {}
-    counts: dict[str, dict[str, Any]] = {}
-
-    labels = beer_aisles + ["beer-search", "cider-search"]
-    for lbl, res in zip(labels, results):
-        hits = res.get("hits") or []
-        kept = 0
-        for h in hits:
+    for res in results:
+        for h in res.get("hits") or []:
             comp = _compact_hit(h)
             if comp is not None:
-                kept += 1
                 rows_by_sku[comp["sku"]] = comp
-        counts[lbl] = {"listed": len(hits), "reported": res.get("nbHits"), "kept": kept}
 
     # 3. Reuse static PDP metadata for complete unchanged SKUs; fetch PDPs for new/changed SKUs,
     #    bounded incomplete retries, and a deterministic daily revalidation slice.
@@ -270,7 +260,7 @@ def _collect_capture(
                 "abv": prev.get("abv"),
                 "brewer": prev.get("brewer"),
                 "image": prev.get("image_url"),
-                "url": prev.get("product_url"),
+                "url": urllib.parse.urljoin(ASDA_ORIGIN, prev.get("product_url") or row["url"]),
             }
             cached_details[sku] = det
             row["details"] = det
@@ -305,6 +295,8 @@ def _collect_capture(
                 tls.s = s
             return s
 
+        failed: list[Any] = []
+
         def _worker(row: dict[str, Any]) -> tuple[str, dict[str, Any]]:
             sku = row["sku"]
             if throttled.is_set():
@@ -314,6 +306,8 @@ def _collect_capture(
             except Exception as exc:
                 det = {"error": str(exc)}
             err = det.get("error")
+            if err is not None:
+                failed.append(err)
             if err in (403, 429, 503):
                 throttled.set()
             if err is not None and sku in cached_details:
@@ -331,27 +325,12 @@ def _collect_capture(
             return sku, det
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(workers, len(need_pdp)))) as pool:
-            futs = {pool.submit(_worker, row): row["sku"] for row in need_pdp}
-            for fut in concurrent.futures.as_completed(futs):
-                sku = futs[fut]
-                if fut.cancelled():
-                    rows_by_sku[sku]["details"] = cached_details[sku] if sku in cached_details else {"error": "throttled"}
-                    continue
-                res_sku, det = fut.result()
-                rows_by_sku[res_sku]["details"] = det
-                if throttled.is_set():
-                    for pending in futs:
-                        pending.cancel()
+            for sku, det in pool.map(_worker, need_pdp):
+                rows_by_sku[sku]["details"] = det
+        if failed:
+            print(f"  [asda] {len(failed)} of {len(need_pdp)} product pages failed, the first with {failed[0]}", file=sys.stderr)
 
-    return {
-        "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "meta": {
-            "catalogues": counts,
-            "details_fetched": len(need_pdp),
-            "details_reused": sum(1 for r in rows_by_sku.values() if r["in_stock"]) - len(need_pdp),
-        },
-        "rows": list(rows_by_sku.values()),
-    }
+    return list(rows_by_sku.values())
 
 
 def collect(
@@ -361,15 +340,6 @@ def collect(
     daily_refresh: bool = True,
 ) -> list[dict[str, Any]]:
     """Collect normalized Asda UK beers via Algolia + polite curl_cffi PDP enrichment."""
-    capture = _collect_capture(cached_records=cached_records, workers=workers, daily_refresh=daily_refresh)
-    beers, _ = normalize_capture("asda_uk", capture)
-    return beers
-
-
-def scrape(_page: Any = None) -> dict[str, Any]:
-    """Return raw Asda capture dict for `asda_ocado_common.main` / `save`."""
-    return _collect_capture()
-
-
-if __name__ == "__main__":
-    main("asda_uk", scrape)
+    return normalize_rows(
+        "asda_uk", _collect_rows(cached_records=cached_records, workers=workers, daily_refresh=daily_refresh)
+    )

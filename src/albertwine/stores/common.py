@@ -1,48 +1,33 @@
-#!/usr/bin/env python3
-"""Shared storage, pricing, promo-parsing, and HTTP helpers for Dutch supermarket wine scrapers.
-
-Stores current snapshots and strictly append-only price/promo observation history
-in a WAL SQLite database, and emits clean normalized JSON matching the schema
-used by vivino/vivino_sync.py and vivino/export_albertwine.py.
-"""
+"""HTTP, volume, promotion and date parsing shared by the store collectors."""
 
 from __future__ import annotations
 
 import io
-import json
 import math
-import os
 import random
 import re
-import sqlite3
 import sys
 import threading
 import time
 import urllib.error
-import urllib.request
-from datetime import date, datetime, timezone
-from pathlib import Path
+from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-try:
-    from curl_cffi import requests as _cffi_requests  # type: ignore[import-not-found]
-except Exception:
-    _cffi_requests = None
+from curl_cffi import requests
+
+from albertwine.delta import amsterdam_today
 
 _HTTP_TLS = threading.local()
 
 
-def get_http_session(*, fresh: bool = False, impersonate: str = "chrome131") -> Any | None:
-    """Return a thread-local pooled curl_cffi Session (HTTP/2 + keep-alive), or None if unavailable."""
-    if _cffi_requests is None:
-        return None
+def get_http_session(*, fresh: bool = False) -> requests.Session:
+    """Return this thread's pooled curl_cffi session (HTTP/2, keep-alive), or a new one."""
     if fresh:
-        return _cffi_requests.Session(impersonate=impersonate)
+        return requests.Session(impersonate="chrome131")
     sess = getattr(_HTTP_TLS, "session", None)
     if sess is None:
-        sess = _cffi_requests.Session(impersonate=impersonate)
-        _HTTP_TLS.session = sess
+        sess = _HTTP_TLS.session = requests.Session(impersonate="chrome131")
     return sess
 
 
@@ -113,155 +98,9 @@ DUTCH_MONTHS = {
     "dec": 12,
 }
 
-SCHEMA_SQL = """
-PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
-PRAGMA foreign_keys = ON;
-PRAGMA busy_timeout = 60000;
-
-CREATE TABLE IF NOT EXISTS store_sync_runs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    store TEXT NOT NULL,
-    started_at TEXT NOT NULL,
-    finished_at TEXT,
-    status TEXT NOT NULL DEFAULT 'running',
-    items_seen INTEGER NOT NULL DEFAULT 0,
-    observations_added INTEGER NOT NULL DEFAULT 0,
-    meta_json TEXT,
-    error TEXT
-);
-
-CREATE TABLE IF NOT EXISTS store_products (
-    store TEXT NOT NULL,
-    sku TEXT NOT NULL,
-    title TEXT NOT NULL,
-    brand TEXT,
-    category TEXT,
-    subcategories_json TEXT,
-    wine_type TEXT NOT NULL,
-    is_alcohol_free INTEGER NOT NULL DEFAULT 0,
-    is_multipack INTEGER NOT NULL DEFAULT 0,
-    size TEXT,
-    volume_ml INTEGER,
-    is_standard_75cl INTEGER NOT NULL DEFAULT 0,
-    in_stock INTEGER NOT NULL DEFAULT 1,
-    availability TEXT,
-    price_eur REAL NOT NULL,
-    regular_price_eur REAL NOT NULL,
-    promo_price_eur REAL,
-    price_was_eur REAL,
-    price_per_75cl_eur REAL,
-    is_offer INTEGER NOT NULL DEFAULT 0,
-    is_multibuy INTEGER NOT NULL DEFAULT 0,
-    min_qualifying_qty INTEGER NOT NULL DEFAULT 1,
-    multibuy_desc TEXT,
-    multibuy_effective_unit_eur REAL,
-    discount_desc TEXT,
-    bonus_start_date TEXT,
-    bonus_end_date TEXT,
-    bonus_period_desc TEXT,
-    upcoming_bonus_json TEXT,
-    ean TEXT,
-    abv REAL,
-    origin TEXT,
-    image_url TEXT,
-    product_url TEXT,
-    active INTEGER NOT NULL DEFAULT 1,
-    first_seen_at TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL,
-    raw_json TEXT,
-    PRIMARY KEY (store, sku)
-);
-
-CREATE INDEX IF NOT EXISTS idx_sp_store_active ON store_products(store, active, wine_type);
-CREATE INDEX IF NOT EXISTS idx_sp_store_offer ON store_products(store, is_offer, is_multibuy);
-
--- Append-only price & promo observation log (only appends when price/promo/stock changes).
-CREATE TABLE IF NOT EXISTS store_price_observations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id INTEGER REFERENCES store_sync_runs(id),
-    store TEXT NOT NULL,
-    sku TEXT NOT NULL,
-    observed_at TEXT NOT NULL,
-    in_stock INTEGER NOT NULL DEFAULT 1,
-    price_eur REAL NOT NULL,
-    regular_price_eur REAL NOT NULL,
-    promo_price_eur REAL,
-    is_offer INTEGER NOT NULL DEFAULT 0,
-    is_multibuy INTEGER NOT NULL DEFAULT 0,
-    min_qualifying_qty INTEGER NOT NULL DEFAULT 1,
-    multibuy_desc TEXT,
-    multibuy_effective_unit_eur REAL,
-    discount_desc TEXT,
-    bonus_start_date TEXT,
-    bonus_end_date TEXT,
-    upcoming_bonus_json TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_spo_store_sku_time
-    ON store_price_observations(store, sku, id DESC);
-
-CREATE VIEW IF NOT EXISTS current_store_products AS
-SELECT * FROM store_products WHERE active = 1;
-"""
-
-
-def utcnow() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def amsterdam_today() -> str:
-    return datetime.now(AMSTERDAM_TZ).strftime("%Y-%m-%d")
-
 
 def amsterdam_today_date() -> date:
     return datetime.now(AMSTERDAM_TZ).date()
-
-
-def connect_store_db(db_path: str) -> sqlite3.Connection:
-    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=60.0)
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
-
-
-def start_sync_run(conn: sqlite3.Connection, store: str, meta: dict[str, Any] | None = None) -> int:
-    cur = conn.execute(
-        "INSERT INTO store_sync_runs (store, started_at, status, meta_json) VALUES (?, ?, 'running', ?)",
-        (store, utcnow(), json.dumps(meta, ensure_ascii=False) if meta else None),
-    )
-    conn.commit()
-    return int(cur.lastrowid)
-
-
-def finish_sync_run(
-    conn: sqlite3.Connection,
-    run_id: int,
-    status: str,
-    items_seen: int,
-    observations_added: int,
-    meta: dict[str, Any] | None = None,
-    error: str | None = None,
-) -> None:
-    conn.execute(
-        """
-        UPDATE store_sync_runs
-        SET finished_at = ?, status = ?, items_seen = ?, observations_added = ?,
-            meta_json = COALESCE(?, meta_json), error = ?
-        WHERE id = ?
-        """,
-        (
-            utcnow(),
-            status,
-            items_seen,
-            observations_added,
-            json.dumps(meta, ensure_ascii=False) if meta else None,
-            error,
-            run_id,
-        ),
-    )
-    conn.commit()
 
 
 def http_request(
@@ -271,8 +110,8 @@ def http_request(
     headers: dict[str, str] | None = None,
     timeout: int = 25,
     max_retries: int = 5,
-    use_pool: bool = True,
 ) -> bytes:
+    """Return the body, retrying busy and dropped requests. A refusal raises urllib's HTTPError."""
     req_headers = {
         "User-Agent": USER_AGENT,
         "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
@@ -280,68 +119,29 @@ def http_request(
     if headers:
         req_headers.update(headers)
 
-    sess = get_http_session() if use_pool else None
-    if sess is not None:
-        method = "POST" if data is not None else "GET"
-        for attempt in range(max_retries):
-            try:
-                resp = sess.request(
-                    method,
-                    url,
-                    data=data,
-                    headers=req_headers,
-                    timeout=timeout,
-                )
-                code = int(resp.status_code)
-                if 200 <= code < 300:
-                    return bytes(resp.content)
-                if code in (429, 500, 502, 503, 504) and attempt < max_retries - 1:
-                    ra = resp.headers.get("Retry-After")
-                    base = float(ra) if (ra and str(ra).isdigit()) else min(60.0, 1.5 * (2**attempt))
-                    sleep_s = base + random.uniform(0.2, 1.0)
-                    print(f"  [retry-{code}] {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
-                    time.sleep(sleep_s)
-                    continue
-                raise urllib.error.HTTPError(
-                    url,
-                    code,
-                    f"HTTP {code}",
-                    resp.headers,  # type: ignore[arg-type]
-                    io.BytesIO(bytes(resp.content)),
-                )
-            except urllib.error.HTTPError:
-                raise
-            except Exception as e:
-                if attempt < max_retries - 1:
-                    sleep_s = min(30.0, 1.5 * (2**attempt)) + random.uniform(0.2, 1.0)
-                    print(f"  [retry-net] {e} on {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
-                    time.sleep(sleep_s)
-                    continue
-                raise
-        raise RuntimeError(f"Exhausted retries for {url}")
-
+    sess = get_http_session()
+    method = "POST" if data is not None else "GET"
     for attempt in range(max_retries):
-        req = urllib.request.Request(url, data=data, headers=req_headers)
+        last = attempt == max_retries - 1
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.read()
-        except urllib.error.HTTPError as e:
-            if e.code in (429, 500, 502, 503, 504) and attempt < max_retries - 1:
-                ra = e.headers.get("Retry-After") if e.headers else None
-                base = float(ra) if (ra and ra.isdigit()) else min(60.0, 2.0 * (2**attempt))
-                sleep_s = base + random.uniform(0.3, 1.5)
-                print(f"  [retry-{e.code}] {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
-                time.sleep(sleep_s)
-                continue
-            raise
-        except (urllib.error.URLError, TimeoutError) as e:
-            if attempt < max_retries - 1:
-                sleep_s = 2.0 * (2**attempt) + random.uniform(0.3, 1.5)
-                print(f"  [retry-net] {e} on {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
-                time.sleep(sleep_s)
-                continue
-            raise
-    raise RuntimeError(f"Exhausted retries for {url}")
+            resp = sess.request(method, url, data=data, headers=req_headers, timeout=timeout)
+        except requests.exceptions.RequestException as e:
+            if last:
+                raise
+            sleep_s = min(30.0, 1.5 * (2**attempt)) + random.uniform(0.2, 1.0)
+            print(f"  [retry-net] {e} on {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
+            time.sleep(sleep_s)
+            continue
+        code = resp.status_code
+        if 200 <= code < 300:
+            return resp.content
+        if last or code not in (429, 500, 502, 503, 504):
+            raise urllib.error.HTTPError(url, code, f"HTTP {code}", resp.headers, io.BytesIO(resp.content))
+        ra = resp.headers.get("Retry-After")
+        base = float(ra) if (ra and ra.isdigit()) else min(60.0, 1.5 * (2**attempt))
+        sleep_s = base + random.uniform(0.2, 1.0)
+        print(f"  [retry-{code}] {url[:90]} -> sleeping {sleep_s:.1f}s", file=sys.stderr, flush=True)
+        time.sleep(sleep_s)
 
 
 def parse_volume_ml(unit_size: str | None, title: str | None = None) -> tuple[int | None, bool]:
@@ -352,7 +152,7 @@ def parse_volume_ml(unit_size: str | None, title: str | None = None) -> tuple[in
         if not raw:
             continue
         s = re.sub(r"(\d)\s*[.,]\s*(\d)", r"\1.\2", raw.lower().strip())
-        m_pack = re.search(r"(\d+)\s*x\s*([0-9]+(?:\.[0-9]+)?)\s*(ml|cl|l|liter)\b", s)
+        m_pack = re.search(r"(\d+)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*(ml|cl|l|liter)\b", s)
         if m_pack:
             cnt = int(m_pack.group(1))
             val = float(m_pack.group(2))
@@ -453,8 +253,11 @@ def parse_multibuy_mechanic(
         eff = round(regular_price_eur * 0.75, 2) if regular_price_eur else None
         return True, 2, eff
 
-    # "2e 50% korting" / "2e voor 50%" / "2e met 50% korting"
-    m = re.search(r"\b2e\s+(?:met\s+)?(\d+)%\s*korting\b", s)
+    if "2e gratis" in s or "2de gratis" in s:
+        return True, 2, round(regular_price_eur / 2.0, 2) if regular_price_eur else None
+
+    # "2e 50% korting" / "2e = 50% korting" / "2e met 50% korting"
+    m = re.search(r"\b2e\s+(?:met\s+|=\s*)?(\d+)%\s*korting\b", s)
     if m:
         pct = float(m.group(1))
         eff = round(regular_price_eur * (2.0 - pct / 100.0) / 2.0, 2) if regular_price_eur else None
@@ -628,245 +431,3 @@ def infer_wine_type(
     ):
         return "red"
     return "other"
-
-
-def save_store_snapshot(
-    conn: sqlite3.Connection,
-    *,
-    run_id: int,
-    store: str,
-    records: list[dict[str, Any]],
-) -> int:
-    """Upsert current snapshot into store_products and append changed price observations."""
-    ts = utcnow()
-    obs_added = 0
-    seen_skus: set[str] = set()
-
-    for rec in records:
-        sku = str(rec["sku"])
-        seen_skus.add(sku)
-        up_json = (
-            json.dumps(rec["upcoming_bonus"], ensure_ascii=False, sort_keys=True)
-            if rec.get("upcoming_bonus")
-            else None
-        )
-        sub_json = json.dumps(rec.get("subcategories") or [], ensure_ascii=False)
-        raw_json = json.dumps(rec.get("_raw"), ensure_ascii=False) if rec.get("_raw") is not None else None
-
-        conn.execute(
-            """
-            INSERT INTO store_products (
-                store, sku, title, brand, category, subcategories_json,
-                wine_type, is_alcohol_free, is_multipack, size, volume_ml,
-                is_standard_75cl, in_stock, availability,
-                price_eur, regular_price_eur, promo_price_eur, price_was_eur,
-                price_per_75cl_eur, is_offer, is_multibuy, min_qualifying_qty,
-                multibuy_desc, multibuy_effective_unit_eur, discount_desc,
-                bonus_start_date, bonus_end_date, bonus_period_desc,
-                upcoming_bonus_json, ean, abv, origin,
-                image_url, product_url, active, first_seen_at, last_seen_at, raw_json
-            ) VALUES (
-                ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?,
-                ?, ?, ?,
-                ?, ?, ?, ?,
-                ?, ?, ?, ?,
-                ?, ?, ?,
-                ?, ?, ?,
-                ?, ?, ?, ?,
-                ?, ?, 1, ?, ?, ?
-            )
-            ON CONFLICT(store, sku) DO UPDATE SET
-                title = excluded.title,
-                brand = excluded.brand,
-                category = excluded.category,
-                subcategories_json = excluded.subcategories_json,
-                wine_type = excluded.wine_type,
-                is_alcohol_free = excluded.is_alcohol_free,
-                is_multipack = excluded.is_multipack,
-                size = excluded.size,
-                volume_ml = excluded.volume_ml,
-                is_standard_75cl = excluded.is_standard_75cl,
-                in_stock = excluded.in_stock,
-                availability = excluded.availability,
-                price_eur = excluded.price_eur,
-                regular_price_eur = excluded.regular_price_eur,
-                promo_price_eur = excluded.promo_price_eur,
-                price_was_eur = excluded.price_was_eur,
-                price_per_75cl_eur = excluded.price_per_75cl_eur,
-                is_offer = excluded.is_offer,
-                is_multibuy = excluded.is_multibuy,
-                min_qualifying_qty = excluded.min_qualifying_qty,
-                multibuy_desc = excluded.multibuy_desc,
-                multibuy_effective_unit_eur = excluded.multibuy_effective_unit_eur,
-                discount_desc = excluded.discount_desc,
-                bonus_start_date = excluded.bonus_start_date,
-                bonus_end_date = excluded.bonus_end_date,
-                bonus_period_desc = excluded.bonus_period_desc,
-                upcoming_bonus_json = excluded.upcoming_bonus_json,
-                ean = COALESCE(excluded.ean, store_products.ean),
-                abv = COALESCE(excluded.abv, store_products.abv),
-                origin = COALESCE(excluded.origin, store_products.origin),
-                image_url = excluded.image_url,
-                product_url = excluded.product_url,
-                active = 1,
-                last_seen_at = excluded.last_seen_at,
-                raw_json = excluded.raw_json
-            """,
-            (
-                store,
-                sku,
-                rec["title"],
-                rec.get("brand"),
-                rec.get("category"),
-                sub_json,
-                rec["wine_type"],
-                1 if rec.get("is_alcohol_free") else 0,
-                1 if rec.get("is_multipack") else 0,
-                rec.get("size"),
-                rec.get("volume_ml"),
-                1 if rec.get("is_standard_75cl") else 0,
-                1 if rec.get("in_stock", True) else 0,
-                rec.get("availability"),
-                rec["price_eur"],
-                rec["regular_price_eur"],
-                rec.get("promo_price_eur"),
-                rec.get("price_was_eur"),
-                rec.get("price_per_75cl_eur"),
-                1 if rec.get("is_offer") else 0,
-                1 if rec.get("is_multibuy") else 0,
-                int(rec.get("min_qualifying_qty") or 1),
-                rec.get("multibuy_desc"),
-                rec.get("multibuy_effective_unit_eur"),
-                rec.get("discount_desc"),
-                rec.get("bonus_start_date"),
-                rec.get("bonus_end_date"),
-                rec.get("bonus_period_desc"),
-                up_json,
-                rec.get("ean"),
-                rec.get("abv"),
-                rec.get("origin"),
-                rec.get("image_url"),
-                rec.get("product_url"),
-                ts,
-                ts,
-                raw_json,
-            ),
-        )
-
-        last_obs = conn.execute(
-            """
-            SELECT in_stock, price_eur, regular_price_eur, promo_price_eur,
-                   is_offer, is_multibuy, min_qualifying_qty, multibuy_desc,
-                   multibuy_effective_unit_eur, discount_desc,
-                   bonus_start_date, bonus_end_date, upcoming_bonus_json
-            FROM store_price_observations
-            WHERE store = ? AND sku = ?
-            ORDER BY id DESC LIMIT 1
-            """,
-            (store, sku),
-        ).fetchone()
-
-        cur_tuple = (
-            1 if rec.get("in_stock", True) else 0,
-            rec["price_eur"],
-            rec["regular_price_eur"],
-            rec.get("promo_price_eur"),
-            1 if rec.get("is_offer") else 0,
-            1 if rec.get("is_multibuy") else 0,
-            int(rec.get("min_qualifying_qty") or 1),
-            rec.get("multibuy_desc"),
-            rec.get("multibuy_effective_unit_eur"),
-            rec.get("discount_desc"),
-            rec.get("bonus_start_date"),
-            rec.get("bonus_end_date"),
-            up_json,
-        )
-        if last_obs is None or tuple(last_obs) != cur_tuple:
-            conn.execute(
-                """
-                INSERT INTO store_price_observations (
-                    run_id, store, sku, observed_at,
-                    in_stock, price_eur, regular_price_eur, promo_price_eur,
-                    is_offer, is_multibuy, min_qualifying_qty, multibuy_desc,
-                    multibuy_effective_unit_eur, discount_desc,
-                    bonus_start_date, bonus_end_date, upcoming_bonus_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (run_id, store, sku, ts, *cur_tuple),
-            )
-            obs_added += 1
-
-    # Mark SKUs from this store not seen in a full scan as inactive, with anti-wipe sanity floor
-    if seen_skus:
-        prev_active = conn.execute(
-            "SELECT COUNT(*) FROM store_products WHERE store = ? AND active = 1",
-            (store,),
-        ).fetchone()[0]
-        if prev_active >= 20 and len(seen_skus) < max(10, int(prev_active * 0.5)):
-            conn.rollback()
-            raise RuntimeError(
-                f"Refusing partial snapshot for {store}: saw {len(seen_skus)} SKUs vs {prev_active} previously active"
-            )
-        placeholders = ",".join("?" for _ in seen_skus)
-        conn.execute(
-            f"UPDATE store_products SET active = 0 WHERE store = ? AND sku NOT IN ({placeholders})",
-            (store, *sorted(seen_skus)),
-        )
-    conn.commit()
-    return obs_added
-
-
-def summarize_records(store: str, records: list[dict[str, Any]]) -> dict[str, Any]:
-    by_type: dict[str, int] = {}
-    by_type_alcoholic: dict[str, int] = {}
-    active_offers = 0
-    multibuy_offers = 0
-    upcoming_offers = 0
-    alcohol_free = 0
-    standard_75cl = 0
-    in_stock = 0
-
-    for r in records:
-        wt = r["wine_type"]
-        by_type[wt] = by_type.get(wt, 0) + 1
-        if r.get("is_alcohol_free"):
-            alcohol_free += 1
-        else:
-            by_type_alcoholic[wt] = by_type_alcoholic.get(wt, 0) + 1
-        if r.get("is_standard_75cl"):
-            standard_75cl += 1
-        if r.get("in_stock", True):
-            in_stock += 1
-        if r.get("is_offer"):
-            active_offers += 1
-        if r.get("is_multibuy"):
-            multibuy_offers += 1
-        if r.get("upcoming_bonus"):
-            upcoming_offers += 1
-
-    return {
-        "store": store,
-        "generated_at": utcnow(),
-        "total_skus": len(records),
-        "in_stock_skus": in_stock,
-        "alcohol_free_skus": alcohol_free,
-        "alcoholic_skus": len(records) - alcohol_free,
-        "standard_75cl_skus": standard_75cl,
-        "active_single_bottle_offers": active_offers,
-        "active_multibuy_offers": multibuy_offers,
-        "upcoming_offers": upcoming_offers,
-        "by_type": dict(sorted(by_type.items())),
-        "by_type_alcoholic": dict(sorted(by_type_alcoholic.items())),
-    }
-
-
-def strip_private_fields(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{k: v for k, v in r.items() if not k.startswith("_")} for r in records]
-
-
-def atomic_write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)

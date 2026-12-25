@@ -56,6 +56,13 @@ export function buildChartLegendHtml({
   return items.join("");
 }
 
+export function formatReviewsShort(n) {
+  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+  if (n >= 10000) return `${Math.round(n / 1000)}k`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return `${n}`;
+}
+
 let cachedPlaceholderUri = null;
 
 export function escapeHtml(str) {
@@ -226,7 +233,6 @@ export function buildStoreCellHtml({ storeLabel, otherStores, currency = "€" }
 export function buildDesktopRowInnerHtml({
   imageUrl,
   title,
-  wineTypeDotClass = "",
   originParts,
   styleLabel,
   styleHasHint,
@@ -239,9 +245,6 @@ export function buildDesktopRowInnerHtml({
   buyHtml,
 }) {
   const originHtml = buildOriginMetaHtml(originParts);
-  const typeDot = wineTypeDotClass
-    ? `<span class="row-type-dot ${escapeHtml(wineTypeDotClass)}" aria-hidden="true"></span>`
-    : "";
   const styleCellHtml =
     styleLabel && styleLabel !== "—"
       ? styleHasHint
@@ -253,7 +256,7 @@ export function buildDesktopRowInnerHtml({
       <div class="wine-id">
         ${bottleImgHtml(imageUrl)}
         <div>
-          <div class="wine-name">${typeDot}${escapeHtml(title)}</div>
+          <div class="wine-name">${escapeHtml(title)}</div>
           <div class="wine-origin meta-row">${originHtml}</div>
         </div>
       </div>
@@ -272,7 +275,6 @@ export function buildDesktopRowInnerHtml({
 export function buildMobileCardInnerHtml({
   imageUrl,
   title,
-  wineTypeDotClass = "",
   originParts,
   styleLabel,
   storeLabel,
@@ -284,9 +286,6 @@ export function buildMobileCardInnerHtml({
   buyHtml,
 }) {
   const originHtml = buildOriginMetaHtml(originParts);
-  const typeDot = wineTypeDotClass
-    ? `<span class="row-type-dot ${escapeHtml(wineTypeDotClass)}" aria-hidden="true"></span>`
-    : "";
   const mMetaParts = [];
   if (styleLabel && styleLabel !== "—") {
     mMetaParts.push(`<span class="m-meta-style">${escapeHtml(styleLabel)}</span>`);
@@ -299,7 +298,7 @@ export function buildMobileCardInnerHtml({
   return `
     ${bottleImgHtml(imageUrl)}
     <div>
-      <div class="wine-name">${typeDot}${escapeHtml(title)}</div>
+      <div class="wine-name">${escapeHtml(title)}</div>
       <div class="wine-origin meta-row">${originHtml}</div>
     </div>
     <div class="m-right">

@@ -1,17 +1,6 @@
 {
-  "_meta": {
-    "comment": "Exhaustive Untappd type_name -> [tab, style_group] mapping for Beerculator. null excludes non-beer/cider beverages (mead, malta, soda). Written by AI on 2026.11.28 by model gemini 4 neon.",
-    "tabs": ["beer", "cider_radler", "na"]
-  },
   "exclude": [
     "Malt Beer",
-    "Mead - Braggot",
-    "Mead - Cyser",
-    "Mead - Melomel",
-    "Mead - Metheglin",
-    "Mead - Other",
-    "Mead - Pyment",
-    "Mead - Traditional",
     "Non-Alcoholic - Energy Drink",
     "Non-Alcoholic - Malt Soda / Fassbrause",
     "Non-Alcoholic - Malta",
