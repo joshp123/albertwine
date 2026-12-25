@@ -2147,7 +2147,7 @@ async function init() {
     .filter((id) => BEER_TABS.some((t) => t.id === id));
   if (urlTabs.length) {
     state.tabs = new Set(urlTabs);
-    state.selectedStyles = getDefaultStyleKeysForTabs(state.tabs);
+    state.selectedStyles = new Set(getDefaultStyleKeysForTabs(state.tabs));
   }
   const urlBonus = urlParams.get("bonus");
   const wantNextBonus = (urlBonus === "next" || urlBonus === "next_week") && state.country === "nl";

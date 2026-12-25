@@ -499,9 +499,15 @@ def test_bundled_dist_renders_pre_js_and_hydrates_both_sites(browser_and_server,
         page.goto(f"{b_url}/", wait_until="networkidle")
         assert page.locator("#beer-tbody tr").count() > 0
         assert page.locator("#band-svg .chart-dot").count() > 0
-        # Tab click works after SSR hydration
+        # Tab click works after SSR hydration and updates the URL
         page.locator('#type-nav .type-btn[data-beer-tab="na"]').click()
         assert page.locator('#type-nav .type-btn[data-beer-tab="na"]').get_attribute("aria-pressed") == "true"
+        assert "tab=" in page.url
+
+        # Deep-linking to ?tab=na loads cleanly with zero errors
+        page.goto(f"{b_url}/?tab=na", wait_until="domcontentloaded")
+        page.wait_for_selector('#type-nav .type-btn[data-beer-tab="na"][aria-pressed="true"]', timeout=10000)
+        page.wait_for_selector("#band-svg .chart-dot", timeout=10000)
         assert not errors, f"Unexpected Beerculator dist errors: {errors}"
         ctx.close()
     finally:
