@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 from pathlib import Path
 
@@ -109,6 +110,8 @@ def test_wine_export_drops_unrated_and_keeps_gall_ah_separate(tmp_path: Path) ->
     )
 
     summary = build_wine_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02")
+    for name in ("wines-supermarkets.json", "wines-extra.json"):
+        assert gzip.decompress((out_dir / f"{name}.gz").read_bytes()) == (out_dir / name).read_bytes()
     assert summary["total_active_skus"] == 3  # gall and gall_ah stay separate per shop until shop choice is known
     assert summary["unclassified_skus"] == 1
     assert summary["total_distinct_rated"] == 1
@@ -410,6 +413,7 @@ def test_beer_export_nl_and_gb_loyalty_and_keg_filter(tmp_path: Path) -> None:
     )
 
     res = build_beer_site(data_dir=data_dir, out_dir=out_dir, today_nl="2026-12-02", today_uk="2026-12-02")
+    assert gzip.decompress((out_dir / "beers.json.gz").read_bytes()) == (out_dir / "beers.json").read_bytes()
     assert res["nl"]["published_beers"] == 1
     assert res["nl"]["stores_sku_coverage"]["ah"]["excluded_keg"] == 1
     assert res["gb"]["published_beers"] == 1

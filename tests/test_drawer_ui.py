@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import functools
+import gzip
 import http.server
+import json
 import threading
 from pathlib import Path
 
@@ -24,6 +26,16 @@ def _serve_sites() -> tuple[http.server.ThreadingHTTPServer, str]:
     thread.start()
     host, port = srv.server_address
     return srv, f"http://{host}:{port}"
+
+
+def _answer_catalogue(page, pattern: str, payload: dict) -> None:
+    """Answer the page's catalogue downloads with `payload`, gzipped when it asks for a `.gz` file."""
+
+    def answer(route) -> None:
+        body = json.dumps(payload).encode()
+        route.fulfill(body=gzip.compress(body) if route.request.url.endswith(".gz") else body)
+
+    page.route(pattern, answer)
 
 
 @pytest.fixture(scope="module")
@@ -126,7 +138,7 @@ def test_beerculator_detail_drawer_saves_and_removes_both_ah_packs_independently
 
     try:
         page.clock.set_fixed_time("2026-12-04T17:59:00Z")
-        page.route("**/data/beers.json", lambda route: route.fulfill(json=fixed_beers))
+        _answer_catalogue(page, "**/data/beers.json*", fixed_beers)
         page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/beerculator/", wait_until="networkidle")
         page.wait_for_selector("#beer-tbody tr")
@@ -254,7 +266,7 @@ def test_albertwine_detail_drawer_saves_and_removes_other_shops_independently(br
 
     try:
         page.clock.set_fixed_time("2026-12-04T17:59:00Z")
-        page.route("**/data/wines*.json", lambda route: route.fulfill(json=fixed_wines))
+        _answer_catalogue(page, "**/data/wines*.json*", fixed_wines)
         page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/albertwine/", wait_until="networkidle")
         page.locator("[data-preset-id=all]").click()
@@ -345,7 +357,7 @@ def test_adding_gall_compares_baglio_at_the_selected_weeks_price(browser_and_ser
                 "rating": 4.0,
             },
         ]
-        page.route("**/data/wines*.json", lambda route: route.fulfill(json={"wines": wines}))
+        _answer_catalogue(page, "**/data/wines*.json*", {"wines": wines})
         page.route("**/data/summary.json", lambda route: route.fulfill(json={}))
         page.goto(f"{base_url}/albertwine/", wait_until="networkidle")
         page.locator("[data-preset-id=all]").click()

@@ -41,6 +41,7 @@ import {
   reduce,
   safeHttpUrl,
 } from "./state.js";
+import { fetchCatalogueJson } from "../shared/catalogue.js";
 import { createBandChart } from "../shared/chart.js";
 import {
   formatCountryRegionTriggerValue,
@@ -135,12 +136,6 @@ function setHoverKey(nextKey) {
   chart?.setHoveredKey(currentHoverKey);
 }
 
-async function fetchJson(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
-
 async function ensureExtraWinesLoaded() {
   if (appState.catalog.extraLoaded) return;
   if (extraWinesPromise) {
@@ -148,7 +143,7 @@ async function ensureExtraWinesLoaded() {
     return;
   }
   dispatch({ type: "EXTRA_LOAD_STATE", status: "loading", error: null });
-  extraWinesPromise = fetchJson("./data/wines-extra.json")
+  extraWinesPromise = fetchCatalogueJson("./data/wines-extra.json.gz")
     .then((data) => {
       extraWinesPromise = null;
       dispatch({
@@ -175,7 +170,7 @@ async function ensureExtraWinesLoaded() {
 async function loadSupermarketWines() {
   supermarketsFailed = false;
   try {
-    const { wines } = await fetchJson("./data/wines-supermarkets.json");
+    const { wines } = await fetchCatalogueJson("./data/wines-supermarkets.json.gz");
     dispatch({ type: "CATALOG_MERGED", wines, superLoaded: true });
   } catch (err) {
     console.error(err);
@@ -2136,8 +2131,8 @@ async function init() {
   wireEvents();
 
   const [{ wines }, summary] = await Promise.all([
-    fetchJson("./data/wines-frontier.json"),
-    fetchJson("./data/summary.json"),
+    fetchCatalogueJson("./data/wines-frontier.json"),
+    fetchCatalogueJson("./data/summary.json"),
   ]);
   dispatch({ type: "CATALOG_MERGED", wines, summary });
   if (needsExtraStores(appState.selectedStores)) ensureExtraWinesLoaded();

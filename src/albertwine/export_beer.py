@@ -12,7 +12,13 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from albertwine.delta import amsterdam_today, replay_deltas
-from albertwine.export_common import atomic_write_json, clean_text_separators, freshness_by_store, utcnow
+from albertwine.export_common import (
+    atomic_write_json,
+    atomic_write_json_gz,
+    clean_text_separators,
+    freshness_by_store,
+    utcnow,
+)
 
 MIN_RATINGS = 50
 STYLE_MAP_PATH = Path(__file__).resolve().parent / "ratings" / "style_map.json"
@@ -482,7 +488,9 @@ def _build_nl_beer(
         "styles": dict(sorted(style_counts.items())),
         "promos": dict(promo_stats),
     }
-    atomic_write_json(out_dir / "beers.json", {"generated_at": generated_at, "today_nl": today_nl, "beers": beers}, compact=True)
+    payload = {"generated_at": generated_at, "today_nl": today_nl, "beers": beers}
+    atomic_write_json(out_dir / "beers.json", payload, compact=True)
+    atomic_write_json_gz(out_dir / "beers.json.gz", payload)
     atomic_write_json(out_dir / "summary.json", summary, compact=True)
     return summary
 

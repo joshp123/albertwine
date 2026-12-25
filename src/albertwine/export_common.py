@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
@@ -22,6 +23,17 @@ def atomic_write_json(path: Path, payload: Any, *, compact: bool = False) -> Non
     else:
         text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def atomic_write_json_gz(path: Path, payload: Any) -> None:
+    """Write a `.json.gz` catalogue file, which the page unpacks itself.
+
+    CloudFront sends files over 10 MB uncompressed and compresses files over about 1 MB poorly.
+    """
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_bytes(gzip.compress(text.encode("utf-8"), mtime=0))
     os.replace(tmp, path)
 
 

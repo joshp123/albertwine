@@ -35,6 +35,7 @@ import {
   styleKey,
   toggleSavedBeerPack,
 } from "./core.js";
+import { fetchCatalogueJson } from "../shared/catalogue.js";
 import { createBandChart } from "../shared/chart.js";
 import { formatFacetTriggerValue, renderFacetPanel } from "../shared/picker.js";
 import {
@@ -1808,11 +1809,9 @@ async function loadCountryData(country) {
   state.minPrice = nm.defaultMin;
   state.maxPrice = nm.defaultMax;
 
-  const url = country === "gb" ? "./data/gb/beers.json" : "./data/beers.json";
+  const url = country === "gb" ? "./data/gb/beers.json" : "./data/beers.json.gz";
   try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
+    const json = await fetchCatalogueJson(url);
     if (state.country !== country) return;
     allBeers = json.beers || [];
     const present = new Set();
