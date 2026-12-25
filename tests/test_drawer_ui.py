@@ -229,7 +229,6 @@ def test_albertwine_detail_drawer_saves_and_removes_other_shops_independently(br
                 "main_grape": "Tempranillo",
                 "volume_ml": 750,
                 "is_standard_75cl": True,
-                "match_status": "matched",
                 "rating": 4.1,
                 "ratings_count": 12000,
                 "price_eur": 9.99,
@@ -245,7 +244,6 @@ def test_albertwine_detail_drawer_saves_and_removes_other_shops_independently(br
                 "main_grape": "Tempranillo",
                 "volume_ml": 750,
                 "is_standard_75cl": True,
-                "match_status": "matched",
                 "rating": 4.1,
                 "ratings_count": 12000,
                 "price_eur": 11.49,
@@ -322,7 +320,6 @@ def test_adding_gall_compares_baglio_at_the_selected_weeks_price(browser_and_ser
             "main_grape": grape,
             "volume_ml": 750,
             "is_standard_75cl": True,
-            "match_status": "matched",
             "ratings_count": 4500,
         }
         wines = [

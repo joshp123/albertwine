@@ -166,7 +166,7 @@ export function reduce(state, action) {
         const lid = getListingKey(w);
         if (!lid || nextByListingId.has(lid)) continue;
         nextByListingId.set(lid, w);
-        const urlKey = getListingUrlKey(w.store, w.product_url || w.ah_url);
+        const urlKey = getListingUrlKey(w.store, w.product_url);
         if (urlKey && !nextByStoreUrl.has(urlKey)) nextByStoreUrl.set(urlKey, w);
         nextWines.push(w);
         added += 1;
@@ -262,12 +262,6 @@ export function reduce(state, action) {
       return { ...state, selectedCountries: nextCountries, selectedRegions: nextRegions };
     }
 
-    case "SELECT_ONLY_COUNTRY": {
-      const val = String(action.country || "").trim();
-      if (!val) return state;
-      return { ...state, selectedCountries: new Set([val]), selectedRegions: new Set() };
-    }
-
     case "TOGGLE_REGION": {
       const country = String(action.country || "").trim();
       const region = String(action.region || "").trim();
@@ -289,12 +283,6 @@ export function reduce(state, action) {
       if (action.checked) nextRegions.add(rk);
       else nextRegions.delete(rk);
       return { ...state, selectedRegions: nextRegions };
-    }
-
-    case "SELECT_ONLY_REGION": {
-      const rk = makeRegionKey(action.country, action.region);
-      if (!rk) return state;
-      return { ...state, selectedCountries: new Set(), selectedRegions: new Set([rk]) };
     }
 
     case "RESET_COUNTRIES": {
@@ -449,13 +437,8 @@ export function reduce(state, action) {
     }
 
     case "SET_BONUS_MODE": {
-      const raw = action.bonusMode;
-      const nextMode = raw === "next_week" ? "next_week" : raw === "current" || raw === "all" || raw === "this_week" ? "current" : null;
-      if (!nextMode || state.bonusMode === nextMode) return state;
-      return {
-        ...state,
-        bonusMode: nextMode,
-      };
+      if (state.bonusMode === action.bonusMode) return state;
+      return { ...state, bonusMode: action.bonusMode };
     }
 
     case "SET_SORT": {
@@ -488,21 +471,6 @@ export function reduce(state, action) {
         // Dismissing while cleared restores the previous valid selectedStores automatically
         storePickerCleared: open ? state.storePickerCleared : false,
         styleSheetOpen: open ? false : state.styleSheetOpen,
-        savedDrawerOpen: open ? false : state.savedDrawerOpen,
-        searchOverlay: open ? { ...state.searchOverlay, open: false } : state.searchOverlay,
-        detailBottleKey: open ? null : state.detailBottleKey,
-      };
-    }
-
-    case "SET_STYLE_SHEET_OPEN": {
-      const open = Boolean(action.open);
-      if (state.styleSheetOpen === open) return state;
-      return {
-        ...state,
-        openDropdown: open ? "flavour" : state.openDropdown === "flavour" ? null : state.openDropdown,
-        styleSheetOpen: open,
-        storeSheetOpen: open ? false : state.storeSheetOpen,
-        storePickerCleared: open ? false : state.storePickerCleared,
         savedDrawerOpen: open ? false : state.savedDrawerOpen,
         searchOverlay: open ? { ...state.searchOverlay, open: false } : state.searchOverlay,
         detailBottleKey: open ? null : state.detailBottleKey,
@@ -553,11 +521,6 @@ export function reduce(state, action) {
       };
     }
 
-    case "CLOSE_DETAIL": {
-      if (state.detailBottleKey === null) return state;
-      return { ...state, detailBottleKey: null };
-    }
-
     case "CLOSE_ALL_SHEETS": {
       if (
         !state.openDropdown &&
@@ -579,14 +542,6 @@ export function reduce(state, action) {
         savedDrawerOpen: false,
         searchOverlay: { ...state.searchOverlay, open: false },
         detailBottleKey: null,
-      };
-    }
-
-    case "RESET_PRICE_AND_BONUS": {
-      return {
-        ...state,
-        priceWindow: { min: null, max: null, presetId: "all" },
-        bonusMode: "all",
       };
     }
 
@@ -636,7 +591,7 @@ export function reduce(state, action) {
         sku: raw?.sku != null ? String(raw.sku) : w?.sku != null ? String(w.sku) : null,
         title: raw?.title || w?.title || "",
         wine_type: raw?.wine_type || w?.wine_type || null,
-        product_url: raw?.product_url || raw?.ah_url || w?.buy_url || null,
+        product_url: raw?.product_url || w?.buy_url || null,
         saved_price_eur: getSavedTillPrice(resolvedToday || w),
         saved_at: todayNl,
       });

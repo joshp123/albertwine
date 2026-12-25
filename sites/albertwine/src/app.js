@@ -23,7 +23,6 @@ import {
   getOriginParts,
   getStoreMeta,
   getWineGroupKey,
-  getWineTypeMeta,
   isSavedWineCheaperNow,
   isValidVolume,
   isWineSaved,
@@ -144,10 +143,6 @@ async function fetchJson(url) {
 
 async function ensureExtraWinesLoaded() {
   if (appState.catalog.extraLoaded) return;
-  if (appState.catalog.summary && appState.catalog.summary.extra_skus === 0) {
-    dispatch({ type: "CATALOG_MERGED", wines: [], extraLoaded: true, extraStatus: "loaded" });
-    return;
-  }
   if (extraWinesPromise) {
     await extraWinesPromise;
     return;
@@ -1073,7 +1068,7 @@ function renderTableAndMobile(vm) {
     if (!vm.universe.length && hasContentFilters) {
       resetBtn.dataset.action = "clear_filters";
       $("empty-msg").textContent =
-        `No ${getWineTypeMeta(appState.wineType).plural} match these filters.`;
+        `No ${WINE_TYPES.find((t) => t.id === appState.wineType).plural} match these filters.`;
       resetBtn.textContent = "Clear filters";
     } else if (vm.dominatedBy) {
       resetBtn.dataset.action = "all_prices";
@@ -1284,12 +1279,7 @@ function buildSearchItemsDom(container, query, onPick) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "search-item";
-    const ratingTxt =
-      w.match_status === "matched" && w.rating
-        ? `${w.rating.toFixed(1)}★ (${formatReviewsShort(w.ratings_count)})`
-        : w.match_status === "private_label"
-          ? "Own brand"
-          : "Not on Vivino";
+    const ratingTxt = `${w.rating.toFixed(1)}★ (${formatReviewsShort(w.ratings_count)})`;
     const priceDisplay = w.is_non_standard_size
       ? `€${w.checkout_price_eur.toFixed(2)} (€${w.price_eur.toFixed(2)}/750 ml)`
       : `€${w.price_eur.toFixed(2)}`;
@@ -1432,11 +1422,9 @@ function renderDetailDrawer(vm) {
       valueNote = `${vmPoint.gap.toFixed(1)}★ below best wine at €${w.price_eur.toFixed(2)} (${vmPoint.frontierRating.toFixed(1)}★)`;
       altBottle = findBetterAlternative(vmPoint, vm);
     }
-  } else if (w.match_status === "private_label") {
-    valueNote = "Shop own-brand (not on Vivino)";
   } else if (!isValidVolume(w)) {
     valueNote = "Not plotted (outside 375 ml to 3 L box range)";
-  } else if (w.rating && (w.ratings_count || 0) < 100) {
+  } else if (w.ratings_count < 100) {
     valueNote = "Not plotted (under 100 Vivino reviews)";
   } else if (!appState.selectedStores.has(w.store)) {
     valueNote = `Sold at ${formatStore(w)} (currently unchecked in Shops)`;
@@ -1498,7 +1486,7 @@ function renderDetailDrawer(vm) {
 
   const cleanSize = formatVolume(w.volume_ml, w.is_box);
   const kvRows = [
-    ["Vivino rating", w.rating ? `${w.rating.toFixed(1)}★ (${reviewsText(w.ratings_count)})` : "Not on Vivino"],
+    ["Vivino rating", `${w.rating.toFixed(1)}★ (${reviewsText(w.ratings_count)})`],
     ["Price", priceNote],
     ["Value", valueNote],
     ["Shop", formatStore(w)],
@@ -1626,34 +1614,6 @@ function renderDetailDrawer(vm) {
     }
   }
 
-  const t = w.taste || {};
-  const meters = [
-    ["Light", "Full", t.intensity],
-    ["Dry", "Sweet", t.sweetness],
-    ["Smooth", "Bitter (tannic)", t.tannin],
-    ["Soft", "Sharp (acidity)", t.acidity],
-    ["Gentle", "Fizzy", t.fizziness],
-  ].filter(([, , val]) => val != null);
-
-  const metersWrap = $("drawer-meters");
-  if (meters.length) {
-    metersWrap.hidden = false;
-    metersWrap.innerHTML =
-      `<div class="meters-heading">Taste (from Vivino)</div>` +
-      meters
-        .map(([low, high, val]) => {
-          const pct = Math.max(8, Math.min(92, Math.round(((val - 1) / 4) * 100)));
-          return `<div class="meter-row">
-            <span class="meter-pole">${escapeHtml(low)}</span>
-            <div class="meter-track"><span class="meter-marker" style="left:${pct}%"></span></div>
-            <span class="meter-pole meter-pole-right">${escapeHtml(high)}</span>
-          </div>`;
-        })
-        .join("");
-  } else {
-    metersWrap.hidden = true;
-  }
-
   const basketBtn = $("drawer-basket-btn");
   if (canAddToAhBasket(w)) {
     const inBasket = appState.basket.has(w.ah_sku);
@@ -1673,17 +1633,11 @@ function renderDetailDrawer(vm) {
   buyLink.href = safeBuy || "#";
   buyLink.textContent = isHamersma
     ? "Read review on Hamersma ↗"
-    : w.app_only
-      ? `Open in ${sm.label} app ↗`
-      : `Open on ${sm.label} ↗`;
+    : `Open on ${sm.label} ↗`;
   buyLink.hidden = !safeBuy;
 
   const vivLink = $("drawer-vivino-link");
-  const safeViv = safeHttpUrl(
-    w.vivino_url || (w.vivino_wine_id ? `https://www.vivino.com/w/${w.vivino_wine_id}` : null)
-  );
-  vivLink.href = safeViv || "#";
-  vivLink.hidden = !safeViv;
+  vivLink.href = `https://www.vivino.com/w/${w.vivino_wine_id}`;
 
   const saveBtn = $("drawer-save-btn");
   const saveLabel = $("drawer-save-label");
@@ -2072,10 +2026,8 @@ function wireEvents() {
     const act = $("reset-range-btn").dataset.action;
     if (act === "clear_filters") {
       dispatch({ type: "CLEAR_CONTENT_FILTERS" });
-    } else if (act === "all_prices") {
-      dispatch({ type: "SET_PRICE_PRESET", presetId: "all" });
     } else {
-      dispatch({ type: "RESET_PRICE_AND_BONUS" });
+      dispatch({ type: "SET_PRICE_PRESET", presetId: "all" });
     }
   });
 
