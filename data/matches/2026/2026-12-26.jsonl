@@ -647,6 +647,7 @@
 {"store":"ah","drink":"beer","sku":"96568","confidence":null,"listing_hash":"2d0433f3c326be65","reason":null}
 {"store":"ah","drink":"beer","sku":"96577","confidence":null,"listing_hash":"6c5e7028892dd82c","reason":null}
 {"store":"ah","drink":"beer","sku":"98859","confidence":null,"listing_hash":"20d969fce47a808a","reason":null}
+{"store":"ah","drink":"wine","sku":"599730","vivino_rating":4.0,"vivino_ratings_count":833}
 {"store":"aldi","drink":"beer","sku":"1201568","confidence":null,"listing_hash":"e9d49f2f1e2c1372","reason":null}
 {"store":"aldi","drink":"beer","sku":"1213433","beer_abv":5.0,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-5573170_17782_hd.jpeg","beer_name":"Schultenbräu Premium Pilsener","beer_slug":"aldi-nederland-schultenbrau-premium-pilsener","bid":5573170,"brewery_id":510555,"brewery_name":"ALDI Nederland","confidence":null,"country":"Netherlands","listing_hash":"6c99bc75c024f12e","rating":2.96,"ratings_count":159,"reason":"llm: Schultenbräu Premium Pilsener"}
 {"store":"aldi","drink":"beer","sku":"1213530","confidence":null,"listing_hash":"6d0687614f1ee7b0","reason":null}
@@ -678,6 +679,11 @@
 {"store":"aldi","drink":"beer","sku":"1235650","beer_abv":5.0,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-6672875_f7274_hd.jpeg","beer_name":"Karlsquell Premium","beer_slug":"aldi-nederland-karlsquell-premium","bid":6672875,"brewery_id":510555,"brewery_name":"ALDI Nederland","confidence":null,"country":"Netherlands","is_non_alcoholic":false,"listing_hash":"c4a19f2775f94ba2","match_status":"matched","rating":2.87,"ratings_count":602,"reason":"llm: Karlsquell Premium","type_name":"Pilsner - German"}
 {"store":"aldi","drink":"beer","sku":"1241414","beer_abv":0.0,"beer_label":"https://assets.untappd.com/site/assets/images/temp/badge-beer-default.png","beer_name":"Carista Cerveza Zero","beer_slug":"bbh-laarbeek-carista-cerveza-zero","bid":6768930,"brewery_id":605105,"brewery_name":"BBH Laarbeek","confidence":null,"country":"Netherlands","is_non_alcoholic":true,"listing_hash":"5950f887b3a27c4f","match_status":"matched","rating":3.08,"ratings_count":25,"reason":"llm: Exact Carista Cerveza Zero 0.0% candidate","type_name":"Lager - Other"}
 {"store":"aldi","drink":"beer","sku":"1243071","confidence":null,"listing_hash":"370b3ef7ddb16d52","reason":null}
+{"store":"aldi","drink":"wine","sku":"1207341","vivino_grapes":["Godello","Rabigato","Malvasia Fina","Muscat Blanc"]}
+{"store":"aldi","drink":"wine","sku":"1208856","vivino_grapes":["Shiraz/Syrah","Tempranillo"]}
+{"store":"aldi","drink":"wine","sku":"1211036","vivino_grapes":["Fiano","Verdeca","Pecorino"]}
+{"store":"aldi","drink":"wine","sku":"1216850","vivino_grapes":["Mourvedre","Shiraz/Syrah","Grenache"]}
+{"store":"aldi","drink":"wine","sku":"1233431","vivino_ratings_count":103}
 {"store":"aldi_uk","drink":"beer_gb","sku":"000000000000399105","confidence":null,"listing_hash":"4eb2fdb1536ae179","reason":null}
 {"store":"aldi_uk","drink":"beer_gb","sku":"000000000000399269","confidence":null,"listing_hash":"e95899286e0c4531","reason":null}
 {"store":"aldi_uk","drink":"beer_gb","sku":"000000000000399307","listing_hash":"50e08c05ed048d28"}
@@ -1257,8 +1263,8 @@
 {"store":"beerrepublic","drink":"beer","sku":"10308758012242","listing_hash":"1b42eb2996770b67"}
 {"store":"beerrepublic","drink":"beer","sku":"10308861919570","listing_hash":"f9bb306a1de91c59"}
 {"store":"beerrepublic","drink":"beer","sku":"10308894359890","beer_abv":13.0,"beer_ibu":40,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-5350903_18f5b_hd.jpeg","beer_name":"Dividing Time (2023)","beer_slug":"firestone-walker-brewing-company-dividing-time-2023","bid":5350903,"brewery_id":524,"brewery_name":"Firestone Walker Brewing Company","country":"United States","is_non_alcoholic":false,"listing_hash":"98ff1eb57432adca","match_status":"matched","rating":4.12,"ratings_count":1111,"reason":"llm: Exact Dividing Time 2023 13.0% candidate","type_name":"Barleywine - Other"}
-{"store":"beerrepublic","drink":"beer","sku":"10313177137490","listing_hash":"f7864d587c392721"}
-{"store":"beerrepublic","drink":"beer","sku":"10313208922450","listing_hash":"b4d1480d76aa2db5"}
+{"store":"beerrepublic","drink":"beer","sku":"10313177137490","confidence":null,"listing_hash":"663eae9efdd28460","ratings_count":690,"reason":"llm: Exact Parabolux 2023; ABV 14.5 matches."}
+{"store":"beerrepublic","drink":"beer","sku":"10313208922450","confidence":null,"listing_hash":"f2fe4218e1f2e8ed","ratings_count":685,"reason":"llm: Exact Sleep Mode 2024; ABV 13.2 matches."}
 {"store":"beerrepublic","drink":"beer","sku":"10313406021970","listing_hash":"61d00578df548995"}
 {"store":"beerrepublic","drink":"beer","sku":"10326547071314","listing_hash":"7b046b76efabb304"}
 {"store":"beerrepublic","drink":"beer","sku":"10326619423058","listing_hash":"cec81a93ebcdc0fa"}
@@ -1454,11 +1460,11 @@
 {"store":"beerrepublic","drink":"beer","sku":"10815592431954","listing_hash":"ea0036c778a9aa1f"}
 {"store":"beerrepublic","drink":"beer","sku":"10815598526802","listing_hash":"ea15e36d95ef32a8"}
 {"store":"beerrepublic","drink":"beer","sku":"10815691456850","listing_hash":"a96c6725a9fc4842"}
-{"store":"beerrepublic","drink":"beer","sku":"10819573809490","listing_hash":"4197e64f466848d8"}
-{"store":"beerrepublic","drink":"beer","sku":"10819639050578","listing_hash":"dd1b904113c895e6"}
+{"store":"beerrepublic","drink":"beer","sku":"10819573809490","confidence":null,"listing_hash":"aa1d9a4cd4a4f4d3","ratings_count":1909,"reason":"llm: Exact Mind Haze Galaxy Bender; ABV matches."}
+{"store":"beerrepublic","drink":"beer","sku":"10819639050578","beer_abv":4.2,"beer_ibu":50,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-6401850_a5f29_hd.jpeg","bid":6401850,"confidence":null,"listing_hash":"96cc61608320242d","rating":3.6,"ratings_count":1444,"reason":"llm: Exact Easy Jack; ABV 4.2 matches."}
 {"store":"beerrepublic","drink":"beer","sku":"10819729949010","confidence":null,"listing_hash":"6881302367184de7","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"10819903029586","listing_hash":"3e19baa31807976e"}
-{"store":"beerrepublic","drink":"beer","sku":"10819973579090","listing_hash":"693b5f8010b37782"}
+{"store":"beerrepublic","drink":"beer","sku":"10819973579090","beer_abv":null,"beer_ibu":null,"beer_label":null,"beer_name":null,"beer_slug":null,"bid":null,"brewery_id":null,"brewery_name":null,"confidence":null,"country":null,"is_non_alcoholic":null,"listing_hash":"d75d8399aab4e213","match_status":"unmatched","rating":null,"ratings_count":null,"reason":"llm: ABV mismatch 13.8 vs 12.0; no exact entry.","type_name":null}
 {"store":"beerrepublic","drink":"beer","sku":"10822143770962","confidence":null,"listing_hash":"97330b5e74006f77","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"10822151602514","confidence":null,"listing_hash":"525c26520124a438","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"10822223692114","listing_hash":"dd9fff80ff003839"}
@@ -1879,8 +1885,8 @@
 {"store":"beerrepublic","drink":"beer","sku":"11206996066642","confidence":null,"listing_hash":"14da2df829e50c62","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"11206996722002","confidence":null,"listing_hash":"330a1526ab6ffd47","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"11206999048530","confidence":null,"listing_hash":"264536faad692bf5","reason":null}
-{"store":"beerrepublic","drink":"beer","sku":"11207000457554","listing_hash":"ecdd91b5be837a16"}
-{"store":"beerrepublic","drink":"beer","sku":"11207001637202","listing_hash":"1d88fe6222e8d433"}
+{"store":"beerrepublic","drink":"beer","sku":"11207000457554","listing_hash":"5da7e44d5e1e1eba","reason":"llm: Ambiguous Lacto-Kooler colour; no exact variant."}
+{"store":"beerrepublic","drink":"beer","sku":"11207001637202","confidence":null,"listing_hash":"9dfd1f7f3bd657dd","reason":"llm: Exact Black Butte Porter; ABV 5.5 matches."}
 {"store":"beerrepublic","drink":"beer","sku":"11207006159186","listing_hash":"8d2827345e0aae6a"}
 {"store":"beerrepublic","drink":"beer","sku":"11207008125266","confidence":null,"listing_hash":"720693cfa10e242b","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"11228087124306","confidence":null,"listing_hash":"76cf1e03a00ce545","reason":null}
@@ -2145,7 +2151,7 @@
 {"store":"beerrepublic","drink":"beer","sku":"11415013392722","listing_hash":"fecf98563bb13bfd"}
 {"store":"beerrepublic","drink":"beer","sku":"11415017193810","listing_hash":"2fd582cbef94e578"}
 {"store":"beerrepublic","drink":"beer","sku":"11415018996050","listing_hash":"3c45623009dcd789"}
-{"store":"beerrepublic","drink":"beer","sku":"11415019258194","listing_hash":"5c0c1e8642f00731"}
+{"store":"beerrepublic","drink":"beer","sku":"11415019258194","beer_abv":13.1,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-3300013_81e50_hd.jpeg","beer_name":"Santa's Brass (2021)","beer_slug":"drake-s-brewing-company-santa-s-brass-2021","bid":4626564,"brewery_id":464,"brewery_name":"Drake’s Brewing Company","country":"United States","is_non_alcoholic":false,"listing_hash":"8faee8f82073336a","match_status":"matched","rating":4.32,"ratings_count":339,"reason":"llm: Exact Santa's Brass; ABV matches 2021 vintage.","type_name":"Barleywine - American"}
 {"store":"beerrepublic","drink":"beer","sku":"11415048290642","listing_hash":"73c5b1d9192d99c1"}
 {"store":"beerrepublic","drink":"beer","sku":"11415050912082","listing_hash":"75694c40ea859ff2"}
 {"store":"beerrepublic","drink":"beer","sku":"11415052583250","listing_hash":"449192be4eea472d"}
@@ -2168,33 +2174,33 @@
 {"store":"beerrepublic","drink":"beer","sku":"11419551236434","listing_hash":"697abd235fa23291"}
 {"store":"beerrepublic","drink":"beer","sku":"11419567685970","listing_hash":"63ff67157e5df828"}
 {"store":"beerrepublic","drink":"beer","sku":"11419584332114","listing_hash":"776ef067052ec2fd"}
-{"store":"beerrepublic","drink":"beer","sku":"11419599339858","listing_hash":"612905d820d855d8"}
-{"store":"beerrepublic","drink":"beer","sku":"11419603042642","listing_hash":"4f5ddb9ef0721fab"}
-{"store":"beerrepublic","drink":"beer","sku":"11419617886546","listing_hash":"aa8cf030e09e0244"}
-{"store":"beerrepublic","drink":"beer","sku":"11419623063890","listing_hash":"91f191a1c0113c1e"}
-{"store":"beerrepublic","drink":"beer","sku":"11419649507666","listing_hash":"2e147f8d74d93052"}
-{"store":"beerrepublic","drink":"beer","sku":"11419664941394","listing_hash":"97481509c6b9fe84"}
-{"store":"beerrepublic","drink":"beer","sku":"11419684471122","listing_hash":"af13b41c252324e6"}
-{"store":"beerrepublic","drink":"beer","sku":"11419795128658","listing_hash":"31b4d544c34ebc03"}
-{"store":"beerrepublic","drink":"beer","sku":"11419840053586","listing_hash":"d0c2016af2488642"}
+{"store":"beerrepublic","drink":"beer","sku":"11419599339858","confidence":null,"listing_hash":"3334815448442224","ratings_count":2617,"reason":"llm: Exact Pumpkin Pie Cheesecake; ABV matches."}
+{"store":"beerrepublic","drink":"beer","sku":"11419603042642","beer_abv":7.0,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-7198976_09d28_hd.jpeg","beer_name":"Demoliri 0041","beer_slug":"messorem-demoliri-0041","bid":7198976,"brewery_id":427314,"brewery_name":"Messorem ","country":"Canada","is_non_alcoholic":false,"listing_hash":"5818549f4aa33674","match_status":"matched","rating":4.15,"ratings_count":182,"reason":"llm: Exact Demoliri 0041; ABV matches.","type_name":"IPA - New England / Hazy"}
+{"store":"beerrepublic","drink":"beer","sku":"11419617886546","confidence":null,"listing_hash":"202d2ce45add5302","ratings_count":6553,"reason":"llm: Exact Juice Monster; ABV matches."}
+{"store":"beerrepublic","drink":"beer","sku":"11419623063890","beer_abv":7.0,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-7198993_c500f_hd.jpeg","beer_name":"Demoliri 0042","beer_slug":"messorem-demoliri-0042","bid":7198993,"brewery_id":427314,"brewery_name":"Messorem ","country":"Canada","is_non_alcoholic":false,"listing_hash":"c7bf7851e1ece7e7","match_status":"matched","rating":4.2,"ratings_count":128,"reason":"llm: Exact Demoliri 0042; ABV matches.","type_name":"IPA - New England / Hazy"}
+{"store":"beerrepublic","drink":"beer","sku":"11419649507666","confidence":null,"listing_hash":"7320872aacc9dff3","ratings_count":207,"reason":"llm: Exact Commori; ABV matches."}
+{"store":"beerrepublic","drink":"beer","sku":"11419664941394","confidence":null,"listing_hash":"ebde61e47aefb810","ratings_count":165,"reason":"llm: Exact Quinque Rosae; ABV matches."}
+{"store":"beerrepublic","drink":"beer","sku":"11419684471122","confidence":null,"listing_hash":"1abf1889189c6366","ratings_count":170,"reason":"llm: Exact Mähen; ABV matches."}
+{"store":"beerrepublic","drink":"beer","sku":"11419795128658","confidence":null,"listing_hash":"33703b0afec10655","reason":"llm: Exact Barn Owl Barrel Aged; ABV matches."}
+{"store":"beerrepublic","drink":"beer","sku":"11419840053586","confidence":null,"listing_hash":"3819ec0529392ef4","reason":"llm: Exact Wise Old Owl Black Wax; ABV matches."}
 {"store":"beerrepublic","drink":"beer","sku":"11420042625362","confidence":null,"listing_hash":"eff2cf8ae4c83487","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"11420115992914","confidence":null,"listing_hash":"eff946927a55402c","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"11420164194642","confidence":null,"listing_hash":"2998285c191ecc42","reason":null}
-{"store":"beerrepublic","drink":"beer","sku":"11420200206674","listing_hash":"60551d9b2340dfa8"}
-{"store":"beerrepublic","drink":"beer","sku":"11420200993106","listing_hash":"34ec3f5057cb5449"}
-{"store":"beerrepublic","drink":"beer","sku":"11420237136210","listing_hash":"501cc82574bebd27"}
-{"store":"beerrepublic","drink":"beer","sku":"11420281962834","listing_hash":"69c05c2fd044b9f8"}
-{"store":"beerrepublic","drink":"beer","sku":"11420313157970","listing_hash":"efd3713e5fa5fa78"}
-{"store":"beerrepublic","drink":"beer","sku":"11420316533074","listing_hash":"4c5d6d0bd107da25"}
+{"store":"beerrepublic","drink":"beer","sku":"11420200206674","confidence":null,"listing_hash":"b68c17a5b4efc3de","ratings_count":823,"reason":"llm: Exact Burn Off; ABV matches."}
+{"store":"beerrepublic","drink":"beer","sku":"11420200993106","confidence":null,"listing_hash":"d8da265ed90b762f","ratings_count":1522,"reason":"llm: Exact Parabolita Mocha Latte; ABV matches."}
+{"store":"beerrepublic","drink":"beer","sku":"11420237136210","confidence":null,"listing_hash":"ab3c1e423b0ec759","ratings_count":547,"reason":"llm: Exact Stephen Barleywine Ale; ABV matches."}
+{"store":"beerrepublic","drink":"beer","sku":"11420281962834","beer_abv":11.7,"beer_ibu":46,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-6690983_36b94_hd.jpeg","beer_name":"Parabanilla (2026)","beer_slug":"firestone-walker-brewing-company-parabanilla-2026","bid":6690983,"confidence":null,"listing_hash":"f6df4f3c02370365","rating":4.2,"ratings_count":380,"reason":"llm: Parabanilla (2026) ABV 11.7 and style match","type_name":"Stout - Imperial / Double Pastry"}
+{"store":"beerrepublic","drink":"beer","sku":"11420313157970","confidence":null,"listing_hash":"972fa8a77fbdc129","ratings_count":532,"reason":"llm: Exact Collective Choice (2026), ABV 11.8"}
+{"store":"beerrepublic","drink":"beer","sku":"11420316533074","confidence":null,"listing_hash":"d7af896f44826477","ratings_count":456,"reason":"llm: Exact Spumoni Pony, ABV 13.3"}
 {"store":"beerrepublic","drink":"beer","sku":"11420335440210","confidence":null,"listing_hash":"f63a5baad9316c94","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"11420369125714","confidence":null,"listing_hash":"72c2e08740ad33e2","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"11420393472338","confidence":null,"listing_hash":"4ba64e9ffc8d9a91","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"11420573368658","confidence":null,"listing_hash":"63549000b9e285d5","reason":null}
-{"store":"beerrepublic","drink":"beer","sku":"11434457268562","listing_hash":"477c0b897ce3fc6a"}
-{"store":"beerrepublic","drink":"beer","sku":"11434490659154","listing_hash":"2ce54fe9926a65a1"}
+{"store":"beerrepublic","drink":"beer","sku":"11434457268562","listing_hash":"d581321daafc0119","reason":"llm: No Gold Wax Dark Craft candidate; ABV differs"}
+{"store":"beerrepublic","drink":"beer","sku":"11434490659154","beer_abv":null,"beer_label":null,"beer_name":null,"beer_slug":null,"bid":null,"brewery_id":null,"brewery_name":null,"confidence":null,"country":null,"is_non_alcoholic":null,"listing_hash":"e4408353b180f045","match_status":"unmatched","rating":null,"ratings_count":null,"reason":"llm: Red Wax candidate ABV 12.5 not 14.0","type_name":null}
 {"store":"beerrepublic","drink":"beer","sku":"11446753427794","confidence":null,"listing_hash":"1d16abe943d80fa4","reason":null}
-{"store":"beerrepublic","drink":"beer","sku":"11447077470546","listing_hash":"b1b62ecb011571ba"}
-{"store":"beerrepublic","drink":"beer","sku":"11447086252370","listing_hash":"b248d64ac3cfed88"}
+{"store":"beerrepublic","drink":"beer","sku":"11447077470546","confidence":null,"listing_hash":"826a5d10a764858a","reason":"llm: Exact Rye Barrel Old Rasputin XVIII, ABV 11.3"}
+{"store":"beerrepublic","drink":"beer","sku":"11447086252370","beer_abv":11.2,"beer_ibu":38,"beer_label":"https://assets.untappd.com/site/brewery_logos/brewery-NorthCoastBrewingCompany_919_d2110.jpeg","beer_name":"Barrel Aged Old Rasputin XIX In Rye Whiskey Barrels","beer_slug":"north-coast-brewing-company-barrel-aged-old-rasputin-xix-in-rye-whiskey-barrels","bid":1924624,"brewery_id":919,"brewery_name":"North Coast Brewing Company","country":"United States","is_non_alcoholic":false,"listing_hash":"f03ae72fba2157a3","match_status":"matched","rating":4.2,"ratings_count":997,"reason":"llm: Exact rye-barrel Old Rasputin XIX, ABV 11.2","type_name":"Stout - Russian Imperial"}
 {"store":"beerrepublic","drink":"beer","sku":"11447108698450","confidence":null,"listing_hash":"6353a30cfe03c1f8","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"11447110861138","confidence":null,"listing_hash":"d7d2bce46df25598","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"11447134880082","confidence":null,"listing_hash":"aada03344819d5f1","reason":null}
@@ -2243,9 +2249,9 @@
 {"store":"beerrepublic","drink":"beer","sku":"4708073144391","confidence":null,"listing_hash":"c96f951c8cc29781","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"4708076847175","confidence":null,"listing_hash":"a64fed015007d54c","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"4791781097543","listing_hash":"69d59b457396e018"}
-{"store":"beerrepublic","drink":"beer","sku":"4894649352263","listing_hash":"47dba4c3e51d13d6"}
+{"store":"beerrepublic","drink":"beer","sku":"4894649352263","confidence":null,"listing_hash":"79fbbd2b89375f88","ratings_count":154579,"reason":"llm: Exact Firestone Walker Mind Haze, ABV 6.7"}
 {"store":"beerrepublic","drink":"beer","sku":"6022723305644","listing_hash":"829f8819c0fcdbfc"}
-{"store":"beerrepublic","drink":"beer","sku":"6041168478380","listing_hash":"dcc0101c6a53e771"}
+{"store":"beerrepublic","drink":"beer","sku":"6041168478380","confidence":null,"listing_hash":"01fd3da9a3d0ecab","ratings_count":264094,"reason":"llm: Exact Firestone Walker Union Jack IPA, ABV 7.0"}
 {"store":"beerrepublic","drink":"beer","sku":"62662475801","listing_hash":"50bea434e29ba6ba"}
 {"store":"beerrepublic","drink":"beer","sku":"6629600100524","listing_hash":"6d40e3ea47beb0c6"}
 {"store":"beerrepublic","drink":"beer","sku":"6641996857516","confidence":null,"listing_hash":"5e42f27706d8d075","reason":null}
@@ -2253,15 +2259,15 @@
 {"store":"beerrepublic","drink":"beer","sku":"6769193910444","confidence":null,"listing_hash":"29a376a18857b241","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"6812626452652","listing_hash":"566bf3a78601c1fc"}
 {"store":"beerrepublic","drink":"beer","sku":"6823827177644","confidence":null,"listing_hash":"037154dcf46c6a19","reason":null}
-{"store":"beerrepublic","drink":"beer","sku":"6895998992556","listing_hash":"88f7dae1a7ecdff7"}
+{"store":"beerrepublic","drink":"beer","sku":"6895998992556","brewery_id":3880,"confidence":null,"listing_hash":"26f3d6ffd4ae9bda","ratings_count":29881,"reason":"llm: Exact Anderson Valley Salted Caramel BA Porter, ABV 9.5"}
 {"store":"beerrepublic","drink":"beer","sku":"7100662186156","confidence":null,"listing_hash":"388321bfca4cea7c","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"7119448735916","listing_hash":"c060b873b0e91f7a"}
 {"store":"beerrepublic","drink":"beer","sku":"7119474360492","listing_hash":"b9cb8e523091d050"}
 {"store":"beerrepublic","drink":"beer","sku":"7119503294636","listing_hash":"ce22ed6c24f7e5ac"}
 {"store":"beerrepublic","drink":"beer","sku":"7209219719340","confidence":null,"listing_hash":"db723ce95b5d890b","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"7222570942636","confidence":null,"listing_hash":"39451e8b64f3da7d","reason":null}
-{"store":"beerrepublic","drink":"beer","sku":"7275483496620","listing_hash":"d70f5b9f8fcebcde"}
-{"store":"beerrepublic","drink":"beer","sku":"7275487887532","listing_hash":"731716e7bbfd5fe5"}
+{"store":"beerrepublic","drink":"beer","sku":"7275483496620","confidence":null,"listing_hash":"89fba1c024bf893b","ratings_count":61418,"reason":"llm: Exact El Segundo Broken Skull IPA, ABV 6.7"}
+{"store":"beerrepublic","drink":"beer","sku":"7275487887532","confidence":null,"listing_hash":"b3d7678806637d58","ratings_count":28375,"reason":"llm: Exact El Segundo Mayberry IPA, ABV 7.2"}
 {"store":"beerrepublic","drink":"beer","sku":"7275494015148","confidence":null,"listing_hash":"527019481130291b","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"7278736638124","listing_hash":"5c68c61cecf6273d"}
 {"store":"beerrepublic","drink":"beer","sku":"7286748479660","listing_hash":"35bb65e77bbd66ef"}
@@ -2309,9 +2315,9 @@
 {"store":"beerrepublic","drink":"beer","sku":"8483357983058","confidence":null,"listing_hash":"beb29067b23e0963","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"8483376070994","confidence":null,"listing_hash":"097b4294410e98ee","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"8483393700178","confidence":null,"listing_hash":"29839b31c38a5ca7","reason":null}
-{"store":"beerrepublic","drink":"beer","sku":"8483401859410","listing_hash":"5efde7318002c860"}
-{"store":"beerrepublic","drink":"beer","sku":"8483404808530","listing_hash":"9b751f31ab54b8d1"}
-{"store":"beerrepublic","drink":"beer","sku":"8483406774610","listing_hash":"ec97bf0ba14f1c37"}
+{"store":"beerrepublic","drink":"beer","sku":"8483401859410","confidence":null,"listing_hash":"c18608ecf2155240","reason":"llm: Exact Rye Barrel Old Rasputin XXII, ABV 11.9"}
+{"store":"beerrepublic","drink":"beer","sku":"8483404808530","confidence":null,"listing_hash":"5eff2b5435323ed5","reason":"llm: Exact Bourbon Barrel Old Rasputin XXII, ABV 11.3"}
+{"store":"beerrepublic","drink":"beer","sku":"8483406774610","beer_abv":null,"beer_label":null,"beer_name":null,"beer_slug":null,"bid":null,"brewery_id":null,"brewery_name":null,"confidence":null,"country":null,"is_non_alcoholic":null,"listing_hash":"466c1d0d4f22bebf","match_status":"unmatched","rating":null,"ratings_count":null,"reason":"llm: No matching 2018 Cellar Reserve; ABV 13.5","type_name":null}
 {"store":"beerrepublic","drink":"beer","sku":"8483474997586","listing_hash":"2998c5fbe5fddef7"}
 {"store":"beerrepublic","drink":"beer","sku":"8483479454034","listing_hash":"fe49bed309cdd8be"}
 {"store":"beerrepublic","drink":"beer","sku":"8483499180370","listing_hash":"3bc385b6bdaf5578"}
@@ -2402,9 +2408,9 @@
 {"store":"beerrepublic","drink":"beer","sku":"8978448908","confidence":null,"listing_hash":"a2d83291ad282718","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"8990950092","listing_hash":"af032a10dce8adfb"}
 {"store":"beerrepublic","drink":"beer","sku":"9278226334034","confidence":null,"listing_hash":"9ad7c663b2f9fa1d","reason":null}
-{"store":"beerrepublic","drink":"beer","sku":"9278248681810","listing_hash":"e73b7ae9c6a9bee0"}
-{"store":"beerrepublic","drink":"beer","sku":"9278342594898","listing_hash":"592aa36dc545cec1"}
-{"store":"beerrepublic","drink":"beer","sku":"9278504403282","listing_hash":"92708b814f9a2117"}
+{"store":"beerrepublic","drink":"beer","sku":"9278248681810","confidence":null,"listing_hash":"1a84ceffe19c65ff","ratings_count":111127,"reason":"llm: Exact Firestone Walker Pivo Pils, ABV 5.3"}
+{"store":"beerrepublic","drink":"beer","sku":"9278342594898","confidence":null,"listing_hash":"f63b365455c7070e","ratings_count":13894,"reason":"llm: Exact Mind Haze Cosmic Crusher, ABV 9.5"}
+{"store":"beerrepublic","drink":"beer","sku":"9278504403282","confidence":null,"listing_hash":"3bcaecb11fb0f056","ratings_count":5864,"reason":"llm: Exact Firestone IPA, ABV 6.5"}
 {"store":"beerrepublic","drink":"beer","sku":"9278522556754","confidence":null,"listing_hash":"2ba8d0b5615dc58b","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"9278531076434","confidence":null,"listing_hash":"2fa717a3962fc3ad","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"9303256727890","listing_hash":"511f6719bd38e66d"}
@@ -2420,8 +2426,8 @@
 {"store":"beerrepublic","drink":"beer","sku":"9575599014226","confidence":null,"listing_hash":"1be28ba402b47e99","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"9575628177746","confidence":null,"listing_hash":"04d1e5c0e2ec3261","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"9716803404114","listing_hash":"5847d8f9552ba069"}
-{"store":"beerrepublic","drink":"beer","sku":"9727339233618","listing_hash":"a80360f909eb53b7"}
-{"store":"beerrepublic","drink":"beer","sku":"9729209303378","listing_hash":"dde6fa1e25ea5ed6"}
+{"store":"beerrepublic","drink":"beer","sku":"9727339233618","confidence":null,"listing_hash":"162905ecdd2364fd","ratings_count":11996,"reason":"llm: Exact Broken Skull American Lager, ABV 4.8"}
+{"store":"beerrepublic","drink":"beer","sku":"9729209303378","confidence":null,"listing_hash":"2d49fdf8e05c7b4c","ratings_count":1587,"reason":"llm: ParAmburana (2024) ABV 12.8 match"}
 {"store":"beerrepublic","drink":"beer","sku":"9732730585426","listing_hash":"9867add4083805d3"}
 {"store":"beerrepublic","drink":"beer","sku":"9816704155986","confidence":null,"listing_hash":"14c0b3bbb1c54211","reason":null}
 {"store":"beerrepublic","drink":"beer","sku":"9816883462482","confidence":null,"listing_hash":"81dcd1ea27ee3cb6","reason":null}
@@ -2443,6 +2449,37 @@
 {"store":"beerrepublic","drink":"beer","sku":"9979557577042","listing_hash":"980cd719c822b031"}
 {"store":"beerrepublic","drink":"beer","sku":"9990454051154","listing_hash":"04d5c0d9338d4e5e"}
 {"store":"beerrepublic","drink":"beer","sku":"9997852770642","listing_hash":"dd22bbe7cf84a4f2"}
+{"store":"bovino","drink":"wine","sku":"100029","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Alicante Bouschet","Touriga Franca","Tempranillo","Trincadeira"]}
+{"store":"bovino","drink":"wine","sku":"109534","vivino_rating":4.3,"vivino_ratings_count":1867}
+{"store":"bovino","drink":"wine","sku":"109927","vivino_grapes":["Rondinella","Molinara","Corvinone","Oseleta","Corvina"]}
+{"store":"bovino","drink":"wine","sku":"111268","vivino_grapes":["Refosco","Cabernet Sauvignon","Merlot","Carménère","Marzemino"]}
+{"store":"bovino","drink":"wine","sku":"114601","vivino_grapes":["Tempranillo","Trincadeira","Shiraz/Syrah","Touriga Nacional"]}
+{"store":"bovino","drink":"wine","sku":"118316","vivino_grapes":["Pinot Noir","Chardonnay"]}
+{"store":"bovino","drink":"wine","sku":"121600","vivino_rating":4.0,"vivino_ratings_count":26}
+{"store":"bovino","drink":"wine","sku":"126267","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"136974","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"bovino","drink":"wine","sku":"141237","vivino_ratings_count":107}
+{"store":"bovino","drink":"wine","sku":"145614","vivino_grapes":["Petit Verdot","Merlot"]}
+{"store":"bovino","drink":"wine","sku":"147869","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"bovino","drink":"wine","sku":"148515","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"150256","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"150763","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"33294","vivino_grapes":["Shiraz/Syrah","Grenache","Mourvedre"]}
+{"store":"bovino","drink":"wine","sku":"43975","vivino_grapes":["Riesling","Grüner Veltliner"]}
+{"store":"bovino","drink":"wine","sku":"491","vivino_grapes":["Colorino del Valdarno","Cabernet Sauvignon","Sangiovese"]}
+{"store":"bovino","drink":"wine","sku":"49963","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"bovino","drink":"wine","sku":"49979","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"57513","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"bovino","drink":"wine","sku":"65833","vivino_grapes":["Primitivo","Shiraz/Syrah","Cabernet Sauvignon","Merlot"]}
+{"store":"bovino","drink":"wine","sku":"66715","vivino_grapes":["Grenache","Shiraz/Syrah"]}
+{"store":"bovino","drink":"wine","sku":"71148","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Alicante Bouschet","Touriga Franca","Tempranillo","Trincadeira"]}
+{"store":"colaris","drink":"wine","sku":"1994620","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"colaris","drink":"wine","sku":"E102816","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"colaris","drink":"wine","sku":"E103731","vivino_grapes":["Tempranillo","Tinta Barroca","Trincadeira","Touriga Franca"]}
+{"store":"colaris","drink":"wine","sku":"E104654","vivino_grapes":["Tempranillo","Tinta Barroca","Trincadeira","Touriga Franca"]}
+{"store":"colaris","drink":"wine","sku":"E105570","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"colaris","drink":"wine","sku":"E107225","vivino_grapes":["Tempranillo","Tinta Barroca","Trincadeira","Touriga Franca"]}
+{"store":"colaris","drink":"wine","sku":"K212126","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
 {"store":"dirk","drink":"beer","sku":"102827","confidence":null,"listing_hash":"6e18c1cab27f2b39","reason":null}
 {"store":"dirk","drink":"beer","sku":"103114","confidence":null,"listing_hash":"3c9b02b6c6772b6b","reason":"llm: No exact Export Bier candidate."}
 {"store":"dirk","drink":"beer","sku":"103405","confidence":null,"listing_hash":"2231927cbc4b0b5c","reason":null}
@@ -2875,6 +2912,18 @@
 {"store":"drankdozijn","drink":"beer","sku":"69745","confidence":null,"listing_hash":"6fb7b2dc8b859292","reason":null}
 {"store":"drankdozijn","drink":"beer","sku":"69748","confidence":null,"listing_hash":"c2494cd3aaca24c9","reason":null}
 {"store":"drankdozijn","drink":"beer","sku":"69792","confidence":null,"listing_hash":"07777092eb6568b6","reason":null}
+{"store":"gall","drink":"wine","sku":"133647","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"gall","drink":"wine","sku":"138584","vivino_grapes":["Touriga Nacional","Touriga Franca","Tempranillo","Tinta Barroca"]}
+{"store":"gall","drink":"wine","sku":"157139","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"gall","drink":"wine","sku":"402745","vivino_grapes":["Mourvedre","Shiraz/Syrah"]}
+{"store":"gall","drink":"wine","sku":"409316","vivino_grapes":["Carménère","Cabernet Sauvignon","Cabernet Franc","Malbec","Petit Verdot"]}
+{"store":"gall","drink":"wine","sku":"410314","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"gall","drink":"wine","sku":"415383","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"gall","drink":"wine","sku":"422487","vivino_grapes":["Mourvedre","Shiraz/Syrah","Grenache"]}
+{"store":"gall","drink":"wine","sku":"441066","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"gall","drink":"wine","sku":"456039","vivino_grapes":["Chardonnay","Pinot Noir","Pinot Meunier"]}
+{"store":"gall","drink":"wine","sku":"476242","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"gall","drink":"wine","sku":"481904","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Cabernet Franc","Mourvedre","Petit Verdot"]}
 {"store":"hanos","drink":"beer","sku":"1001550","confidence":null,"listing_hash":"37b65092b4e5a1b5","reason":null}
 {"store":"hanos","drink":"beer","sku":"1004660","beer_abv":5.5,"beer_ibu":15,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-4700_2ee81_hd.jpeg","beer_name":"Wit","beer_slug":"brouwerij-st-bernardus-wit","bid":4700,"brewery_id":296,"brewery_name":"Brouwerij St.Bernardus","confidence":null,"country":"Belgium","is_non_alcoholic":false,"listing_hash":"3ba4148377b0e93b","match_status":"matched","rating":3.57,"ratings_count":129529,"reason":"llm: Exact St. Bernardus Wit.","type_name":"Wheat Beer - Witbier / Blanche"}
 {"store":"hanos","drink":"beer","sku":"1004670","confidence":null,"listing_hash":"6909bac3213d507f","reason":null}
@@ -4083,6 +4132,36 @@
 {"store":"hanos","drink":"beer","sku":"2120100","confidence":null,"listing_hash":"e1cca06b6f651d05","reason":null}
 {"store":"hanos","drink":"beer","sku":"2120140","confidence":null,"listing_hash":"81b3921239c3d005","reason":null}
 {"store":"hanos","drink":"beer","sku":"25107804","confidence":null,"listing_hash":"578cadaad05d16d7","reason":null}
+{"store":"hanos","drink":"wine","sku":"8000255","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8009010","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8010770","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8010990","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8011000","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8011640","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8014240","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8014330","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8019010","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8019030","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8021241","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8022240","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8030213","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8200590","vivino_rating":4.0,"vivino_ratings_count":2476}
+{"store":"hanos","drink":"wine","sku":"8207490","vivino_rating":4.0,"vivino_ratings_count":2476}
+{"store":"hanos","drink":"wine","sku":"8230033","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Alicante Bouschet","Touriga Franca","Tempranillo","Trincadeira"]}
+{"store":"hanos","drink":"wine","sku":"8230060","vivino_grapes":["Tempranillo","Trincadeira","Shiraz/Syrah","Touriga Nacional"]}
+{"store":"hanos","drink":"wine","sku":"8505710","vivino_grapes":["Parraleta","Macabeo"]}
+{"store":"hanos","drink":"wine","sku":"8506460","vivino_grapes":["Graciano","Grenache","Tempranillo","Mazuelo"]}
+{"store":"hanos","drink":"wine","sku":"8511330","vivino_grapes":["Graciano","Grenache","Tempranillo","Mazuelo"]}
+{"store":"hanos","drink":"wine","sku":"8529080","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8531660","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8534860","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8537680","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Carménère"]}
+{"store":"hanos","drink":"wine","sku":"8556750","vivino_grapes":["Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"8579551","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"9000320","vivino_grapes":["Tempranillo","Tinta Barroca","Touriga Nacional"]}
+{"store":"hanos","drink":"wine","sku":"9003730","vivino_grapes":["Tinto Cao","Tinta Barroca","Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"hanos","drink":"wine","sku":"9062026","vivino_grapes":["Tinto Cao","Tinta Barroca","Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"hanos","drink":"wine","sku":"9067094","vivino_grapes":["Tempranillo","Touriga Nacional","Touriga Franca"]}
 {"store":"jumbo","drink":"beer","sku":"110172FLS","confidence":null,"listing_hash":"2c4b49af0b125ea1","reason":null}
 {"store":"jumbo","drink":"beer","sku":"123129KRT","beer_abv":5.0,"beer_ibu":22,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-7445_e7273_hd.jpeg","beer_name":"Pilsener","beer_slug":"dommelsche-bierbrouwerij-pilsener","bid":7445,"brewery_id":1933,"brewery_name":"Dommelsche Bierbrouwerij","confidence":null,"country":"Netherlands","is_non_alcoholic":false,"listing_hash":"c5e6ce1426f86cea","match_status":"matched","rating":2.94,"ratings_count":41375,"reason":"llm: Exact Dommelsch Pilsener regular lager.","type_name":"Pilsner - Other"}
 {"store":"jumbo","drink":"beer","sku":"134841FLS","confidence":null,"listing_hash":"7ed6c2df1a16d5e8","reason":null}
@@ -4578,9 +4657,14 @@
 {"store":"lidl","drink":"beer","sku":"11341004","beer_abv":0.0,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-3376565_76d52_hd.jpeg","beer_name":"Kordaat Radler 0.0 Citroen","beer_slug":"lidl-nederland-kordaat-radler-0-0-citroen","bid":3376565,"brewery_id":406140,"brewery_name":"Lidl Nederland","country":"Netherlands","is_non_alcoholic":true,"listing_hash":"241c98ee80f73382","match_status":"matched","rating":2.86,"ratings_count":8337,"reason":"llm: Kordaat Radler 0.0 Citroen standard variant","type_name":"Shandy / Radler"}
 {"store":"lidl","drink":"beer","sku":"11359218","brewery_id":406140,"confidence":null,"listing_hash":"8b1328384bbe6869","ratings_count":2165,"reason":"llm: Exact Kordaat Radler 0.0 Grapefruit alcohol-free match"}
 {"store":"lidl","drink":"beer","sku":"11359684","brewery_id":406140,"confidence":null,"listing_hash":"8f7646ad8a155956","ratings_count":3712,"reason":"llm: Exact Kordaat Wit 0.0 alcohol-free match"}
+{"store":"lidl","drink":"wine","sku":"dgh-176076","vivino_grapes":["Mourvedre","Shiraz/Syrah","Grenache"]}
+{"store":"lidl","drink":"wine","sku":"dgh-234757","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"lidl","drink":"wine","sku":"leaflet-ambleside-shiraz-750","vivino_rating":3.8,"vivino_ratings_count":89}
 {"store":"lidl_uk","drink":"beer_gb","sku":"11315472","listing_hash":"90c90bc27657c9be"}
 {"store":"lidl_uk","drink":"beer_gb","sku":"11315531","confidence":null,"listing_hash":"92997ea9fb99c478","reason":null}
 {"store":"lidl_uk","drink":"beer_gb","sku":"11324075","confidence":null,"listing_hash":"0b7387858a682a33","reason":"llm: UK 4.6% Stella variant not in candidates."}
+{"store":"makro","drink":"wine","sku":"BTY-X7333190032","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Alicante Bouschet","Touriga Franca","Tempranillo","Trincadeira"]}
+{"store":"mitra","drink":"wine","sku":"9618","vivino_grapes":["Primitivo","Shiraz/Syrah","Cabernet Sauvignon","Merlot"]}
 {"store":"ms_uk","drink":"beer_gb","sku":"20089138","listing_hash":"08d9d440a5702b3c"}
 {"store":"ms_uk","drink":"beer_gb","sku":"20104929","beer_abv":4.5,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-4186257_df33f_hd.jpeg","beer_name":"British Cider","beer_slug":"marks-and-spencer-british-cider","bid":4186257,"brewery_id":242395,"brewery_name":"Marks & Spencer","country":"England","is_non_alcoholic":false,"listing_hash":"5b2ff953a09de3db","match_status":"matched","rating":3.13,"ratings_count":1285,"reason":"llm: Exact M&S British Cider 4-pack.","type_name":"Cider - Traditional / Apfelwein"}
 {"store":"ms_uk","drink":"beer_gb","sku":"20104930","listing_hash":"1e9376c881c467bf"}
@@ -5462,6 +5546,14 @@
 {"store":"ocado_uk","drink":"beer_gb","sku":"95055011","listing_hash":"eefa80be0f8222db"}
 {"store":"ocado_uk","drink":"beer_gb","sku":"98547011","listing_hash":"d66d6982da758499"}
 {"store":"ocado_uk","drink":"beer_gb","sku":"98549011","listing_hash":"1b186abcc3c2d18f","reason":"llm: UK 3.4% Coors variant absent from candidates."}
+{"store":"okhuysen","drink":"wine","sku":"73087","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"okhuysen","drink":"wine","sku":"87216","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"okhuysen","drink":"wine","sku":"88468","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"okhuysen","drink":"wine","sku":"92973","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Carménère"]}
+{"store":"okhuysen","drink":"wine","sku":"93962","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"okhuysen","drink":"wine","sku":"94023","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"okhuysen","drink":"wine","sku":"94148","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"okhuysen","drink":"wine","sku":"94421","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Carménère"]}
 {"store":"picnic","drink":"beer","sku":"s1000039","beer_abv":4.9,"beer_ibu":15,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-6422_2c18f_hd.jpeg","beer_name":"Hoegaarden Wit / Blanche","beer_slug":"brouwerij-hoegaarden-hoegaarden-wit-blanche","bid":6422,"brewery_id":302,"confidence":null,"listing_hash":"f40a665a9e4cc3bd","rating":3.54,"ratings_count":497464,"reason":"llm: Hoegaarden Wit / Blanche","type_name":"Wheat Beer - Witbier / Blanche"}
 {"store":"picnic","drink":"beer","sku":"s1000070","confidence":null,"listing_hash":"c920fe5ac254b5f4","reason":null}
 {"store":"picnic","drink":"beer","sku":"s1000098","confidence":null,"listing_hash":"02c3c2da47427b08","reason":null}
@@ -5708,6 +5800,7 @@
 {"store":"picnic","drink":"beer","sku":"s1193484","confidence":null,"listing_hash":"9c11cc8a65ed5dfb","reason":null}
 {"store":"picnic","drink":"beer","sku":"s1194970","listing_hash":"1bc102c39adc8ec1"}
 {"store":"picnic","drink":"beer","sku":"s1194971","listing_hash":"fe7296309e6212ed"}
+{"store":"picnic","drink":"wine","sku":"s1010404","vivino_grapes":["Bobal","Tempranillo","Mourvedre"]}
 {"store":"sainsburys_uk","drink":"beer_gb","sku":"2012667","listing_hash":"4f757715610f68fd"}
 {"store":"sainsburys_uk","drink":"beer_gb","sku":"2012773","beer_abv":4.2,"beer_ibu":null,"beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-80574_783b6_hd.jpeg","beer_name":"Guinness Original (Europe)","beer_slug":"guinness-guinness-original-europe","bid":80574,"listing_hash":"9cdccbe301bce14e","rating":3.53,"ratings_count":38231,"reason":"llm: Guinness Original (Europe)"}
 {"store":"sainsburys_uk","drink":"beer_gb","sku":"2016061","confidence":null,"listing_hash":"cf67176d5c6099fe","reason":"llm: UK Stella variant absent; candidate is 5.0%."}
@@ -6780,6 +6873,28 @@
 {"store":"tesco_uk","drink":"beer_gb","sku":"390101038","listing_hash":"c50cdfdd2f2459d6","reason":null}
 {"store":"tesco_uk","drink":"beer_gb","sku":"390102171","listing_hash":"5bfc5b8276038190"}
 {"store":"tesco_uk","drink":"beer_gb","sku":"390109157","beer_abv":0.0,"beer_ibu":null,"beer_label":"https://assets.untappd.com/site/brewery_logos/brewery-GrupoModeloSAdeCV_618.jpeg","beer_name":"Corona Cero Lime","beer_slug":"grupo-modelo-corona-cero-lime","bid":7701037,"confidence":null,"is_non_alcoholic":true,"listing_hash":"5a95cbe4c179a187","rating":3.46,"ratings_count":21,"reason":"llm: Corona Cero Lime","type_name":"Non-Alcoholic - Other"}
+{"store":"valkwijn","drink":"wine","sku":"17136","vivino_ratings_count":103}
+{"store":"valkwijn","drink":"wine","sku":"17467","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Alicante Bouschet","Touriga Franca","Tempranillo","Trincadeira"]}
+{"store":"valkwijn","drink":"wine","sku":"180686","vivino_grapes":["Merlot","Carménère","Cabernet Sauvignon"]}
+{"store":"valkwijn","drink":"wine","sku":"180705","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"180839","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"valkwijn","drink":"wine","sku":"180873","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"181337","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"181338","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"181338-1","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"296505","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"296508","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"296509","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"296510","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"296515","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"296517","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"valkwijn","drink":"wine","sku":"31915206","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"valkwijn","drink":"wine","sku":"31915210","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"valkwijn","drink":"wine","sku":"508963","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"valkwijn","drink":"wine","sku":"509880","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"valkwijn","drink":"wine","sku":"509880-1","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"valkwijn","drink":"wine","sku":"509881","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"valkwijn","drink":"wine","sku":"706015","vivino_grapes":["Tempranillo","Trincadeira","Shiraz/Syrah","Touriga Nacional"]}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"002539","listing_hash":"97efe9384e281e48"}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"002841","confidence":null,"listing_hash":"6f24e6c7c7bff6c3","reason":null}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"006354","listing_hash":"c6c68b82914e3cdd"}
@@ -7165,3 +7280,5 @@
 {"store":"waitrose_uk","drink":"beer_gb","sku":"993691","confidence":null,"listing_hash":"4928ccfa038cf49e","reason":null}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"994324","listing_hash":"adc012d0c6cbaafa","reason":"llm: Mixed pack excluded."}
 {"store":"waitrose_uk","drink":"beer_gb","sku":"998952","confidence":null,"listing_hash":"d36f075388710159","reason":null}
+{"store":"wijnvoordeel","drink":"wine","sku":"K212267","vivino_grapes":["Nero di Troia","Merlot","Primitivo","Negroamaro"]}
+{"store":"wijnvoordeel","drink":"wine","sku":"K213665","vivino_grapes":["Nero di Troia","Merlot","Primitivo","Negroamaro"]}
