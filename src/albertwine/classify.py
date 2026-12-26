@@ -1,12 +1,12 @@
-"""Bitter-Lesson LLM wine classifier (stdlib OpenAI-compatible HTTP client).
+"""Bitter-Lesson LLM wine and beer classifier (stdlib OpenAI-compatible HTTP client).
 
-Zero hand-crafted wine regexes or heuristic matchers:
-1. Finds active wine listings in `data/listings/` that have no match in `data/matches/`
-   or whose `listing_identity_hash` changed (ignoring price-only changes).
-2. Fetches Vivino Algolia search candidates for each pending listing.
+Zero hand-crafted matching regexes or heuristic scorers:
+1. Finds active listings in `data/listings/` that have no match in `data/matches/`
+   or whose `listing_identity_hash` changed or is missing (ignoring price-only changes).
+2. Fetches Vivino (wine) or Untappd (beer) Algolia search candidates for each pending listing.
 3. Calls an OpenAI-compatible Chat Completions endpoint (`ALBERTWINE_LLM_URL`,
    `ALBERTWINE_LLM_MODEL`, `ALBERTWINE_LLM_API_KEY`) to classify each listing and
-   pick the exact Vivino wine ID (strictly validated against the returned candidates).
+   pick the exact rating-provider ID (strictly validated against the returned candidates).
 4. Writes only the new/updated match records into `data/matches/YYYY/YYYY-MM-DD.jsonl`.
 """
 
@@ -15,13 +15,14 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import os
-import re
 import sys
 import urllib.request
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
 from albertwine.delta import (
+    beer_identity,
     listing_identity_hash,
     replay_deltas,
     write_daily_delta,
@@ -57,8 +58,8 @@ Each entry MUST have:
   - Pick the single dominant grape variety when one leads by title, producer cuvee, or classic appellation blend (e.g. Left Bank Bordeaux -> Cabernet Sauvignon; Saint-Emilion/Pomerol/Right Bank -> Merlot; Rioja -> Tempranillo; Chianti/Brunello/Rosso di Montalcino -> Sangiovese; Valpolicella/Ripasso/Amarone -> Corvina; Chateauneuf-du-Pape/Cotes du Rhone/Gigondas -> Grenache; Cava -> Macabeo; Port -> Touriga Nacional; Vinho Verde -> Loureiro or Alvarinho if named; Primitivo/Appassimento -> Primitivo if listed).
   - Return null ONLY when it is a truly equal or unidentifiable blend with no clear leading grape."""
 
-BEER_SYSTEM_PROMPT = """You are matching supermarket beer and cider listings to their exact Untappd beer entry.
-For each item in `items`, inspect its `title`, `brand`, `abv`, `is_alcohol_free`, and `untappd_candidates` list.
+BEER_SYSTEM_PROMPT = """You are matching Dutch and UK supermarket beer and cider listings to their exact Untappd beer entry.
+For each item in `items`, inspect all retailer fields (`market`, `store`, `title`, `brand`, `category`, `size`, `pack_count`, `unit_ml`, `volume_l`, `abv`, `is_alcohol_free`, `origin`, `brewer`, `product_url`) and the `untappd_candidates` list.
 
 Return a JSON object: {"results": [ ... ]} with one entry per input `(store, sku)`.
 Each entry MUST have:
@@ -66,14 +67,18 @@ Each entry MUST have:
 - "sku": string (exact input sku)
 - "bid": integer or null (ONLY an exact `bid` from that item's `untappd_candidates` list, or null if none is a true match)
 - "status": one of "matched", "uk_variant_unrated", or "unmatched"
-- "reason": short note (<=10 words)
+- "reason": short note (<=12 words)
 
 Strict accuracy rules:
 1. NEVER invent a `bid` outside `untappd_candidates`.
-2. UK-brewed lower-ABV variants (e.g. UK 4.6% Stella/San Miguel/Peroni/Staropramen vs continental 5.0%+, or >=0.4% ABV difference) MUST be "uk_variant_unrated" with `bid: null` unless Untappd has a specific UK entry matching that ABV.
-3. Alcohol-free / 0.0% / <=0.5% beers MUST ONLY match an alcohol-free Untappd entry (abv <= 0.5), and regular beers MUST NOT match 0.0% entries.
-4. Supermarket own-label beers (e.g. Aldi Galahad, Sainte Etienne, Taurus, M&S, Sainsbury's) ONLY match if Untappd actually has that exact supermarket/brand beer entry; never match to a famous brand.
-5. Cider must only match cider, lager to lager, stout to stout, exact variant/flavour only."""
+2. Candidates intentionally omit ratings and popularity; match strictly on product identity (brewery/brand, beer name, variant/flavour, style, ABV, origin/brewer, alcohol-free status).
+3. Exact product and variant only. Never substitute a flagship or sibling beer. If the evidence is insufficient, return unmatched. Do not assume ABV or origin merely from the market.
+4. For GB, check for UK-specific recipes and local brewing under licence BEFORE matching names. Equal ABV is insufficient. A UK-brewed version of an imported brand needs its own matching entry. Otherwise return uk_variant_unrated and a null bid. For example, a Moretti made by Heineken UK cannot take the Italian beer's rating even when both are 4.6%. When a brand has distinct UK and overseas versions and the listing doesn't distinguish them, abstain. Candidate country is the brewery's home country, not proof of where this pack was made.
+5. Distinguish zero, low-alcohol and regular variants. Do not substitute 0.0% for 0.5% or vice versa. A missing ABV does not mean zero.
+6. Supermarket own-label beers (e.g. Brouwers, Kordaat, Schultenbräu, Galahad, Sainte Etienne, Taurus, M&S, Sainsbury's) ONLY match if Untappd actually has that exact supermarket/brand entry; never match them to a third-party brand.
+7. Exclude non-beer/non-cider items, gift sets, mixed packs, kegs, packs requiring separate dispensing equipment and hard seltzers. Return unmatched with `bid: null`."""
+
+MAX_BEER_CANDIDATES = 15
 
 
 def _candidate_queries(listing: dict[str, Any]) -> list[str]:
@@ -398,6 +403,112 @@ def classify_main_grapes(
     }
 
 
+def merge_beer_candidates(
+    queries: list[str],
+    hits_by_query: dict[str, list[dict[str, Any]]],
+    *,
+    limit: int = MAX_BEER_CANDIDATES,
+) -> dict[int, dict[str, Any]]:
+    """Deduplicate normalized Untappd candidates round-robin across queries up to `limit`."""
+    merged: dict[int, dict[str, Any]] = {}
+    for level in zip_longest(*(hits_by_query[q] for q in queries)):
+        for hit in level:
+            if hit and hit.get("bid") and int(hit["bid"]) not in merged:
+                merged[int(hit["bid"])] = untappd.normalize_untappd_hit(hit)
+                if len(merged) >= limit:
+                    return merged
+    return merged
+
+
+def build_beer_llm_payload(
+    listing: dict[str, Any],
+    candidates: list[dict[str, Any]],
+    *,
+    drink: str,
+) -> dict[str, Any]:
+    """Build one beer LLM input item with raw retailer context and rating-free Untappd candidates."""
+    return {
+        "store": str(listing["store"]),
+        "sku": str(listing["sku"]),
+        "market": "GB" if drink == "beer_gb" else "NL",
+        **beer_identity(listing),
+        "untappd_candidates": [
+            {
+                ck: cv
+                for ck, cv in {
+                    "bid": c["bid"],
+                    "beer_name": c.get("beer_name"),
+                    "brewery_name": c.get("brewery_name"),
+                    "style": c.get("type_name"),
+                    "abv": c.get("beer_abv"),
+                    "is_non_alcoholic": bool(c.get("is_non_alcoholic")),
+                    "country": c.get("country"),
+                }.items()
+                if cv is not None
+            }
+            for c in candidates
+        ],
+    }
+
+
+def apply_beer_match_decision(
+    listing: dict[str, Any],
+    decision: dict[str, Any],
+    allowed_cands: dict[int, dict[str, Any]],
+    *,
+    drink: str,
+    listing_hash: str,
+) -> dict[str, Any]:
+    """Validate one beer match decision against candidates and structural safety guards."""
+    store = str(listing["store"])
+    sku = str(listing["sku"])
+    is_gb = drink == "beer_gb"
+
+    cand = None
+    bid = decision.get("bid")
+    status = decision.get("status")
+    if status == "matched" and type(bid) is int:
+        cand = allowed_cands.get(bid)
+    reason = str(decision.get("reason") or status)
+
+    if cand is not None:
+        src_abv = listing.get("abv")
+        cand_abv = cand.get("beer_abv")
+        src_is_af = untappd.is_alcohol_free_listing(listing)
+        cand_is_af = bool(cand.get("is_non_alcoholic")) or (cand_abv is not None and float(cand_abv) <= 0.55)
+        if cand_abv is None or (cand_abv == 0 and not cand.get("is_non_alcoholic") and not src_is_af):
+            cand, status, reason = None, "unmatched", "missing_abv"
+        elif src_is_af and float(cand_abv) > 0.55:
+            cand, status, reason = None, "unmatched", "af_mismatch"
+        elif not src_is_af and src_abv is not None and float(src_abv) > 0.55 and cand_is_af:
+            cand, status, reason = None, "unmatched", "af_mismatch"
+        elif is_gb and src_abv is not None and round(abs(float(src_abv) - float(cand_abv)), 2) >= 0.4:
+            cand, status, reason = None, "uk_variant_unrated", f"abv_mismatch_uk ({src_abv} vs {cand_abv})"
+
+    if cand is not None:
+        rec = {
+            "store": store,
+            "drink": drink,
+            "sku": sku,
+            "listing_hash": listing_hash,
+            "match_status": "matched",
+            "reason": f"llm: {reason}",
+            **cand,
+        }
+        return {k: v for k, v in rec.items() if v is not None}
+
+    if status not in ("uk_variant_unrated", "unmatched"):
+        status = "unmatched"
+    return {
+        "store": store,
+        "drink": drink,
+        "sku": sku,
+        "listing_hash": listing_hash,
+        "match_status": status,
+        "reason": f"llm: {reason}",
+    }
+
+
 def classify_pending_beers(
     *,
     data_dir: Path,
@@ -408,8 +519,9 @@ def classify_pending_beers(
     workers: int = 6,
     stores: set[str] | None = None,
     retry_unmatched: bool = False,
+    reassess_all: bool = False,
 ) -> dict[str, int]:
-    """Match unseen, identity-changed, or (optionally) unmatched beers to Untappd using an LLM."""
+    """Match NL or GB beers to Untappd strictly via LLM (no heuristic matcher or brand bypass)."""
     is_gb = drink == "beer_gb"
     listings, _ = replay_deltas(data_dir / "listings", drink=drink)
     matches, _ = replay_deltas(data_dir / "matches", drink=drink)
@@ -421,7 +533,7 @@ def classify_pending_beers(
             continue
         lhash = listing_identity_hash(listing)
         prev = matches.get(key)
-        if prev is not None and (prev.get("listing_hash") in (None, lhash)):
+        if not reassess_all and prev is not None and prev.get("listing_hash") == lhash:
             if not (retry_unmatched and prev.get("match_status") in ("unmatched", "ambiguous")):
                 continue
         pending.append((key, listing, lhash))
@@ -429,7 +541,19 @@ def classify_pending_beers(
     if limit > 0:
         pending = pending[:limit]
     if not pending:
-        return {"pending": 0, "classified": 0, "matched": 0, "failed_batches": 0}
+        return {"pending": 0, "classified": 0, "matched": 0, "failed_searches": 0, "failed_batches": 0}
+
+    queries_by_key: dict[tuple[str, str, str], list[str]] = {}
+    all_queries: list[str] = []
+    for key, listing, _ in pending:
+        qs = untappd.build_beer_search_queries(listing, is_gb=is_gb)
+        queries_by_key[key] = qs
+        all_queries.extend(qs)
+
+    hits_by_q = untappd.search_batch(all_queries, hits=8)
+    pending_total = len(pending)
+    pending = [p for p in pending if all(q in hits_by_q for q in queries_by_key[p[0]])]
+    failed_searches = pending_total - len(pending)
 
     updated_matches = {k: dict(v) for k, v in matches.items()}
     touched_scopes: set[tuple[str, str]] = set()
@@ -437,218 +561,63 @@ def classify_pending_beers(
     matched = 0
     failed_batches = 0
 
-    # 1. Deterministic UK pre-filters: block known UK-cut unrated variants and map explicit UK BIDs.
-    explicit_hits: list[tuple[tuple[str, str, str], dict[str, Any], str, int, str]] = []
-    llm_queue: list[tuple[tuple[str, str, str], dict[str, Any], str]] = []
-
-    def _listing_is_af(listing: dict[str, Any]) -> bool:
-        abv = listing.get("abv")
-        if bool(listing.get("is_alcohol_free")) or (abv is not None and float(abv) <= 0.55):
-            return True
-        title = str(listing.get("title") or "")
-        return bool(untappd.is_af_title(title)) if hasattr(untappd, "is_af_title") else bool(
-            re.search(r"\b(?:0(?:\.0)?%|alcohol[\s-]*free|non[\s-]*alcoholic|low[\s-]*alcohol)\b", title, re.I)
-        )
-
+    candidates = {
+        key: merge_beer_candidates(queries_by_key[key], hits_by_q)
+        for key, _, _ in pending
+    }
+    untappd._add_missing_countries(c for choices in candidates.values() for c in choices.values())
+    items = []
     for key, listing, lhash in pending:
-        store, _dr, sku = key
-        if is_gb:
-            unrated_reason = untappd.check_uk_unrated_variant(listing)
-            if unrated_reason:
-                updated_matches[key] = {
-                    "store": store,
-                    "drink": drink,
-                    "sku": sku,
-                    "listing_hash": lhash,
-                    "match_status": "uk_variant_unrated",
-                    "reason": unrated_reason,
-                }
-                touched_scopes.add((store, drink))
-                classified += 1
-                continue
-            if not _listing_is_af(listing):
-                title = str(listing.get("title") or "")
-                explicit = next(((bid, tag) for pat, bid, tag in untappd.UK_EXPLICIT_BIDS if pat.search(title)), None)
-                if explicit is not None:
-                    explicit_hits.append((key, listing, lhash, explicit[0], explicit[1]))
-                    continue
-        llm_queue.append((key, listing, lhash))
-
-    newly_matched_recs: list[dict[str, Any]] = []
-
-    if explicit_hits:
-        explicit_meta = untappd.fetch_beers_by_ids([bid for _, _, _, bid, _ in explicit_hits])
-        for key, listing, lhash, bid, tag in explicit_hits:
-            store, _dr, sku = key
-            meta = explicit_meta.get(bid)
-            if not meta:
-                llm_queue.append((key, listing, lhash))
-                continue
-            src_abv = listing.get("abv")
-            cand_abv = meta.get("beer_abv")
-            if src_abv is not None and cand_abv is not None and abs(float(src_abv) - float(cand_abv)) >= 0.4:
-                # Listing's actual ABV differs from the UK-cut explicit BID (e.g. imported 6.6% Leffe Blonde).
-                llm_queue.append((key, listing, lhash))
-                continue
-            rec = {
+        store, _, sku = key
+        if not candidates[key]:
+            updated_matches[key] = {
                 "store": store,
                 "drink": drink,
                 "sku": sku,
                 "listing_hash": lhash,
-                "match_status": "matched",
-                "reason": tag,
-                **meta,
+                "match_status": "unmatched",
+                "reason": "no_hits",
             }
-            updated_matches[key] = {k: v for k, v in rec.items() if v is not None}
-            newly_matched_recs.append(updated_matches[key])
             touched_scopes.add((store, drink))
             classified += 1
-            matched += 1
+            continue
+        items.append(build_beer_llm_payload(listing, list(candidates[key].values()), drink=drink))
 
-    # 2. Fetch Untappd Algolia candidates in one batch for all remaining listings.
-    item_queries: list[list[tuple[str, bool]]] = []
-    all_queries: list[tuple[str, bool]] = []
-    for _, listing, _ in llm_queue:
-        qs = untappd.build_llm_queries(listing)
-        item_queries.append(qs)
-        all_queries.extend(qs)
-
-    uniq_queries = list(dict.fromkeys(all_queries))
-    hits_by_q = dict(zip(uniq_queries, untappd.algolia_batch(uniq_queries))) if uniq_queries else {}
-
-    payloads: list[list[dict[str, Any]]] = []
-    allowed_cands: dict[tuple[str, str], dict[int, dict[str, Any]]] = {}
-    listing_by_pair: dict[tuple[str, str], tuple[dict[str, Any], str]] = {}
-
-    for i in range(0, len(llm_queue), batch_size):
-        batch_payload: list[dict[str, Any]] = []
-        for (key, listing, lhash), qs in zip(llm_queue[i : i + batch_size], item_queries[i : i + batch_size]):
-            store, _dr, sku = key
-            cands_by_bid: dict[int, dict[str, Any]] = {}
-            for q in qs:
-                for h in hits_by_q.get(q, []):
-                    nh = untappd.normalize_untappd_hit(h)
-                    bid = nh.get("bid")
-                    if bid and int(bid) not in cands_by_bid:
-                        cands_by_bid[int(bid)] = nh
-                        if len(cands_by_bid) >= 10:
-                            break
-                if len(cands_by_bid) >= 10:
-                    break
-            allowed_cands[(store, sku)] = cands_by_bid
-            listing_by_pair[(store, sku)] = (listing, lhash)
-            if not cands_by_bid:
-                updated_matches[key] = {
-                    "store": store,
-                    "drink": drink,
-                    "sku": sku,
-                    "listing_hash": lhash,
-                    "match_status": "unmatched",
-                    "reason": "no_hits",
-                }
-                touched_scopes.add((store, drink))
-                classified += 1
-                continue
-            batch_payload.append(
-                {
-                    "store": store,
-                    "sku": sku,
-                    "title": listing.get("title"),
-                    "brand": listing.get("brand"),
-                    "abv": listing.get("abv"),
-                    "is_alcohol_free": bool(listing.get("is_alcohol_free")),
-                    "untappd_candidates": [
-                        {
-                            "bid": c["bid"],
-                            "beer_name": c.get("beer_name"),
-                            "brewery_name": c.get("brewery_name"),
-                            "abv": c.get("beer_abv"),
-                            "style": c.get("type_name"),
-                            "rating": c.get("rating"),
-                            "ratings_count": c.get("ratings_count"),
-                        }
-                        for c in cands_by_bid.values()
-                    ],
-                }
-            )
-        if batch_payload:
-            payloads.append(batch_payload)
-
-    if payloads:
-        for rows in _run_llm_batches(
+    if items:
+        payloads = [items[i : i + batch_size] for i in range(0, len(items), batch_size)]
+        responses = _run_llm_batches(
             payloads, system_prompt=BEER_SYSTEM_PROMPT, label=f"classify-{drink}", workers=workers
-        ):
-            if rows is None:
+        )
+        for batch, rows in zip(payloads, responses, strict=True):
+            expected = {(item["store"], item["sku"]) for item in batch}
+            actual = {
+                (str(r.get("store")), str(r.get("sku")))
+                for r in rows or []
+                if isinstance(r, dict) and "bid" in r and r.get("status") in ("matched", "unmatched", "uk_variant_unrated")
+            }
+            if not rows or actual != expected or len(rows) != len(expected):
                 failed_batches += 1
                 continue
             for r in rows:
-                if not isinstance(r, dict):
-                    continue
-                st = str(r.get("store") or "")
-                sku = str(r.get("sku") or "")
-                if (st, sku) not in listing_by_pair:
-                    continue
-                listing, lhash = listing_by_pair[(st, sku)]
+                st, sku = str(r["store"]), str(r["sku"])
                 key = (st, drink, sku)
-                cand = None
-                bid = r.get("bid")
-                if bid is not None:
-                    try:
-                        cand = allowed_cands[(st, sku)].get(int(bid))
-                    except (TypeError, ValueError):
-                        cand = None
-
-                status = str(r.get("status") or ("matched" if cand else "unmatched"))
-                reason = str(r.get("reason") or "llm")
-
-                # Hard safety guards on matched candidates: AF alignment and UK lower-ABV cut protection.
-                if cand is not None:
-                    src_abv = listing.get("abv")
-                    cand_abv = cand.get("beer_abv")
-                    is_af = bool(listing.get("is_alcohol_free")) or (src_abv is not None and float(src_abv) <= 0.55)
-                    if is_af and cand_abv is not None and float(cand_abv) > 0.55:
-                        cand, status, reason = None, "unmatched", "af_mismatch"
-                    elif not is_af and src_abv is not None and float(src_abv) > 0.55 and cand_abv is not None and float(cand_abv) <= 0.55:
-                        cand, status, reason = None, "unmatched", "af_mismatch"
-                    elif is_gb and src_abv is not None and cand_abv is not None and abs(float(src_abv) - float(cand_abv)) >= 0.4:
-                        cand, status, reason = None, "uk_variant_unrated", f"abv_mismatch_uk ({src_abv} vs {cand_abv})"
-
-                if cand is not None:
-                    rec = {
-                        "store": st,
-                        "drink": drink,
-                        "sku": sku,
-                        "listing_hash": lhash,
-                        "match_status": "matched",
-                        "reason": f"llm: {reason}",
-                        **cand,
-                    }
-                    updated_matches[key] = {k: v for k, v in rec.items() if v is not None}
-                    newly_matched_recs.append(updated_matches[key])
+                listing = listings[key]
+                rec = apply_beer_match_decision(
+                    listing, r, candidates[key], drink=drink, listing_hash=listing_identity_hash(listing)
+                )
+                updated_matches[key] = rec
+                if rec.get("match_status") == "matched":
                     matched += 1
-                else:
-                    if status not in ("uk_variant_unrated", "unmatched"):
-                        status = "unmatched"
-                    updated_matches[key] = {
-                        "store": st,
-                        "drink": drink,
-                        "sku": sku,
-                        "listing_hash": lhash,
-                        "match_status": status,
-                        "reason": f"llm: {reason}",
-                    }
                 touched_scopes.add((st, drink))
                 classified += 1
-
-    if newly_matched_recs:
-        untappd._add_missing_countries(newly_matched_recs)
 
     if touched_scopes:
         write_daily_delta(data_dir / "matches", day, updated_matches, touched_scopes=touched_scopes)
 
     return {
-        "pending": len(pending),
+        "pending": pending_total,
         "classified": classified,
         "matched": matched,
+        "failed_searches": failed_searches,
         "failed_batches": failed_batches,
     }

@@ -66,15 +66,25 @@ def default_data_dir() -> Path:
     return default_repo_root() / "data"
 
 
+def beer_identity(rec: dict[str, Any]) -> dict[str, Any]:
+    """Keep the match cache keyed on the same facts the model sees."""
+    fields = ("title", "brand", "category", "size", "pack_count", "unit_ml", "volume_l",
+              "abv", "is_alcohol_free", "origin", "brewer", "product_url")
+    return {key: rec[key] for key in fields if rec.get(key) is not None}
+
+
 def listing_identity_hash(rec: dict[str, Any]) -> str:
     """Stable hash of identity fields so price-only changes do not re-trigger classification."""
-    payload = {
-        "title": rec.get("title") or "",
-        "brand": rec.get("brand") or "",
-        "size": rec.get("size") or "",
-        "volume_ml": rec.get("volume_ml"),
-        "product_url": rec.get("product_url") or "",
-    }
+    if rec.get("drink") in ("beer", "beer_gb"):
+        payload = beer_identity(rec)
+    else:
+        payload = {
+            "title": rec.get("title") or "",
+            "brand": rec.get("brand") or "",
+            "size": rec.get("size") or "",
+            "volume_ml": rec.get("volume_ml"),
+            "product_url": rec.get("product_url") or "",
+        }
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 

@@ -118,6 +118,43 @@ def test_identity_hash_ignores_price_and_shrink_guard() -> None:
     assert listing_identity_hash(a) == listing_identity_hash(b)
     assert listing_identity_hash(a) != listing_identity_hash(c)
 
+    # Beer identity hashes ignore price/promo fields but catch metadata changes.
+    beer_base = {
+        "store": "tesco_uk",
+        "drink": "beer_gb",
+        "sku": "1",
+        "title": "Hazy Jane 4x330ml",
+        "brand": "BrewDog",
+        "size": "4 x 330 ml",
+        "volume_l": 1.32,
+        "pack_count": 4,
+        "unit_ml": 330,
+        "abv": 5.0,
+        "is_alcohol_free": False,
+        "origin": "Scotland",
+        "brewer": "BrewDog",
+        "category": "Craft Beer",
+        "price_gbp": 6.0,
+    }
+    beer_price_only = {**beer_base, "price_gbp": 4.5, "discount_desc": "Clubcard", "in_stock": False}
+    assert listing_identity_hash(beer_base) == listing_identity_hash(beer_price_only)
+    for field, changed in (
+        ("abv", 4.6),
+        ("is_alcohol_free", True),
+        ("origin", "United Kingdom"),
+        ("brewer", "Another Brewery"),
+        ("category", "Alcohol Free"),
+        ("pack_count", 6),
+        ("unit_ml", 440),
+        ("volume_l", 1.98),
+    ):
+        assert listing_identity_hash(beer_base) != listing_identity_hash({**beer_base, field: changed}), field
+
+    # Wine identity hash stays unchanged even if beer-only fields appear.
+    assert listing_identity_hash({**a, "drink": "wine", "abv": 13.0}) == listing_identity_hash(
+        {**a, "drink": "wine", "abv": 14.0}
+    )
+
     assert check_shrink_guard(200, 180)[0] is True
     assert check_shrink_guard(200, 40)[0] is False
     assert check_shrink_guard(0, 5)[0] is False

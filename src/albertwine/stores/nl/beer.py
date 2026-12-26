@@ -464,15 +464,32 @@ def fetch_picnic_beers(token: str) -> list[dict[str, Any]]:
 
 # ---- 4. Lidl NL -------------------------------------------------------------
 
+def _lidl_drinks() -> list[dict[str, Any]]:
+    # Lidl caps the requested page size and includes past and future promotions.
+    items = []
+    while True:
+        raw = http_request(
+            "https://www.lidl.nl/q/api/search?assortment=NL&locale=nl_NL&version=v2.0.0"
+            f"&category.id=10096268&offset={len(items)}&fetchsize=120",
+            headers={"Accept": "application/mindshift.search+json;version=2"},
+        )
+        page = json.loads(raw)
+        if page.get("offset", len(items)) != len(items) or not page["items"]:
+            raise ValueError("Incomplete Lidl drinks catalogue")
+        items.extend(page["items"])
+        if len(items) >= page.get("numFound", len(items)):
+            return items
+
+
 def fetch_lidl_beers() -> list[dict[str, Any]]:
-    raw = http_request(
-        "https://www.lidl.nl/q/api/search?assortment=NL&locale=nl_NL&version=v2.0.0&category.id=10096268&offset=0&fetchsize=120",
-        headers={"Accept": "application/mindshift.search+json;version=2"},
-    )
-    payload = json.loads(raw.decode("utf-8"))
     records: list[dict[str, Any]] = []
-    for it in payload.get("items") or []:
+    now = time.time()
+    for it in _lidl_drinks():
         gb = (it.get("gridbox") or {}).get("data") or {}
+        if gb.get("store") is False or (gb.get("storeStartDate") or 0) > now:
+            continue
+        if gb.get("storeEndDate") and gb["storeEndDate"] < now:
+            continue
         kf = gb.get("keyfacts") or {}
         won_cat = str(kf.get("wonCategoryPrimary") or "").lower()
         won_leaf = won_cat.rsplit("/", 1)[-1]

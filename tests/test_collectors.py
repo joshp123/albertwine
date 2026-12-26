@@ -858,15 +858,50 @@ def test_makro_bulk_discount_uses_displayed_net_tier_price() -> None:
     assert offer["multibuy_effective_unit_eur"] == 5.72
 
 
-def test_low_alcohol_beers_match_their_own_untappd_entry() -> None:
-    queries = [q for q, _ in untappd.build_store_queries({"store": "jumbo", "title": "Leffe Blond 0.0% 24-pack", "brand": "Leffe"})]
-    assert queries and all("0.0" in q for q in queries)
+def test_beer_search_queries_keep_identity_tokens_and_merge_round_robin() -> None:
+    from albertwine import classify
 
-    ghost_ship = {"store": "tesco_uk", "title": "Adnams Ghost Ship 0.5% 500Ml", "brand": "Adnams", "abv": 0.5}
-    alcohol_free = {"beer_name": "Ghost Ship 0.5%", "brewery_name": "Adnams", "type_name": "Non-Alcoholic Beer - Pale Ale", "beer_abv": 0.5, "rating_count": 10923}
-    full_strength = {"beer_name": "Ghost Ship", "brewery_name": "Adnams", "type_name": "Pale Ale - English", "beer_abv": 4.5, "rating_count": 90000}
-    assert untappd.score_candidate(ghost_ship, alcohol_free)[0] > 0.72
-    assert untappd.score_candidate(ghost_ship, full_strength)[0] < 0
+    hazy = {"store": "tesco_uk", "drink": "beer_gb", "title": "BrewDog Hazy Jane 4x330ml", "brand": "BrewDog", "abv": 5.0}
+    hazy_qs = untappd.build_beer_search_queries(hazy, is_gb=True)
+    assert any("Hazy Jane" in q for q in hazy_qs)
+    assert any(q.endswith("UK") for q in hazy_qs)
+    assert any("5" in q for q in hazy_qs)
+    tropical = {**hazy, "title": "BrewDog Hazy Jane Tropical New England IPA 4x330ml"}
+    assert "BrewDog Hazy Jane Tropical" in untappd.build_beer_search_queries(tropical, is_gb=True)
+
+    af = {"store": "jumbo", "drink": "beer", "title": "Leffe Blond 0.0% 24-pack", "brand": "Leffe", "abv": 0.0}
+    af_qs = untappd.build_beer_search_queries(af, is_gb=False)
+    assert any("0.0" in q for q in af_qs)
+    assert "Leffe Blond" in af_qs
+    low = untappd.build_beer_search_queries({"title": "Adnams Ghost Ship 0,5% 500ml"})
+    assert "Adnams Ghost Ship 0.5" in low
+    assert not any("0.0" in q for q in low)
+
+    # Round-robin merge guarantees hits from query 2 survive even when query 1 fills 10+ hits.
+    q1_hits = [{"bid": i, "beer_name": f"Wrong {i}", "brewery_name": "X", "beer_abv": 5.0} for i in range(1, 16)]
+    q2_hits = [{"bid": 999, "beer_name": "Exact Match", "brewery_name": "BrewDog", "beer_abv": 5.0}]
+    merged = classify.merge_beer_candidates(["q1", "q2"], {"q1": q1_hits, "q2": q2_hits}, limit=10)
+    assert 999 in merged
+    assert len(merged) == 10
+
+    # LLM payload carries raw retailer context and excludes Untappd popularity/ratings.
+    payload = classify.build_beer_llm_payload(
+        {
+            **hazy,
+            "sku": "305529260",
+            "origin": "Scotland",
+            "brewer": "BrewDog",
+            "category": "Craft Beer",
+            "product_url": "https://example.test/hazy",
+        },
+        [{"bid": 3560731, "beer_name": "Hazy Jane", "brewery_name": "BrewDog", "type_name": "IPA", "beer_abv": 5.0, "rating": 3.7, "ratings_count": 200000}],
+        drink="beer_gb",
+    )
+    assert payload["market"] == "GB"
+    assert payload["origin"] == "Scotland"
+    assert payload["brewer"] == "BrewDog"
+    assert "rating" not in payload["untappd_candidates"][0]
+    assert "ratings_count" not in payload["untappd_candidates"][0]
 
 
 def test_albert_heijn_offer_still_applies_on_its_last_day(monkeypatch: Any) -> None:
@@ -967,16 +1002,28 @@ def test_lidl_beers_filters_out_wines_by_primary_category(monkeypatch: Any) -> N
             },
         ]
     }
-    monkeypatch.setattr(beer, "http_request", lambda *_a, **_kw: json.dumps(payload).encode())
+    def page(url, **_kw):
+        if "offset=0&" in url:
+            packs = [
+                {"gridbox": {"data": {**payload["items"][1]["gridbox"]["data"], "productId": i, **attrs}}}
+                for i, attrs in enumerate([{"store": False}, {"storeStartDate": 200}, {"storeEndDate": 50}], 3)
+            ]
+            return json.dumps({"offset": 0, "numFound": 5, "items": packs}).encode()
+        assert "offset=3&" in url
+        return json.dumps({"offset": 3, "numFound": 5, **payload}).encode()
+
+    monkeypatch.setattr(beer.time, "time", lambda: 100)
+    monkeypatch.setattr(beer, "http_request", page)
     [row] = beer.fetch_lidl_beers()
     assert (row["sku"], row["title"], row["abv"], row["pack_count"]) == ("2", "KORDAAT Krat Kordaat", 4.8, 24)
 
 
-def test_classify_pending_beers_enforces_uk_abv_and_af_guards(monkeypatch: Any, tmp_path: Path) -> None:
-    from albertwine import classify
+def test_classify_pending_beers_uses_llm_for_nl_and_gb_with_guards(monkeypatch: Any, tmp_path: Path) -> None:
+    from albertwine import classify, cli
+    from albertwine.delta import listing_identity_hash
     from albertwine.ratings import untappd
 
-    listings = {
+    listings_gb = {
         ("tesco_uk", "beer_gb", "stella-uk"): {
             "store": "tesco_uk", "drink": "beer_gb", "sku": "stella-uk",
             "title": "Stella Artois 4.6% Lager 4x440ml", "brand": "Stella Artois", "abv": 4.6,
@@ -1001,54 +1048,197 @@ def test_classify_pending_beers_enforces_uk_abv_and_af_guards(monkeypatch: Any, 
             "store": "waitrose_uk", "drink": "beer_gb", "sku": "leffe-66",
             "title": "Leffe Blonde", "brand": "Leffe", "abv": 6.6,
         },
+        ("asda_uk", "beer_gb", "hallucinated"): {
+            "store": "asda_uk", "drink": "beer_gb", "sku": "hallucinated",
+            "title": "Mystery Beer 5%", "brand": "Mystery", "abv": 5.0,
+        },
+        ("asda_uk", "beer_gb", "leffe-60"): {
+            "store": "asda_uk", "drink": "beer_gb", "sku": "leffe-60",
+            "title": "Leffe Blonde Beer 4x330ml", "brand": "Leffe", "abv": 6.0,
+        },
+    }
+    listings_nl = {
+        ("ah", "beer", "hazy-nl"): {
+            "store": "ah", "drink": "beer", "sku": "hazy-nl",
+            "title": "BrewDog Hazy Jane 4-pack", "brand": "BrewDog", "abv": 5.0,
+        },
+        ("ah", "beer", "no-hash-nl"): {
+            "store": "ah", "drink": "beer", "sku": "no-hash-nl",
+            "title": "Old Inherited Beer", "brand": "Old", "abv": 5.0,
+        },
+        ("ah", "beer", "title-af-nl"): {
+            "store": "ah", "drink": "beer", "sku": "title-af-nl",
+            "title": "Ypra Hoppy alcoholfree 4-pack", "brand": "Ypra", "is_alcohol_free": False,
+        },
     }
     write_daily_delta(
         tmp_path / "listings",
         "2026-12-25",
-        listings,
+        listings_gb,
         touched_scopes={("tesco_uk", "beer_gb"), ("asda_uk", "beer_gb"), ("waitrose_uk", "beer_gb")},
         status_lines=[
             {"store": "tesco_uk", "drink": "beer_gb", "seen": 2},
-            {"store": "asda_uk", "drink": "beer_gb", "seen": 3},
+            {"store": "asda_uk", "drink": "beer_gb", "seen": 5},
             {"store": "waitrose_uk", "drink": "beer_gb", "seen": 1},
         ],
     )
+    write_daily_delta(
+        tmp_path / "listings",
+        "2026-12-25",
+        listings_nl,
+        touched_scopes={("ah", "beer")},
+        status_lines=[{"store": "ah", "drink": "beer", "seen": 3}],
+    )
+    # Seed inherited NL match without listing_hash and with legacy heuristic confidence/bid.
+    write_daily_delta(
+        tmp_path / "matches",
+        "2026-12-24",
+        {
+            ("ah", "beer", "no-hash-nl"): {
+                "store": "ah", "drink": "beer", "sku": "no-hash-nl",
+                "match_status": "matched", "bid": 99999, "rating": 4.2, "confidence": 0.88, "reason": "BRAND_MAP_OK",
+            },
+            ("ah", "beer", "hazy-nl"): {
+                "store": "ah", "drink": "beer", "sku": "hazy-nl",
+                "listing_hash": "old-hash",
+                "match_status": "matched", "bid": 5702, "rating": 3.7, "confidence": 0.88, "reason": "src=0.40",
+            },
+        },
+        touched_scopes={("ah", "beer")},
+    )
 
     cands = [
-        {"objectID": "100", "bid": 100, "beer_name": "Euro Brew", "brewery_name": "Euro", "beer_abv": 5.0, "rating_score": 3.4, "rating_count": 5000, "type_name": "Lager"},
-        {"objectID": "200", "bid": 200, "beer_name": "Ghost Ship", "brewery_name": "Adnams", "beer_abv": 4.5, "rating_score": 3.6, "rating_count": 90000, "type_name": "Pale Ale"},
-        {"objectID": "6868", "bid": 6868, "beer_name": "Duvel", "brewery_name": "Duvel Moortgat", "beer_abv": 8.5, "rating_score": 3.71, "rating_count": 450000, "type_name": "Belgian Strong Golden Ale"},
-        {"objectID": "300", "bid": 300, "beer_name": "1664 0.0%", "brewery_name": "Kronenbourg", "beer_abv": 0.0, "rating_score": 2.9, "rating_count": 12000, "type_name": "Non-Alcoholic - Lager"},
-        {"objectID": "5941", "bid": 5941, "beer_name": "Leffe Blonde", "brewery_name": "Abbaye de Leffe", "beer_abv": 6.6, "rating_score": 3.58, "rating_count": 650000, "type_name": "Belgian Blonde"},
+        {"bid": 50, "beer_name": "Stella Artois", "brewery_name": "Stella Artois", "beer_abv": 5.0, "rating_score": 3.3, "rating_count": 500000, "type_name": "Lager"},
+        {"bid": 100, "beer_name": "Euro Brew", "brewery_name": "Euro", "beer_abv": 5.0, "rating_score": 3.4, "rating_count": 5000, "type_name": "Lager"},
+        {"bid": 200, "beer_name": "Ghost Ship", "brewery_name": "Adnams", "beer_abv": 4.5, "rating_score": 3.6, "rating_count": 90000, "type_name": "Pale Ale"},
+        {"bid": 6868, "beer_name": "Duvel", "brewery_name": "Duvel Moortgat", "beer_abv": 8.5, "rating_score": 3.71, "rating_count": 450000, "type_name": "Belgian Strong Golden Ale"},
+        {"bid": 300, "beer_name": "1664 0.0%", "brewery_name": "Kronenbourg", "beer_abv": 0.0, "rating_score": 2.9, "rating_count": 12000, "type_name": "Non-Alcoholic - Lager"},
+        {"bid": 5941, "beer_name": "Leffe Blonde", "brewery_name": "Abbaye de Leffe", "beer_abv": 6.6, "rating_score": 3.58, "rating_count": 650000, "type_name": "Belgian Blonde"},
+        {"bid": 6184921, "beer_name": "Leffe Blonde (6% UK Release)", "brewery_name": "Abbaye de Leffe", "beer_abv": 6.0, "rating_score": 3.4, "rating_count": 5000, "type_name": "Belgian Blonde"},
+        {"bid": 3560731, "beer_name": "Hazy Jane", "brewery_name": "BrewDog", "beer_abv": 5.0, "rating_score": 3.7, "rating_count": 200000, "type_name": "IPA - New England"},
     ]
-    monkeypatch.setattr(untappd, "algolia_batch", lambda qs: [cands for _ in qs])
-    monkeypatch.setattr(
-        untappd,
-        "fetch_beers_by_ids",
-        lambda bids: {
-            b: {"bid": b, "beer_name": "Leffe Blonde (6% UK Release)", "brewery_name": "Abbaye de Leffe", "beer_abv": 6.0, "rating": 3.4, "ratings_count": 5000}
-            for b in bids
-        },
-    )
+    monkeypatch.setattr(untappd, "search_batch", lambda qs, hits=8: {q: cands for q in dict.fromkeys(qs)})
     monkeypatch.setattr(untappd, "_add_missing_countries", lambda _recs: None)
-    monkeypatch.setattr(
-        classify,
-        "_run_llm_batches",
-        lambda payloads, **_kw: [[
-            {"store": "asda_uk", "sku": "abv-cut", "bid": 100, "status": "matched", "reason": "same name"},
-            {"store": "asda_uk", "sku": "af-beer", "bid": 200, "status": "matched", "reason": "same name"},
-            {"store": "tesco_uk", "sku": "duvel", "bid": 6868, "status": "matched", "reason": "exact"},
-            {"store": "asda_uk", "sku": "1664-af", "bid": 300, "status": "matched", "reason": "exact 0%"},
-            {"store": "waitrose_uk", "sku": "leffe-66", "bid": 5941, "status": "matched", "reason": "exact 6.6%"},
-        ]],
+
+    seen_payloads: list[dict[str, Any]] = []
+
+    def fake_llm(payloads: list[list[dict[str, Any]]], **_kw: Any) -> list[list[dict[str, Any]]]:
+        for batch in payloads:
+            seen_payloads.extend(batch)
+        decisions = {
+            "stella-uk": {"bid": 50, "status": "matched", "reason": "wrong 5.0"},
+            "abv-cut": {"bid": 100, "status": "matched", "reason": "same name"},
+            "af-beer": {"bid": 200, "status": "matched", "reason": "same name"},
+            "duvel": {"bid": 6868, "status": "matched", "reason": "exact"},
+            "1664-af": {"bid": 300, "status": "matched", "reason": "exact 0%"},
+            "leffe-66": {"bid": 5941, "status": "matched", "reason": "exact 6.6%"},
+            "hallucinated": {"bid": 777777, "status": "matched", "reason": "invented"},
+            "leffe-60": {"bid": 6184921, "status": "matched", "reason": "exact UK 6.0%"},
+            "hazy-nl": {"bid": 3560731, "status": "matched", "reason": "exact hazy jane"},
+            "no-hash-nl": {"bid": None, "status": "unmatched", "reason": "not on untappd"},
+            "title-af-nl": {"bid": 3560731, "status": "matched", "reason": "wrong regular"},
+        }
+        return [
+            [{"store": it["store"], "sku": it["sku"], **decisions[it["sku"]]} for it in batch]
+            for batch in payloads
+        ]
+
+    monkeypatch.setattr(classify, "_run_llm_batches", fake_llm)
+
+    # CLI routes both GB and NL beer through the LLM classifier (no heuristic branch).
+    assert cli.main(["--data-dir", str(tmp_path), "classify", "--drink", "beer_gb", "--date", "2026-12-25"]) == 0
+    assert cli.main(["--data-dir", str(tmp_path), "classify", "--drink", "beer", "--date", "2026-12-25"]) == 0
+
+    # Even stella-uk and leffe-60 went through the LLM (no pre-LLM bypass) with no ratings leaked.
+    seen_skus = {p["sku"] for p in seen_payloads}
+    assert {"stella-uk", "leffe-60", "hazy-nl", "no-hash-nl", "title-af-nl"}.issubset(seen_skus)
+    assert all("rating" not in c and "ratings_count" not in c for p in seen_payloads for c in p["untappd_candidates"])
+
+    gb_out, _ = replay_deltas(tmp_path / "matches", drink="beer_gb")
+    assert gb_out[("tesco_uk", "beer_gb", "stella-uk")]["match_status"] == "uk_variant_unrated"
+    assert gb_out[("asda_uk", "beer_gb", "abv-cut")]["match_status"] == "uk_variant_unrated"
+    assert gb_out[("asda_uk", "beer_gb", "af-beer")]["match_status"] == "unmatched"
+    assert gb_out[("asda_uk", "beer_gb", "hallucinated")]["match_status"] == "unmatched"
+    assert gb_out[("tesco_uk", "beer_gb", "duvel")]["bid"] == 6868
+    assert gb_out[("asda_uk", "beer_gb", "1664-af")]["bid"] == 300
+    assert gb_out[("waitrose_uk", "beer_gb", "leffe-66")]["bid"] == 5941
+    assert gb_out[("asda_uk", "beer_gb", "leffe-60")]["bid"] == 6184921
+
+    nl_out, _ = replay_deltas(tmp_path / "matches", drink="beer")
+    assert nl_out[("ah", "beer", "hazy-nl")]["bid"] == 3560731
+    assert "confidence" not in nl_out[("ah", "beer", "hazy-nl")]
+    assert nl_out[("ah", "beer", "hazy-nl")]["listing_hash"] == listing_identity_hash(listings_nl[("ah", "beer", "hazy-nl")])
+    # Inherited hashless match was re-evaluated and its obsolete fields were cleared.
+    no_hash_rec = nl_out[("ah", "beer", "no-hash-nl")]
+    assert no_hash_rec["match_status"] == "unmatched"
+    assert "bid" not in no_hash_rec
+    assert "rating" not in no_hash_rec
+    assert "confidence" not in no_hash_rec
+    # Title-only AF beer cannot match a full-strength Untappd entry.
+    assert nl_out[("ah", "beer", "title-af-nl")]["match_status"] == "unmatched"
+
+
+def test_classify_pending_beers_leaves_failed_searches_pending_and_reassess_all(monkeypatch: Any, tmp_path: Path) -> None:
+    from albertwine import classify
+    from albertwine.ratings import untappd
+
+    listing = {
+        "store": "ah", "drink": "beer", "sku": "1",
+        "title": "BrewDog Hazy Jane", "brand": "BrewDog", "abv": 5.0,
+    }
+    write_daily_delta(
+        tmp_path / "listings",
+        "2026-12-25",
+        {("ah", "beer", "1"): listing},
+        touched_scopes={("ah", "beer")},
+        status_lines=[{"store": "ah", "drink": "beer", "seen": 1}],
     )
 
-    res = classify.classify_pending_beers(data_dir=tmp_path, day="2026-12-25", drink="beer_gb")
-    assert res["matched"] == 3
-    out, _ = replay_deltas(tmp_path / "matches", drink="beer_gb")
-    assert out[("tesco_uk", "beer_gb", "stella-uk")]["match_status"] == "uk_variant_unrated"
-    assert out[("asda_uk", "beer_gb", "abv-cut")]["match_status"] == "uk_variant_unrated"
-    assert out[("asda_uk", "beer_gb", "af-beer")]["match_status"] == "unmatched"
-    assert out[("tesco_uk", "beer_gb", "duvel")]["bid"] == 6868
-    assert out[("asda_uk", "beer_gb", "1664-af")]["bid"] == 300
-    assert out[("waitrose_uk", "beer_gb", "leffe-66")]["bid"] == 5941
+    # Failed Algolia search leaves listing pending instead of saving no_hits.
+    monkeypatch.setattr(untappd, "search_batch", lambda qs, hits=8: {})
+    res_fail = classify.classify_pending_beers(data_dir=tmp_path, day="2026-12-25", drink="beer")
+    assert res_fail["failed_searches"] == 1
+    assert res_fail["classified"] == 0
+    assert replay_deltas(tmp_path / "matches", drink="beer")[0] == {}
+
+    # Missing LLM model raises instead of silently falling back to heuristics.
+    monkeypatch.delenv("ALBERTWINE_LLM_MODEL", raising=False)
+    monkeypatch.setattr(
+        untappd,
+        "search_batch",
+        lambda qs, hits=8: {q: [{"bid": 3560731, "beer_name": "Hazy Jane", "brewery_name": "BrewDog", "beer_abv": 5.0}] for q in qs},
+    )
+    monkeypatch.setattr(untappd, "_add_missing_countries", lambda _recs: None)
+    import pytest
+    with pytest.raises(RuntimeError, match="ALBERTWINE_LLM_MODEL"):
+        classify.classify_pending_beers(data_dir=tmp_path, day="2026-12-25", drink="beer")
+
+    # With LLM response it records the match; reassess_all re-evaluates it even with matching hash.
+    calls = 0
+
+    def fake_llm(payloads: list[list[dict[str, Any]]], **_kw: Any) -> list[list[dict[str, Any]]]:
+        nonlocal calls
+        calls += 1
+        return [[{"store": "ah", "sku": "1", "bid": 3560731, "status": "matched", "reason": "ok"}]]
+
+    monkeypatch.setattr(classify, "_run_llm_batches", fake_llm)
+    assert classify.classify_pending_beers(data_dir=tmp_path, day="2026-12-25", drink="beer")["matched"] == 1
+    assert classify.classify_pending_beers(data_dir=tmp_path, day="2026-12-25", drink="beer")["pending"] == 0
+    assert calls == 1
+    assert classify.classify_pending_beers(data_dir=tmp_path, day="2026-12-25", drink="beer", reassess_all=True)["pending"] == 1
+    assert calls == 2
+
+    # A missing decision must not count as success, or let the old rating
+    # follow a replacement product with the same supermarket SKU.
+    changed = {**listing, "title": "BrewDog Punk IPA", "volume_l": 0.33, "price_eur": 2.49}
+    write_daily_delta(
+        tmp_path / "listings", "2026-12-26", {("ah", "beer", "1"): changed}, touched_scopes={("ah", "beer")}
+    )
+    monkeypatch.setattr(classify, "_run_llm_batches", lambda *args, **kwargs: [[]])
+    failed = classify.classify_pending_beers(data_dir=tmp_path, day="2026-12-26", drink="beer")
+    assert failed["failed_batches"] == 1
+    assert failed["classified"] == 0
+    from albertwine.export_beer import build_beer_site
+
+    summary = build_beer_site(data_dir=tmp_path, out_dir=tmp_path / "out")
+    assert summary["nl"]["stores_sku_coverage"]["ah"] == {"total": 1, "unmatched": 1}

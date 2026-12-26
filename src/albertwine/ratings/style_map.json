@@ -99,6 +99,7 @@
     "IPA - American": ["beer", "ipa"],
     "IPA - Belgian": ["beer", "ipa"],
     "IPA - Black / Cascadian Dark Ale": ["beer", "ipa"],
+    "IPA - Brown": ["beer", "ipa"],
     "IPA - Brut": ["beer", "ipa"],
     "IPA - English": ["beer", "ipa"],
     "IPA - Farmhouse": ["beer", "ipa"],
@@ -205,6 +206,7 @@
     "Historical Beer - Gruit / Ancient Herbed Ale": ["beer", "other_beer"],
     "Historical Beer - Other": ["beer", "other_beer"],
     "Honey Beer": ["beer", "other_beer"],
+    "Koji / Ginjo Beer": ["beer", "other_beer"],
     "Other": ["beer", "other_beer"],
     "Pumpkin / Yam Beer": ["beer", "other_beer"],
     "Rauchbier": ["beer", "other_beer"],
@@ -213,6 +215,7 @@
     "Specialty Grain": ["beer", "other_beer"],
     "Spiced / Herbed Beer": ["beer", "other_beer"],
 
+    "Cider - Applewine": ["cider_radler", "cider"],
     "Cider - Dry": ["cider_radler", "cider"],
     "Cider - Herbed / Spiced": ["cider_radler", "cider"],
     "Cider - Keeved / Cidre Bouché": ["cider_radler", "cider"],

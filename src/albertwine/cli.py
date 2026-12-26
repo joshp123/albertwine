@@ -7,7 +7,6 @@ import concurrent.futures
 import functools
 import http.server
 import json
-import os
 import multiprocessing
 import sys
 import time
@@ -22,7 +21,6 @@ from albertwine.delta import (
     check_shrink_guard,
     default_data_dir,
     default_repo_root,
-    listing_identity_hash,
     replay_deltas,
     write_daily_delta,
 )
@@ -194,66 +192,6 @@ def cmd_collect(args: argparse.Namespace) -> int:
     return 0
 
 
-def _classify_pending_beers(
-    *,
-    data_dir: Path,
-    day: str,
-    drink: str,
-    limit: int = 0,
-    stores: set[str] | None = None,
-    retry_unmatched: bool = False,
-) -> dict[str, int]:
-    is_gb = drink == "beer_gb"
-    if (is_gb and os.environ.get("ALBERTWINE_LLM_MODEL", "").strip()) or retry_unmatched:
-        return classify_pending_beers(
-            data_dir=data_dir,
-            day=day,
-            drink=drink,
-            limit=limit,
-            stores=stores,
-            retry_unmatched=retry_unmatched,
-        )
-    listings, _ = replay_deltas(data_dir / "listings", drink=drink)
-    matches, _ = replay_deltas(data_dir / "matches", drink=drink)
-
-    pending: list[dict[str, Any]] = []
-    for key, listing in sorted(listings.items()):
-        store, _dr, _sku = key
-        if stores and store not in stores:
-            continue
-        lhash = listing_identity_hash(listing)
-        prev = matches.get(key)
-        if prev is not None and (prev.get("listing_hash") in (None, lhash)):
-            continue
-        pending.append(listing)
-
-    if limit > 0:
-        pending = pending[:limit]
-    if not pending:
-        return {"pending": 0, "classified": 0, "matched": 0}
-
-    matched_rows = untappd.match_beer_listings(pending, is_gb=is_gb)
-    updated_matches = {k: dict(v) for k, v in matches.items()}
-    touched_scopes: set[tuple[str, str]] = set()
-    hash_by_key = {(str(r["store"]), str(r["sku"])): listing_identity_hash(r) for r in pending}
-    matched_n = 0
-
-    for m in matched_rows:
-        st = str(m["store"])
-        sku = str(m["sku"])
-        rec = dict(m)
-        rec["listing_hash"] = hash_by_key[(st, sku)]
-        updated_matches[(st, drink, sku)] = {k: v for k, v in rec.items() if v is not None}
-        touched_scopes.add((st, drink))
-        if rec.get("match_status") == "matched":
-            matched_n += 1
-
-    if touched_scopes:
-        write_daily_delta(data_dir / "matches", day, updated_matches, touched_scopes=touched_scopes)
-
-    return {"pending": len(pending), "classified": len(matched_rows), "matched": matched_n}
-
-
 def cmd_classify(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir) if args.data_dir else default_data_dir()
     day = args.date or amsterdam_today()
@@ -268,13 +206,14 @@ def cmd_classify(args: argparse.Namespace) -> int:
                 limit=args.limit,
                 stores=stores,
             )
-        return drink, _classify_pending_beers(
+        return drink, classify_pending_beers(
             data_dir=data_dir,
             day=day,
             drink=drink,
             limit=args.limit,
             stores=stores,
             retry_unmatched=args.retry_unmatched,
+            reassess_all=args.reassess_all,
         )
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(drinks)) as pool:
@@ -482,12 +421,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     c.set_defaults(func=cmd_collect)
 
-    cl = sub.add_parser("classify", help="Classify unseen/changed SKUs (LLM for wine & UK beer, Algolia for NL beer)")
+    cl = sub.add_parser("classify", help="Classify unseen/changed SKUs via LLM")
     cl.add_argument("--drink", choices=["wine", "beer", "beer_gb", "all"], default="all")
     cl.add_argument("--store", action="append", dest="stores", choices=[*shops, "gall_ah"], metavar="SHOP")
     cl.add_argument("--date", default=None)
     cl.add_argument("--limit", type=int, default=0)
     cl.add_argument("--retry-unmatched", action="store_true", help="Re-evaluate existing unmatched/ambiguous beers via LLM")
+    cl.add_argument("--reassess-all", action="store_true", help="Re-evaluate all active beer listings via LLM")
     cl.set_defaults(func=cmd_classify)
 
     cg = sub.add_parser("classify-grapes", help="Pick dominant main_grape for multi-grape matched wines via LLM")

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from albertwine.delta import amsterdam_today, replay_deltas
+from albertwine.delta import amsterdam_today, listing_identity_hash, replay_deltas
 from albertwine.export_common import (
     atomic_write_json,
     clean_text_separators,
@@ -264,7 +264,9 @@ def _publishable_beers(
             continue
 
         packs.sort(key=lambda p: (p["eur_per_litre"], p["price_eur"], p["store"]))
-        abv = round(float(ub.get("beer_abv") or 0), 1)
+        if ub.get("beer_abv") is None:
+            continue
+        abv = round(float(ub["beer_abv"]), 1)
         is_na = bool(ub.get("is_non_alcoholic")) or abv <= 0.55 or all(p.get("_is_na_hint") for p in packs)
         display_name = clean_display_name(ub.get("beer_name") or "", ub.get("brewery_name") or "")
         tab, style_group = classify_beer(ub.get("type_name"), display_name, abv, is_na)
@@ -328,6 +330,9 @@ def _build_nl_beer(
         store_sku_stats[st]["total"] += 1
         m = matches.get((st, "beer", sku))
         if not m or m.get("match_status") != "matched" or not m.get("bid"):
+            store_sku_stats[st]["unmatched"] += 1
+            continue
+        if m.get("listing_hash") and m["listing_hash"] != listing_identity_hash(r):
             store_sku_stats[st]["unmatched"] += 1
             continue
         bid = int(m["bid"])
@@ -520,7 +525,7 @@ def _build_gb_beer(
     for (st, _drink, sku), item in sorted(listings.items()):
         store_sku_stats[st]["total"] += 1
         m = matches.get((st, "beer_gb", sku))
-        if not m:
+        if not m or (m.get("listing_hash") and m["listing_hash"] != listing_identity_hash(item)):
             store_sku_stats[st]["unmatched"] += 1
             continue
         if m.get("match_status") != "matched" or not m.get("bid"):
