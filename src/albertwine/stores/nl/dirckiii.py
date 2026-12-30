@@ -27,6 +27,8 @@ from albertwine.stores.common import (
 
 DIRCKIII_BASE = "https://www.dirckiii.nl"
 DIRCKIII_GRAPHQL = f"{DIRCKIII_BASE}/graphql"
+# The shop answers 403 to the browser name http_request sends by default, and 200 to our own.
+DIRCKIII_USER_AGENT = "albertwine (+https://albertwine.jjpcodes.com)"
 
 # Category IDs: 3 = Wijn, 5 = Bubbels, 43 = Vermouth
 WINE_CATEGORY_IDS = ("3", "5", "43")
@@ -101,7 +103,10 @@ def dirckiii_graphql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
     raw = http_request(
         DIRCKIII_GRAPHQL,
         data=json.dumps({"query": query, "variables": variables}).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": DIRCKIII_USER_AGENT,
+        },
     )
     payload = json.loads(raw.decode("utf-8"))
     if payload.get("errors"):
