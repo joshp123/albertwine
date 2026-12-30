@@ -331,15 +331,20 @@ function renderTypeNav(vm) {
   }
 
   const summarySuperTotals = appState.catalog.summary?.supermarket_type_totals || null;
+  const summaryAllTotals = appState.catalog.summary?.all_shops_type_totals || null;
   const availableIds = appState.catalog.availableStores;
   const superAvail = STORES.filter((s) => s.group === "supermarket" && availableIds.includes(s.id)).map(
     (s) => s.id
   );
-  const exactDefaultSupers =
-    !appState.catalog.superLoaded &&
+  const noFacets =
     appState.selectedCountries.size === 0 &&
     appState.selectedRegions.size === 0 &&
-    appState.selectedGrapes.size === 0 &&
+    appState.selectedGrapes.size === 0;
+  const allShops = availableIds.length > 0 && appState.selectedStores.size === availableIds.length;
+  const withExtraStores = needsExtraStores(appState.selectedStores);
+  const exactDefaultSupers =
+    !appState.catalog.superLoaded &&
+    noFacets &&
     summarySuperTotals &&
     superAvail.length > 0 &&
     appState.selectedStores.size === superAvail.length &&
@@ -351,10 +356,15 @@ function renderTypeNav(vm) {
     btn.classList.toggle("active", isAct);
     btn.setAttribute("aria-selected", String(isAct));
     const cntEl = btn.querySelector(".type-count");
-    const displayCnt = exactDefaultSupers
-      ? (summarySuperTotals[id] ?? vm.countsByType[id] ?? 0)
-      : vm.countsByType[id] || 0;
-    if (cntEl) cntEl.textContent = displayCnt.toLocaleString("en-US");
+    let displayCnt = vm.countsByType[id] || 0;
+    if (exactDefaultSupers) {
+      displayCnt = summarySuperTotals[id] ?? displayCnt;
+    } else if (withExtraStores && !loadedExtraBuckets.has(id)) {
+      // This tab's wholesale and specialist wines download when it's opened, so
+      // counting what's here would show the supermarkets alone.
+      displayCnt = allShops && noFacets ? summaryAllTotals?.[id] : null;
+    }
+    if (cntEl) cntEl.textContent = displayCnt?.toLocaleString("en-US") ?? "";
   }
 }
 

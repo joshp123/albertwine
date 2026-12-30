@@ -467,6 +467,16 @@ def test_bundled_dist_renders_pre_js_and_hydrates_both_sites(browser_and_server,
         assert any("wines-extra-white.json" in u for u in extra_reqs)
         assert not any("wines-extra-rose.json" in u for u in extra_reqs)
 
+        # Tabs not opened yet count every shop too, and opening one doesn't change its number
+        page.locator("#store-dropdown-btn").click()
+        page.locator("#store-dd-preset-all").click()
+        rose_count = page.locator('#type-nav .type-btn[data-wine-type="rose"] .type-count')
+        before = rose_count.inner_text()
+        page.keyboard.press("Escape")
+        page.locator('#type-nav .type-btn[data-wine-type="rose"]').click()
+        page.wait_for_load_state("networkidle")
+        assert before and rose_count.inner_text() == before
+
         # Deep-linking straight to a wine opens its drawer automatically
         from urllib.parse import parse_qs, urlparse
 

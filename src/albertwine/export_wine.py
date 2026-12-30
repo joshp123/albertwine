@@ -313,6 +313,7 @@ def build_wine_site(
         "unclassified_skus": unclassified_count,
         "total_distinct_rated": sum(distinct(wt, list(store_wines[wt])) for wt in VALID_CHART_TYPES),
         "by_store": dict(sorted(by_store.items())),
+        "all_shops_type_totals": {wt: distinct(wt, list(store_wines[wt])) for wt in sorted(VALID_CHART_TYPES)},
         "supermarket_type_totals": {wt: distinct(wt, SUPERMARKETS) for wt in sorted(VALID_CHART_TYPES)},
         "store_eligible_counts": {
             wt: {st: len(wines) for st, wines in sorted(store_wines[wt].items()) if wines}
