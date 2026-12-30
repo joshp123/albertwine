@@ -513,3 +513,27 @@ def test_bundled_dist_renders_pre_js_and_hydrates_both_sites(browser_and_server,
     finally:
         b_srv.shutdown()
         b_srv.server_close()
+
+
+@pytest.mark.parametrize("site", ["albertwine", "beerculator"])
+def test_header_tabs_do_not_cover_the_controls(browser_and_server, site):
+    browser, base_url = browser_and_server
+    context = browser.new_context()
+    page = context.new_page()
+    page.route("https://**", lambda r: r.abort())
+    # Phone, iPad portrait, iPad landscape, laptop
+    for width in (390, 820, 1024, 1280):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(f"{base_url}/{site}/", wait_until="domcontentloaded")
+        page.wait_for_selector("#type-nav .type-btn")
+        covered = page.evaluate(
+            """() => {
+              const box = (el) => el.getBoundingClientRect();
+              const seen = (sel) => [...document.querySelectorAll(sel)].map(box).filter((b) => b.width);
+              const controls = seen(".brand, .topbar .site-switch, .saved-nav-btn, .mobile-search-btn, .search-wrap");
+              return seen("#type-nav .type-btn").some((t) => t.right > innerWidth || controls.some(
+                (c) => t.left < c.right && c.left < t.right && t.top < c.bottom && c.top < t.bottom));
+            }"""
+        )
+        assert not covered, f"{site} header overlaps at {width}px"
+    context.close()

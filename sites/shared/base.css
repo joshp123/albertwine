@@ -144,7 +144,7 @@ input {
   align-items: stretch;
   align-self: stretch;
   gap: var(--space-4);
-  min-width: 0;
+  flex-shrink: 0;
 }
 
 .type-btn {
@@ -204,7 +204,7 @@ input {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex-shrink: 0;
+  min-width: 0;
 }
 
 .site-switch {
@@ -304,10 +304,11 @@ input {
   font-weight: 600;
 }
 
-/* Desktop search */
+/* Desktop search: gives up width before anything else in the topbar */
 .search-wrap {
   position: relative;
   width: 204px;
+  min-width: 0;
   display: flex;
   align-items: center;
 }
@@ -454,6 +455,31 @@ input {
   }
   .search-wrap {
     width: 176px;
+  }
+}
+
+/* The brand, tabs and controls no longer fit side by side, so the tabs take their own row. */
+@media (min-width: 721px) and (max-width: 1120px) {
+  .topbar-inner {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 0;
+  }
+  .topbar-brand-row {
+    height: 56px;
+  }
+  .topbar-right {
+    flex: 1 1 0;
+    justify-content: flex-end;
+  }
+  .type-nav {
+    order: 1;
+    width: calc(100% + 2 * var(--space-5));
+    height: 40px;
+    margin: 0 calc(-1 * var(--space-5));
+    padding: 0 var(--space-5);
+    gap: var(--space-5);
+    border-top: 1px solid var(--outer-chip-bg);
   }
 }
 
