@@ -1,0 +1,902 @@
+{"store":"ah","drink":"beer","sku":"207486","rating":3.48,"ratings_count":77292}
+{"store":"ah","drink":"beer","sku":"215423","rating":3.88,"ratings_count":178768}
+{"store":"ah","drink":"beer","sku":"516336","rating":2.88,"ratings_count":1625}
+{"store":"ah","drink":"beer","sku":"626001","rating":3.3,"ratings_count":1427}
+{"store":"ah","drink":"beer","sku":"626174","rating":2.72,"ratings_count":301}
+{"store":"ah","drink":"beer","sku":"626209","rating":3.06,"ratings_count":349}
+{"store":"ah","drink":"beer","sku":"626656","rating":2.74,"ratings_count":406}
+{"store":"ah","drink":"wine","sku":"127247","vivino_grapes":["Tinta Barroca","Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"ah","drink":"wine","sku":"161261","vivino_grapes":["Tinta Barroca","Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"ah","drink":"wine","sku":"173519","vivino_grapes":["Shiraz/Syrah","Grenache","Cinsault"]}
+{"store":"ah","drink":"wine","sku":"183481","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Malbec","Merlot","Petit Verdot"]}
+{"store":"ah","drink":"wine","sku":"551204","vivino_grapes":["Shiraz/Syrah","Grenache","Cinsault"]}
+{"store":"ah","drink":"wine","sku":"61130","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"ah","drink":"wine","sku":"69193","vivino_grapes":["Shiraz/Syrah","Grenache","Mourvedre"]}
+{"store":"aldi","drink":"beer","sku":"1213433","rating":2.95,"ratings_count":161}
+{"store":"aldi","drink":"beer","sku":"1213540","rating":2.95,"ratings_count":161}
+{"store":"aldi","drink":"beer","sku":"1216486","beer_ibu":null,"beer_label":"https://assets.untappd.com/site/brewery_logos/brewery-37_7a6da.jpeg","beer_name":"Amstel Pilsener","beer_slug":"amstel-bier-amstel-pilsener","bid":6803363,"brewery_id":37,"confidence":null,"listing_hash":"c0421a8970e1d88e","rating":3.06,"ratings_count":83,"reason":"llm: Exact Amstel Pilsener 5.0% NL match","type_name":"Pilsner - German"}
+{"store":"aldi","drink":"beer","sku":"1221738","rating":2.95,"ratings_count":161}
+{"store":"aldi","drink":"beer","sku":"1225677","rating":2.95,"ratings_count":161}
+{"store":"aldi","drink":"wine","sku":"1220301","vivino_grapes":["Grenache","Tempranillo","Mazuelo"]}
+{"store":"asda_uk","drink":"beer_gb","sku":"3761549","rating":3.31,"ratings_count":53}
+{"store":"asda_uk","drink":"beer_gb","sku":"7630527","listing_hash":"715015ad03575c74","ratings_count":423829,"reason":"llm: Exact Erdinger Weissbier 5.3% German entry"}
+{"store":"asda_uk","drink":"beer_gb","sku":"7735875","beer_abv":null,"beer_ibu":null,"beer_label":null,"beer_name":null,"beer_slug":null,"bid":null,"brewery_id":null,"brewery_name":null,"country":null,"is_non_alcoholic":null,"listing_hash":"4628d68ae1735aea","match_status":"uk_variant_unrated","rating":null,"ratings_count":null,"reason":"llm: Kingfisher Europe licensee; no matching Untappd entry","type_name":null}
+{"store":"asda_uk","drink":"beer_gb","sku":"9025255","listing_hash":"73c84bd8159c1ed8","reason":"llm: Exact Bud Light 3.4% UK variant"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9226566","rating":3.66,"ratings_count":1716}
+{"store":"asda_uk","drink":"beer_gb","sku":"9228092","rating":3.16,"ratings_count":229}
+{"store":"asda_uk","drink":"beer_gb","sku":"9288018","listing_hash":"f16ebfc7f9984c0d","reason":"llm: UK 4.6% Stella lacks matching candidate"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9294477","rating":3.5,"ratings_count":1422}
+{"store":"asda_uk","drink":"beer_gb","sku":"9354502","beer_abv":0.0,"beer_ibu":null,"beer_label":"https://assets.untappd.com/site/brewery_logos/brewery-11866_ce265.jpeg","beer_name":"La Chouffe 0.0%","beer_slug":"brasserie-d-achouffe-la-chouffe-0-0","bid":6625491,"listing_hash":"51f0672c430dfe20","rating":2.99,"ratings_count":6052,"reason":"llm: Exact La Chouffe 0.0% alcohol-free entry"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9354549","listing_hash":"6a113ba9bb7a67d6","ratings_count":212,"reason":"llm: Exact Kopparberg Sweet Vintage Mixed Fruit 7%"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9354717","listing_hash":"1ec147f553d3b114","reason":"llm: No Coors Lager 3.4% UK candidate"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9355697","listing_hash":"3415d39d01eca419","ratings_count":449318,"reason":"llm: Exact Asahi Super Dry 5.0% entry"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9355950","listing_hash":"b35916902756c4e1","ratings_count":1409,"reason":"llm: Exact Kopparberg Strawberry & Lime Alcohol-Free entry"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9355978","listing_hash":"ba6a6352e3d3f708","ratings_count":181634,"reason":"llm: Exact Veltins Pilsener 4.8% entry"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9356219","listing_hash":"d39e45ddd21c336a","ratings_count":1092,"reason":"llm: Exact Kopparberg Pear Alcohol Free 0.05% entry"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9356360","listing_hash":"614297b7a58d676c","ratings_count":6451,"reason":"llm: Exact Adnams Double Ghost IPA 5.2%"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9356461","listing_hash":"80269892f3c5633c","reason":"llm: UK 4.6% 1664 variant; can/bottle packaging only"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9356464","listing_hash":"4fdd63850fcbc45d","ratings_count":49,"reason":"llm: Exact Asquith Session Best Bitter 3.4%"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9356656","listing_hash":"7e1fe25e0e3806c6","ratings_count":874,"reason":"llm: Exact Peroni Nastro Azzurro 0.0% Arancia Rossa"}
+{"store":"asda_uk","drink":"beer_gb","sku":"9361704","rating":3.36,"ratings_count":5523}
+{"store":"asda_uk","drink":"beer_gb","sku":"9363558","rating":3.34,"ratings_count":581}
+{"store":"asda_uk","drink":"beer_gb","sku":"9386988","rating":3.52,"ratings_count":19}
+{"store":"asda_uk","drink":"beer_gb","sku":"9395779","rating":3.53,"ratings_count":205}
+{"store":"asda_uk","drink":"beer_gb","sku":"9399300","rating":3.53,"ratings_count":205}
+{"store":"asda_uk","drink":"beer_gb","sku":"9411375","rating":3.27,"ratings_count":1547}
+{"store":"beerrepublic","drink":"beer","sku":"10721113669970","brewery_id":3533,"confidence":null,"listing_hash":"36d72b36a3e006c2","ratings_count":687,"reason":"llm: Exact Perennial Cyrus 2025 12.3% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10761007989074","rating":4.18,"ratings_count":191}
+{"store":"beerrepublic","drink":"beer","sku":"10767389557074","rating":4.11,"ratings_count":593}
+{"store":"beerrepublic","drink":"beer","sku":"10822109495634","rating":4.27,"ratings_count":800}
+{"store":"beerrepublic","drink":"beer","sku":"10851751919954","rating":4.0,"ratings_count":206}
+{"store":"beerrepublic","drink":"beer","sku":"10857151922514","brewery_id":246213,"confidence":null,"listing_hash":"38352eef6471508d","ratings_count":401,"reason":"llm: Exact Mason Cask & Crown 12.5% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10857159229778","beer_abv":null,"beer_label":null,"beer_name":null,"beer_slug":null,"bid":null,"brewery_name":null,"confidence":null,"country":null,"is_non_alcoholic":null,"listing_hash":"dbc51a2c6afb849b","match_status":"unmatched","rating":null,"ratings_count":null,"reason":"llm: Peach Apricot candidate ABV 5.7% vs listing 5.2%","type_name":null}
+{"store":"beerrepublic","drink":"beer","sku":"10857223717202","brewery_id":436857,"confidence":null,"listing_hash":"8913680984fd2abe","ratings_count":172,"reason":"llm: Exact Sir John Kafé Krème 7.2% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10857239773522","brewery_id":432029,"confidence":null,"listing_hash":"ba918cf18c92faf0","ratings_count":688,"reason":"llm: Exact Autodidact Acid Hologram 8.6% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10857385951570","brewery_id":423345,"confidence":null,"listing_hash":"6f406ea6120c2217","ratings_count":508,"reason":"llm: Exact Counterpart Dream Taker 8.2% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10857389064530","brewery_id":423345,"confidence":null,"listing_hash":"4a2fad27baec8adf","ratings_count":581,"reason":"llm: Exact Counterpart Dead Sea 2 6.5% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10857391718738","brewery_id":423345,"confidence":null,"listing_hash":"eaeca5dfb88bbcff","ratings_count":384,"reason":"llm: Exact Counterpart SEVEN 5.2% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10857396633938","brewery_id":423345,"confidence":null,"listing_hash":"0250c1a6f0c1e896","ratings_count":353,"reason":"llm: Exact Counterpart Empire Macadamia Nut 11.9% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10859837489490","brewery_id":89115,"confidence":null,"listing_hash":"315ff21ad3db0f17","ratings_count":472,"reason":"llm: Exact 3 Sons Dope Serve 7.2% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10859893227858","brewery_id":480319,"confidence":null,"listing_hash":"0ec01112e2c5321b","ratings_count":272,"reason":"llm: Exact Fine Balance Double Fresh 8.0% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10859899224402","brewery_id":480319,"confidence":null,"listing_hash":"c5b260dafa423040","ratings_count":128,"reason":"llm: Exact Fine Balance Peak Fresh 6.5% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10859909415250","brewery_id":40301,"confidence":null,"listing_hash":"88e41d27a6f89afa","reason":"llm: Exact SLUSHY XXL Sharingan 5.3% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10859921801554","brewery_id":40301,"confidence":null,"listing_hash":"ee4f942667f9e256","ratings_count":77,"reason":"llm: Exact SLUSHY XL Fruit X Fruit 5.3% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10859980554578","brewery_id":40301,"confidence":null,"listing_hash":"7526aa44c29ed452","ratings_count":449,"reason":"llm: Exact SLUSHY Lite Lisa Dank 4.5% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10860001919314","brewery_id":40301,"confidence":null,"listing_hash":"bb94934842479629","ratings_count":887,"reason":"llm: Exact SLUSHY XL OG Kush 5.3% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10869909750098","brewery_id":32642,"confidence":null,"listing_hash":"05e1dd9b2d43b31d","ratings_count":4276,"reason":"llm: Exact Hoof Hearted If You Can't Be Good 8.5% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10869945598290","brewery_id":522010,"confidence":null,"listing_hash":"184c77ce78217d6d","ratings_count":282,"reason":"llm: Exact All My Friends Purist 6.8% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10870186049874","brewery_id":5083,"confidence":null,"listing_hash":"8a79378b7a49c11e","ratings_count":245,"reason":"llm: Exact Jackie O's Amalfi Twist Temple 15% match"}
+{"store":"beerrepublic","drink":"beer","sku":"10870190637394","beer_abv":null,"beer_label":null,"beer_name":null,"beer_slug":null,"bid":null,"brewery_name":null,"confidence":null,"country":null,"is_non_alcoholic":null,"listing_hash":"3e0f0c7bd70e1092","match_status":"unmatched","rating":null,"ratings_count":null,"reason":"llm: ABV and collaboration do not match candidate","type_name":null}
+{"store":"beerrepublic","drink":"beer","sku":"10870195585362","brewery_id":5083,"confidence":null,"listing_hash":"0039ca71b7d9fea5","ratings_count":386,"reason":"llm: Exact Barlow 2026; minor ABV difference"}
+{"store":"beerrepublic","drink":"beer","sku":"10870201680210","brewery_id":5083,"confidence":null,"listing_hash":"4c429d0bf492bdf1","ratings_count":13380,"reason":"llm: Exact name, brewery, ABV"}
+{"store":"beerrepublic","drink":"beer","sku":"10870206366034","brewery_id":5083,"confidence":null,"listing_hash":"82b684772eaf9170","ratings_count":16905,"reason":"llm: Exact name, brewery, ABV"}
+{"store":"beerrepublic","drink":"beer","sku":"10870209085778","beer_abv":18.1,"beer_label":"https://assets.untappd.com/site/brewery_logos/brewery-13756_9b85a.jpeg","bid":6585119,"brewery_id":13756,"confidence":null,"listing_hash":"e82d2624d131ca1b","rating":4.49,"ratings_count":53,"reason":"llm: Exact base Sent By Liars; ABV matches","type_name":"Stout - American"}
+{"store":"beerrepublic","drink":"beer","sku":"10870213280082","brewery_id":13756,"confidence":null,"listing_hash":"20ce178c71dd2c2a","ratings_count":550,"reason":"llm: Exact name, brewery, ABV"}
+{"store":"beerrepublic","drink":"beer","sku":"10870216425810","brewery_id":13756,"confidence":null,"listing_hash":"31122ad5e7a8a69b","ratings_count":589,"reason":"llm: Exact name, brewery, ABV"}
+{"store":"beerrepublic","drink":"beer","sku":"10870252732754","brewery_id":520,"confidence":null,"listing_hash":"b8465cae822968f2","reason":"llm: Exact Eclipse Free Bird 2025; ABV close"}
+{"store":"beerrepublic","drink":"beer","sku":"10872160682322","brewery_id":445497,"confidence":null,"listing_hash":"4f9dbb5e55414aad","ratings_count":181,"reason":"llm: Exact 2026 vintage, ABV match"}
+{"store":"beerrepublic","drink":"beer","sku":"10872168907090","brewery_id":445497,"confidence":null,"listing_hash":"45e756de05a07290","ratings_count":112,"reason":"llm: Exact chapter 3, ABV match"}
+{"store":"beerrepublic","drink":"beer","sku":"10872186536274","brewery_id":3533,"confidence":null,"listing_hash":"57733343740e9887","rating":4.36,"ratings_count":490,"reason":"llm: Exact 2026 barrel-aged Sump, ABV match"}
+{"store":"beerrepublic","drink":"beer","sku":"10872194171218","brewery_id":3533,"confidence":null,"listing_hash":"4763caf626788aaf","ratings_count":710,"reason":"llm: Exact 2026 Anniversary Blend, ABV match"}
+{"store":"beerrepublic","drink":"beer","sku":"10872203313490","brewery_id":3533,"confidence":null,"listing_hash":"c234fa3768f42dbc","ratings_count":237,"reason":"llm: Exact Jane Says 2025, ABV match"}
+{"store":"beerrepublic","drink":"beer","sku":"10888778842450","rating":3.56,"ratings_count":1534}
+{"store":"beerrepublic","drink":"beer","sku":"10888836972882","rating":3.7,"ratings_count":183}
+{"store":"beerrepublic","drink":"beer","sku":"10892220825938","brewery_id":23038,"confidence":null,"listing_hash":"1115497fcc5fb17a","ratings_count":1043,"reason":"llm: Exact Double Goshawk, ABV match"}
+{"store":"beerrepublic","drink":"beer","sku":"10892280168786","brewery_id":23038,"confidence":null,"listing_hash":"ce411a7ea6c300ee","ratings_count":5172,"reason":"llm: Exact Peanut Butter Cup, ABV match"}
+{"store":"beerrepublic","drink":"beer","sku":"10894250934610","brewery_id":23038,"confidence":null,"listing_hash":"9f9b3557fd3c3a71","ratings_count":691,"reason":"llm: Exact Macaroon Macaroon, ABV match"}
+{"store":"beerrepublic","drink":"beer","sku":"10894912389458","beer_label":"https://assets.untappd.com/site/beer_logos_hd/beer-6488817_17b5c_hd.jpeg","beer_name":"Rum V.S.O.J. - Money Barrel (2025)","beer_slug":"revolution-brewing-rum-v-s-o-j-money-barrel-2025","bid":6488817,"brewery_id":2605,"confidence":null,"listing_hash":"a56bb0b6c1485439","rating":4.57,"ratings_count":429,"reason":"llm: URL indicates Money Barrel 2025; ABV match"}
+{"store":"beerrepublic","drink":"beer","sku":"10907893727570","brewery_id":245461,"confidence":null,"listing_hash":"cdbbc8a7c1306a2a","ratings_count":2475,"reason":"llm: Exact Imaginary Kiss; ABV close"}
+{"store":"beerrepublic","drink":"beer","sku":"10909067379026","brewery_id":72844,"confidence":null,"listing_hash":"78e11bbbe69c2394","ratings_count":1096,"reason":"llm: Exact name, brewery; ABV close"}
+{"store":"beerrepublic","drink":"beer","sku":"11069008937298","rating":3.81,"ratings_count":280}
+{"store":"beerrepublic","drink":"beer","sku":"11100009038162","rating":4.04,"ratings_count":201}
+{"store":"beerrepublic","drink":"beer","sku":"11120263004498","rating":4.41,"ratings_count":213}
+{"store":"beerrepublic","drink":"beer","sku":"11133132276050","rating":4.17,"ratings_count":300}
+{"store":"beerrepublic","drink":"beer","sku":"11188005634386","rating":4.19,"ratings_count":314}
+{"store":"beerrepublic","drink":"beer","sku":"11190865920338","rating":3.35,"ratings_count":2363}
+{"store":"beerrepublic","drink":"beer","sku":"11204319084882","rating":4.16,"ratings_count":343}
+{"store":"beerrepublic","drink":"beer","sku":"11206790447442","rating":4.08,"ratings_count":102}
+{"store":"beerrepublic","drink":"beer","sku":"11228118679890","rating":4.09,"ratings_count":935}
+{"store":"beerrepublic","drink":"beer","sku":"11234858074450","rating":4.15,"ratings_count":191}
+{"store":"beerrepublic","drink":"beer","sku":"11246670184786","rating":4.32,"ratings_count":265}
+{"store":"beerrepublic","drink":"beer","sku":"11250148540754","rating":4.03,"ratings_count":425}
+{"store":"beerrepublic","drink":"beer","sku":"11252194378066","rating":3.83,"ratings_count":139}
+{"store":"beerrepublic","drink":"beer","sku":"11252202373458","rating":3.88,"ratings_count":782}
+{"store":"beerrepublic","drink":"beer","sku":"11269947162962","rating":3.93,"ratings_count":249}
+{"store":"beerrepublic","drink":"beer","sku":"11293944512850","rating":4.25,"ratings_count":236}
+{"store":"beerrepublic","drink":"beer","sku":"11296008601938","brewery_id":249696,"confidence":null,"listing_hash":"1917d5a27bd8af86","ratings_count":386,"reason":"llm: Exact QUANTACEPTION SUP, ABV match"}
+{"store":"beerrepublic","drink":"beer","sku":"11300498243922","rating":4.11,"ratings_count":555}
+{"store":"beerrepublic","drink":"beer","sku":"11313137647954","rating":3.78,"ratings_count":190}
+{"store":"beerrepublic","drink":"beer","sku":"11318711681362","rating":4.32,"ratings_count":554}
+{"store":"beerrepublic","drink":"beer","sku":"11342468055378","rating":4.25,"ratings_count":511}
+{"store":"beerrepublic","drink":"beer","sku":"11342494368082","rating":3.96,"ratings_count":295}
+{"store":"beerrepublic","drink":"beer","sku":"11342538211666","rating":3.78,"ratings_count":196}
+{"store":"beerrepublic","drink":"beer","sku":"11345514430802","rating":3.7,"ratings_count":1796}
+{"store":"beerrepublic","drink":"beer","sku":"11356356936018","rating":4.04,"ratings_count":445}
+{"store":"beerrepublic","drink":"beer","sku":"11415070802258","rating":4.18,"ratings_count":849}
+{"store":"beerrepublic","drink":"beer","sku":"11419525120338","rating":4.46,"ratings_count":667}
+{"store":"beerrepublic","drink":"beer","sku":"11420369125714","rating":4.44,"ratings_count":323}
+{"store":"beerrepublic","drink":"beer","sku":"11447110861138","rating":3.64,"ratings_count":112}
+{"store":"beerrepublic","drink":"beer","sku":"11454738563410","rating":4.24,"ratings_count":342}
+{"store":"beerrepublic","drink":"beer","sku":"11454951489874","rating":4.24,"ratings_count":142}
+{"store":"beerrepublic","drink":"beer","sku":"11477647458642","rating":4.47,"ratings_count":121}
+{"store":"beerrepublic","drink":"beer","sku":"7599985950892","brewery_id":185196,"confidence":null,"listing_hash":"822967c0d6e7be80","ratings_count":7632,"reason":"llm: Exact WeldWerks Hefeweizen, 5.5% US."}
+{"store":"bovino","drink":"wine","sku":"100029","vivino_grapes":["Cabernet Sauvignon","Alicante Bouschet","Touriga Franca","Tempranillo","Trincadeira","Shiraz/Syrah"]}
+{"store":"bovino","drink":"wine","sku":"101518","vivino_grapes":["Cabernet Sauvignon","Merlot","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"102838","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Merlot","Mazuelo","Grenache"]}
+{"store":"bovino","drink":"wine","sku":"10542","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"]}
+{"store":"bovino","drink":"wine","sku":"10547","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"]}
+{"store":"bovino","drink":"wine","sku":"107431","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"108577","listing_hash":"0ceb53b60e2d757e","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"style":"Rich & fruity","taste_note":"Juicy dark berry fruit with light spice and a fresh finish.","confidence":"medium","reason":"Montsant red; no matching Vivino candidate offered"}
+{"store":"bovino","drink":"wine","sku":"109030","listing_hash":"95a0683a9e8865d8","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"vivino_wine_id":779454,"vivino_winery":"Ogier","vivino_name":"Clos de l'Oratoire des Papes Châteauneuf-du-Pape Blanc","vivino_country":"France","vivino_region":"Châteauneuf-du-Pape","vivino_grapes":["Roussanne","Grenache Blanc","Clairette","Bourboulenc"],"main_grape":"Grenache Blanc","vivino_rating":4.1,"vivino_ratings_count":3821,"style":"Full & rich","taste_note":"Rich silky white with stone fruit, honey and long finish.","confidence":"high","reason":"Exact producer and cuvée match"}
+{"store":"bovino","drink":"wine","sku":"109499","listing_hash":"4cb1e6071f884ab9","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"vivino_wine_id":8923948,"vivino_winery":"Ramón Bilbao","vivino_name":"Límite Norte Reserva Tempranillo Blanco - Maturana Blanca","vivino_country":"Spain","vivino_region":"Rioja","vivino_grapes":["Maturana Blanca","Tempranillo Blanco"],"main_grape":"Tempranillo Blanco","vivino_rating":4.0,"vivino_ratings_count":1407,"style":"Crisp & dry","taste_note":"Fresh white with apple, citrus and a subtle nutty note.","confidence":"medium","reason":"Same Límite Norte white cuvée, label variation"}
+{"store":"bovino","drink":"wine","sku":"109666","listing_hash":"56455b77dc716037","sellable_wine":true,"color":"sparkling","volume_ml":750,"own_label":false,"vivino_wine_id":1799,"vivino_winery":"Marchesi di Barolo","vivino_name":"Zagara Moscato d’Asti","vivino_country":"Italy","vivino_region":"Moscato d'Asti","vivino_grapes":["Muscat Blanc"],"main_grape":"Muscat Blanc","vivino_rating":4.1,"vivino_ratings_count":3382,"style":"Sweet","taste_note":"Sweet lightly sparkling with peach, apricot and orange blossom.","confidence":"high","reason":"Exact Zagara Moscato d'Asti match"}
+{"store":"bovino","drink":"wine","sku":"110366","listing_hash":"b73258c9b669d021","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"style":"Crisp & dry","taste_note":"Dry Riesling with citrus, green apple and stony minerality.","confidence":"medium","reason":"Clos Saint Landelin not among candidates"}
+{"store":"bovino","drink":"wine","sku":"110398","listing_hash":"8758c0a9820b51e2","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"vivino_wine_id":6915540,"vivino_winery":"René Muré","vivino_name":"Calcaires Jaunes Riesling","vivino_country":"France","vivino_region":"Alsace","vivino_grapes":["Riesling"],"main_grape":"Riesling","vivino_rating":3.8,"vivino_ratings_count":1052,"style":"Crisp & dry","taste_note":"Dry Riesling with lemon, white peach and chalky minerality.","confidence":"high","reason":"Exact Muré Calcaires Jaunes cuvée match"}
+{"store":"bovino","drink":"wine","sku":"110430","listing_hash":"8d9d6c840cb36c9a","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"style":"Crisp & dry","taste_note":"Soft dry white with pear, apple and a gentle floral note.","confidence":"medium","reason":"Muré Les Iris not in candidate list"}
+{"store":"bovino","drink":"wine","sku":"111034","listing_hash":"6ddd1bdf5129f048","sellable_wine":true,"color":"rose","volume_ml":750,"own_label":false,"style":"Dry","taste_note":"Crisp dry rosé with strawberry, peach and a fresh finish.","confidence":"medium","reason":"Château Roubine not among candidates"}
+{"store":"bovino","drink":"wine","sku":"111326","vivino_grapes":["Tempranillo","Tinta Barroca","Touriga Nacional","Touriga Franca"]}
+{"store":"bovino","drink":"wine","sku":"111701","listing_hash":"aa0c87160ad4201b","main_grape":null,"reason":"Only Pyros Malbec-Cabernet blend listed, different wine","taste_note":"Ripe dark plum and blackberry with soft oak and spice.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"bovino","drink":"wine","sku":"111983","confidence":"medium","listing_hash":"d1bdb6111822fad7","main_grape":null,"reason":"Cazes Rivesaltes Ambré not in candidates","taste_note":"Sweet amber wine with dried fruit, caramel and nutty notes.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"bovino","drink":"wine","sku":"111989","confidence":"medium","listing_hash":"129da1dc03e7f698","main_grape":null,"reason":"Cazes Rivesaltes Grenat absent; others different producers","taste_note":"Sweet red with cooked berries, plum and warming spice.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"bovino","drink":"wine","sku":"112117","confidence":"medium","listing_hash":"96b35dd4ad3d2a11","main_grape":null,"reason":"No Hakari wine among provided candidates","taste_note":"Zesty dry white with grapefruit, lime and green herbs.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"bovino","drink":"wine","sku":"112259","vivino_grapes":["Airen","Macabeo"]}
+{"store":"bovino","drink":"wine","sku":"113586","vivino_grapes":["Shiraz/Syrah","Grenache","Mourvedre","Cinsault"]}
+{"store":"bovino","drink":"wine","sku":"113612","vivino_grapes":["Sangiovese","Merlot"]}
+{"store":"bovino","drink":"wine","sku":"114601","vivino_grapes":["Shiraz/Syrah","Touriga Nacional","Tempranillo","Trincadeira"]}
+{"store":"bovino","drink":"wine","sku":"114881","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"114886","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"114892","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"115086","vivino_grapes":["Merlot","Tannat","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"115681","listing_hash":"2429eb8452580b56","reason":"Asti Spumante, not the listed Moscato d'Asti","taste_note":"Sweet sparkling with peach, honey and light floral notes."}
+{"store":"bovino","drink":"wine","sku":"117437","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"117990","vivino_grapes":["Shiraz/Syrah","Grenache","Cinsault"]}
+{"store":"bovino","drink":"wine","sku":"118848","listing_hash":"bb4c52d5a8e4a023","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":1382538,"vivino_winery":"Il Conte Villa Prandone","vivino_name":"Rosso Piceno Conterosso","vivino_country":"Italy","vivino_region":"Rosso Piceno","vivino_grapes":["Sangiovese"],"main_grape":"Sangiovese","vivino_rating":3.7,"vivino_ratings_count":748,"style":"Smooth & easy","taste_note":"Medium red with cherry, herbs and a smooth dry finish.","confidence":"high","reason":"Exact Conterosso Rosso Piceno match"}
+{"store":"bovino","drink":"wine","sku":"121044","vivino_grapes":["Albariño","Torrontés","Loureiro","Caiño Blanco","Godello","Treixadura","Lado"]}
+{"store":"bovino","drink":"wine","sku":"121050","vivino_grapes":["Albariño","Torrontés","Loureiro","Caiño Blanco","Godello","Treixadura","Lado"]}
+{"store":"bovino","drink":"wine","sku":"123790","vivino_grapes":["Graciano","Tempranillo","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"123865","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"123871","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"125601","listing_hash":"894d42a732ce51ed","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"style":"Rich & fruity","taste_note":"Juicy red with dark cherry, plum and fresh acidity.","confidence":"medium","reason":"No Guidobono candidate; generic Barbera d'Alba only"}
+{"store":"bovino","drink":"wine","sku":"126245","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"126327","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"130279","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"bovino","drink":"wine","sku":"130318","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"131297","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"131344","listing_hash":"e6b0aca65f4c38c8","reason":"Exact Chavy-Chouet Les Enseignères match","taste_note":"Rich Chardonnay with citrus, hazelnut and creamy oak.","vivino_ratings_count":2137}
+{"store":"bovino","drink":"wine","sku":"131972","vivino_grapes":["Albarossa","Nebbiolo","Pinot Noir","Barbera","Dolcetto","Freisa"]}
+{"store":"bovino","drink":"wine","sku":"132176","vivino_grapes":["Viognier","Roussanne","Grenache Blanc","Vermentino"]}
+{"store":"bovino","drink":"wine","sku":"133198","vivino_rating":3.6,"vivino_ratings_count":139}
+{"store":"bovino","drink":"wine","sku":"133454","confidence":"medium","listing_hash":"77834d855472eb6c","main_grape":null,"reason":"Perdeberg Cinsault not among provided candidates","taste_note":"Light red with red berries, spice and soft tannins.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"bovino","drink":"wine","sku":"134580","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"136307","vivino_grapes":["Cabernet Franc","Chardonnay","Chenin Blanc"]}
+{"store":"bovino","drink":"wine","sku":"1372","confidence":"medium","listing_hash":"0b8692bf7fa5c24f","main_grape":null,"reason":"Dürnberg wine not present in candidates","taste_note":"Dry white with citrus, green apple and white pepper.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"bovino","drink":"wine","sku":"137942","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"138008","vivino_grapes":["Merlot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"bovino","drink":"wine","sku":"139949","vivino_grapes":["Tempranillo","Touriga Nacional"]}
+{"store":"bovino","drink":"wine","sku":"140084","vivino_grapes":["Cabernet Sauvignon","Merlot","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"143691","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Merlot","Mazuelo","Grenache"]}
+{"store":"bovino","drink":"wine","sku":"144832","vivino_grapes":["Chenin Blanc","Chardonnay"]}
+{"store":"bovino","drink":"wine","sku":"145079","vivino_grapes":["Graciano","Tempranillo","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"145197","vivino_grapes":["Tempranillo","Tinta Barroca","Vinhão","Rufete","Tinta Francisca","Touriga Nacional","Touriga Franca"]}
+{"store":"bovino","drink":"wine","sku":"145223","listing_hash":"44d696e38417dacf","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"vivino_wine_id":1201136,"vivino_winery":"Weingut Knoll","vivino_name":"Ried Schütt Loibner Grüner Veltliner Smaragd","vivino_country":"Austria","vivino_region":"Wachau","vivino_grapes":["Grüner Veltliner"],"main_grape":"Grüner Veltliner","vivino_rating":4.2,"vivino_ratings_count":1906,"style":"Full & rich","taste_note":"Powerful dry white with ripe pear, pepper and minerality.","confidence":"high","reason":"Exact Knoll Ried Schütt Smaragd match"}
+{"store":"bovino","drink":"wine","sku":"145487","vivino_grapes":["Graciano","Tempranillo","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"145812","vivino_grapes":["Albariño","Torrontés","Loureiro","Caiño Blanco","Godello","Treixadura","Lado"]}
+{"store":"bovino","drink":"wine","sku":"145929","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Merlot","Mazuelo","Grenache"]}
+{"store":"bovino","drink":"wine","sku":"146062","vivino_grapes":["Albillo","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"146063","vivino_grapes":["Albillo","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"146129","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"146139","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"bovino","drink":"wine","sku":"146143","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"bovino","drink":"wine","sku":"146399","vivino_grapes":["Tempranillo","Tinta Barroca","Touriga Francesa","Touriga Nacional"]}
+{"store":"bovino","drink":"wine","sku":"146473","vivino_grapes":["Cabernet Sauvignon","Malbec"]}
+{"store":"bovino","drink":"wine","sku":"146560","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"146578","vivino_grapes":["Tinto Cao","Tinta Barroca","Touriga Francesa","Touriga Nacional","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"146601","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"146657","vivino_grapes":["Touriga Franca","Tempranillo","Touriga Nacional"]}
+{"store":"bovino","drink":"wine","sku":"147592","listing_hash":"4dd183791fe6f8c8","taste_note":"Full red with dark plum, dried herbs and soft tannins."}
+{"store":"bovino","drink":"wine","sku":"147693","vivino_grapes":["Viognier","Roussanne","Marsanne","Grenache Blanc","Clairette","Bourboulenc"]}
+{"store":"bovino","drink":"wine","sku":"147795","vivino_grapes":["Rondinella","Molinara","Corvina"]}
+{"store":"bovino","drink":"wine","sku":"147831","confidence":"high","listing_hash":"3d44124501e2b66b","reason":"No Vilarnau candidate; small sparkling bottle.","taste_note":"Crisp sparkling with apple and citrus."}
+{"store":"bovino","drink":"wine","sku":"147955","vivino_rating":4.0,"vivino_ratings_count":84}
+{"store":"bovino","drink":"wine","sku":"148122","listing_hash":"d656da1b9b0dd4bb","reason":"No exact Chanson Volnay candidate.","taste_note":"Elegant red cherry, rose and soft tannins."}
+{"store":"bovino","drink":"wine","sku":"148157","vivino_grapes":["Cabernet Sauvignon","Merlot","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"148187","vivino_grapes":["Cabernet Sauvignon","Merlot","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"14824","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"bovino","drink":"wine","sku":"14827","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"bovino","drink":"wine","sku":"14830","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"bovino","drink":"wine","sku":"148410","vivino_grapes":["Cabernet Sauvignon","Merlot","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"148535","vivino_grapes":["Tinta Barroca","Trincadeira","Tinto Cao","Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"148949","listing_hash":"d6e17d6586ac9a0c","main_grape":"Shiraz/Syrah","reason":"Exact RS Côtes-du-Rhône Rouge match.","style":"Rich & fruity","taste_note":"Juicy dark berries, pepper and soft tannins."}
+{"store":"bovino","drink":"wine","sku":"148990","vivino_grapes":["Shiraz/Syrah","Alicante Bouschet","Petit Verdot","Touriga Nacional"]}
+{"store":"bovino","drink":"wine","sku":"149008","vivino_grapes":["Shiraz/Syrah","Grenache"]}
+{"store":"bovino","drink":"wine","sku":"149066","listing_hash":"295caeebbc7d6bab","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":1237152,"vivino_winery":"Cottini","vivino_name":"Valpolicella Classico Superiore","vivino_country":"Italy","vivino_region":"Valpolicella Classico","vivino_grapes":["Molinara","Corvinone","Corvina","Rondinella"],"main_grape":"Corvina","vivino_rating":3.7,"vivino_ratings_count":191,"style":"Smooth & easy","taste_note":"Cherry and plum with light spice and acidity.","confidence":"high","reason":"Exact Cottini Valpolicella Classico Superiore match."}
+{"store":"bovino","drink":"wine","sku":"149212","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"149221","vivino_grapes":["Merlot","Cabernet Franc"]}
+{"store":"bovino","drink":"wine","sku":"149237","vivino_grapes":["Shiraz/Syrah","Merlot","Sangiovese"]}
+{"store":"bovino","drink":"wine","sku":"149729","vivino_grapes":["Trincadeira","Tinta Barroca","Moreto"]}
+{"store":"bovino","drink":"wine","sku":"150035","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"bovino","drink":"wine","sku":"150038","vivino_grapes":["Corvina","Rondinella","Corvinone"]}
+{"store":"bovino","drink":"wine","sku":"150156","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"150202","vivino_rating":3.7,"vivino_ratings_count":299}
+{"store":"bovino","drink":"wine","sku":"150203","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"150204","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"150347","vivino_grapes":["Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"150354","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Merlot","Mazuelo","Grenache"]}
+{"store":"bovino","drink":"wine","sku":"150465","vivino_grapes":["Riesling","Sauvignon Blanc","Viognier","Gewürztraminer"]}
+{"store":"bovino","drink":"wine","sku":"150628","vivino_grapes":["Croatina","Corvinone","Corvina","Rondinella"]}
+{"store":"bovino","drink":"wine","sku":"150787","vivino_grapes":["Tinta Barroca","Trincadeira","Tinto Cao","Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"151057","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Petit Verdot","Carménère"]}
+{"store":"bovino","drink":"wine","sku":"151059","vivino_grapes":["Shiraz/Syrah","Gewürztraminer","Sémillon","Carménère","Sauvignon Gris"]}
+{"store":"bovino","drink":"wine","sku":"151083","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Merlot","Mazuelo","Grenache"]}
+{"store":"bovino","drink":"wine","sku":"151544","vivino_grapes":["Shiraz/Syrah","Alicante Bouschet","Petit Verdot","Touriga Nacional"]}
+{"store":"bovino","drink":"wine","sku":"151545","vivino_grapes":["Tempranillo","Touriga Nacional"]}
+{"store":"bovino","drink":"wine","sku":"151750","listing_hash":"7bd6b9bfb3c95cdb","reason":"Matches PYCM Bourgogne Chardonnay entry.","taste_note":"Fresh citrus, apple and a chalky minerality."}
+{"store":"bovino","drink":"wine","sku":"151751","listing_hash":"4e1c12c2359a7024","reason":"Exact Bourgogne Aligoté match.","taste_note":"Lean citrus, green apple and crisp acidity."}
+{"store":"bovino","drink":"wine","sku":"151752","listing_hash":"d838f9e067800045","reason":"Likely PYCM Hautes-Côtes white; title omits lieu-dit.","taste_note":"Bright citrus, white peach and stony freshness.","vivino_name":"Au Bout du Monde Bourgogne Hautes Côtes de Beaune","vivino_rating":4.3,"vivino_ratings_count":1877,"vivino_wine_id":8168002}
+{"store":"bovino","drink":"wine","sku":"151753","listing_hash":"44f253e2e174a336","reason":"Exact Hommage à Marguerite match.","taste_note":"Rich citrus, hazelnut and mineral depth."}
+{"store":"bovino","drink":"wine","sku":"151754","listing_hash":"5a8d939164c79930","reason":"Exact En Remilly Premier Cru match.","style":"Crisp & dry","taste_note":"Taut citrus, green apple and stony minerality."}
+{"store":"bovino","drink":"wine","sku":"151755","listing_hash":"4f3eac206f83acb5","reason":"Exact Chassagne Vieilles Vignes match.","taste_note":"Rich orchard fruit, oak and hazelnut complexity."}
+{"store":"bovino","drink":"wine","sku":"151756","confidence":"medium","listing_hash":"b9b9c4e6e6511fa2","reason":"Matches Holset Sélection Brut Nature Chardonnay.","taste_note":"Bone-dry sparkling with citrus and green apple.","vivino_ratings_count":7}
+{"store":"bovino","drink":"wine","sku":"151759","listing_hash":"5e0b77602e9f7c71","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"style":"Rich & fruity","taste_note":"Ripe dark berries, plum and a soft finish.","confidence":"medium","reason":"No exact Juan Gil Yellow Label candidate."}
+{"store":"bovino","drink":"wine","sku":"151760","listing_hash":"1364c66a56841fe9","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"style":"Rich & fruity","taste_note":"Concentrated black fruit, spice and polished tannins.","confidence":"medium","reason":"No exact Orange Label candidate; likely red Jumilla."}
+{"store":"bovino","drink":"wine","sku":"151761","listing_hash":"0f6573d8ebf788cf","sellable_wine":true,"color":"white","volume_ml":750,"own_label":false,"vivino_wine_id":1156155,"vivino_winery":"Edetària","vivino_name":"Via Edetana Blanca","vivino_country":"Spain","vivino_region":"Terra Alta","vivino_grapes":["Viognier","Grenache Blanc"],"main_grape":"Viognier","vivino_rating":3.8,"vivino_ratings_count":2241,"style":"Full & rich","taste_note":"Aromatic peach, citrus and floral notes.","confidence":"high","reason":"Exact Via Edetana Blanca match."}
+{"store":"bovino","drink":"wine","sku":"16568","listing_hash":"8a7f897c9f489144","main_grape":null,"reason":"No Roda candidate in provided list.","style":"Rich & fruity","taste_note":"Ripe red fruit, vanilla and polished tannins.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"bovino","drink":"wine","sku":"16811","vivino_grapes":["Tinta Barroca","Touriga Nacional","Touriga Franca","Tempranillo","Tinto Cao"]}
+{"store":"bovino","drink":"wine","sku":"19716","vivino_grapes":["Shiraz/Syrah","Grenache","Cinsault"]}
+{"store":"bovino","drink":"wine","sku":"25183","listing_hash":"ca400039a098021f","reason":"No exact Cyclus candidate; white blend.","taste_note":"Stone fruit, honey and spice with creamy texture."}
+{"store":"bovino","drink":"wine","sku":"268","vivino_grapes":["Tinta Barroca","Trincadeira","Tinto Cao","Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"27038","vivino_grapes":["Grenache","Pinot Noir","Mourvedre","Trepat"],"vivino_rating":3.5,"vivino_ratings_count":363}
+{"store":"bovino","drink":"wine","sku":"272","vivino_grapes":["Tinta Barroca","Touriga Nacional","Touriga Franca","Tempranillo","Tinto Cao"]}
+{"store":"bovino","drink":"wine","sku":"273","vivino_grapes":["Trincadeira","Touriga Francesa","Touriga Nacional","Tempranillo","Tinta Barroca"]}
+{"store":"bovino","drink":"wine","sku":"274","vivino_grapes":["Tempranillo","Tinta Barroca","Touriga Nacional","Touriga Franca"]}
+{"store":"bovino","drink":"wine","sku":"29647","confidence":"medium","listing_hash":"c7b464d8b0b0ecf9","main_grape":null,"reason":"No Maison Centaurée candidate; French Chardonnay.","style":"Crisp & dry","taste_note":"Fresh apple, citrus and a soft finish.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"bovino","drink":"wine","sku":"32747","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"bovino","drink":"wine","sku":"337","vivino_grapes":["Malvasia Bianca Lunga","Bical","Encruzado","Cerceal Branco"]}
+{"store":"bovino","drink":"wine","sku":"412","listing_hash":"172628b937edfb90","reason":"Exact La Bandina Valpolicella Superiore match.","taste_note":"Cherry, plum and spice with velvety tannins."}
+{"store":"bovino","drink":"wine","sku":"43246","vivino_grapes":["Corvinone","Corvina","Rondinella"]}
+{"store":"bovino","drink":"wine","sku":"43251","vivino_grapes":["Corvinone","Corvina","Rondinella"]}
+{"store":"bovino","drink":"wine","sku":"43265","vivino_grapes":["Corvinone","Corvina","Rondinella"]}
+{"store":"bovino","drink":"wine","sku":"43734","confidence":"medium","listing_hash":"033b1031bd1979d0","main_grape":"Pinot Noir","reason":"Best match to Baron-Fuenté Millésime, not Grand.","taste_note":"Dry Champagne with apple, brioche and citrus.","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"],"vivino_name":"Millésime Champagne","vivino_rating":4.0,"vivino_ratings_count":570,"vivino_wine_id":8124437}
+{"store":"bovino","drink":"wine","sku":"43985","vivino_grapes":["Corvinone","Cabernet Sauvignon","Merlot","Corvina"]}
+{"store":"bovino","drink":"wine","sku":"44569","confidence":"high","listing_hash":"8c6cd381b3615889","reason":"No Tramin Gewürztraminer candidate.","taste_note":"Lychee, rose and spice with rich aromatic fruit."}
+{"store":"bovino","drink":"wine","sku":"44891","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"bovino","drink":"wine","sku":"45431","vivino_grapes":["Viognier","Roussanne","Grenache Blanc","Vermentino"]}
+{"store":"bovino","drink":"wine","sku":"46136","confidence":"medium","listing_hash":"1143fe62885ec376","main_grape":null,"reason":"Rosé; only candidate from brand is a red wine","taste_note":"Fresh strawberry and red berry with a dry finish.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"bovino","drink":"wine","sku":"48188","vivino_grapes":["Chardonnay","Fiano","Moscatello Selvatico"]}
+{"store":"bovino","drink":"wine","sku":"48193","vivino_grapes":["Primitivo","Negroamaro"]}
+{"store":"bovino","drink":"wine","sku":"497","vivino_rating":3.9,"vivino_ratings_count":10357}
+{"store":"bovino","drink":"wine","sku":"63225","vivino_grapes":["Viosinho","Codega de Larinho","Godello","Rabigato"]}
+{"store":"bovino","drink":"wine","sku":"64654","vivino_grapes":["Montepulciano","Primitivo","Malvasia Nera","Sangiovese"]}
+{"store":"bovino","drink":"wine","sku":"65847","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"71148","vivino_grapes":["Cabernet Sauvignon","Alicante Bouschet","Touriga Franca","Tempranillo","Trincadeira","Shiraz/Syrah"]}
+{"store":"bovino","drink":"wine","sku":"73923","vivino_grapes":["Mourvedre","Grenache Blanc","Vermentino","Shiraz/Syrah","Grenache"],"vivino_rating":3.9,"vivino_ratings_count":49}
+{"store":"bovino","drink":"wine","sku":"74895","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"bovino","drink":"wine","sku":"74900","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"bovino","drink":"wine","sku":"75501","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"78213","vivino_grapes":["Gewürztraminer","Muscat Blanc","Pinot Gris/Grigio","Riesling","Pinot Blanc","Silvaner"]}
+{"store":"bovino","drink":"wine","sku":"7846","confidence":"low","listing_hash":"f306689d94de384f","main_grape":null,"reason":"No Seeger candidate; assumed red German cuvée","style":"Rich & fruity","taste_note":"Ripe dark fruit with warm spice and smooth tannins.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"bovino","drink":"wine","sku":"861","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"bovino","drink":"wine","sku":"87476","vivino_grapes":["Alicante Bouschet","Moreto","Trincadeira","Grossa"]}
+{"store":"bovino","drink":"wine","sku":"87576","vivino_grapes":["Albariño","Torrontés","Loureiro","Caiño Blanco","Godello","Treixadura","Lado"]}
+{"store":"bovino","drink":"wine","sku":"91960","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"bovino","drink":"wine","sku":"92156","vivino_grapes":["Aglianico","Negroamaro","Nero di Troia","Primitivo"]}
+{"store":"bovino","drink":"wine","sku":"92650","vivino_grapes":["Cabernet Franc","Merlot"]}
+{"store":"bovino","drink":"wine","sku":"93103","vivino_grapes":["Albillo","Tempranillo"]}
+{"store":"bovino","drink":"wine","sku":"93242","listing_hash":"447b4cf4db16649b","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":11355287,"vivino_winery":"E. Pira & Figli Chiara Boschis","vivino_name":"Barbera d'Alba","vivino_country":"Italy","vivino_region":"Barbera d'Alba","vivino_grapes":["Barbera"],"main_grape":"Barbera","vivino_rating":0.0,"vivino_ratings_count":0,"style":"Rich & fruity","taste_note":"Juicy dark cherry, bright acidity, gentle tannins.","confidence":"high","reason":"Exact producer and Barbera d'Alba match"}
+{"store":"bovino","drink":"wine","sku":"97173","vivino_grapes":["Gros Manseng","Sauvignon Blanc","Colombard","Trebbiano Toscano"]}
+{"store":"bovino","drink":"wine","sku":"97179","vivino_grapes":["Gros Manseng","Sauvignon Blanc","Colombard","Trebbiano Toscano"]}
+{"store":"bovino","drink":"wine","sku":"97972","vivino_grapes":["Graciano","Tempranillo","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"bovino","drink":"wine","sku":"98476","vivino_grapes":["Graciano","Tempranillo","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"colaris","drink":"wine","sku":"1606720","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"colaris","drink":"wine","sku":"1908814","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"colaris","drink":"wine","sku":"1908818","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"colaris","drink":"wine","sku":"1908819","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"colaris","drink":"wine","sku":"1937520","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"colaris","drink":"wine","sku":"E102809","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"colaris","drink":"wine","sku":"E102909","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"colaris","drink":"wine","sku":"E105578","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"colaris","drink":"wine","sku":"E105601","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"colaris","drink":"wine","sku":"E106057","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"colaris","drink":"wine","sku":"E107698","listing_hash":"3a287391b2b98ae8","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":2712173,"vivino_winery":"Biondi-Santi","vivino_name":"Rosso di Montalcino","vivino_country":"Italy","vivino_region":"Rosso di Montalcino","vivino_grapes":["Sangiovese"],"main_grape":"Sangiovese","vivino_rating":4.1,"vivino_ratings_count":9835,"style":"Bold & dry","taste_note":"Sour cherry, dried herbs and firm savoury tannins.","confidence":"high","reason":"Exact Biondi-Santi Rosso di Montalcino match"}
+{"store":"colaris","drink":"wine","sku":"E107845","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"colaris","drink":"wine","sku":"E108023","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"colaris","drink":"wine","sku":"K206209","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"colaris","drink":"wine","sku":"K206210","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"colaris","drink":"wine","sku":"K211403","vivino_grapes":["Grenache","Mazuelo"]}
+{"store":"colaris","drink":"wine","sku":"K211432","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"colaris","drink":"wine","sku":"K211437","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"colaris","drink":"wine","sku":"K212066","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"colaris","drink":"wine","sku":"K213464","vivino_grapes":["Merlot","Sangiovese","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"dirckiii","drink":"wine","sku":"131187","confidence":"medium","listing_hash":"713141fe32c54227","reason":"Entry-level price points to Private Bin Pinot Noir","taste_note":"Bright red berry, light body, soft smooth finish.","vivino_ratings_count":9153}
+{"store":"dirckiii","drink":"wine","sku":"133799","listing_hash":"34253be2e07cdca6","main_grape":null,"main_grape_checked":true,"reason":"Exact Sea Lord Ruby Port match","taste_note":"Sweet red berries, jammy and warming."}
+{"store":"dirckiii","drink":"wine","sku":"133801","listing_hash":"ac153866eae92d10","main_grape":null,"main_grape_checked":true,"reason":"Exact Sea Lord Tawny Port match","taste_note":"Caramel, nuts and dried fruit, sweet mellow finish."}
+{"store":"dirckiii","drink":"wine","sku":"145355","listing_hash":"7c9892d310eb8a35","reason":"Exact Gallo Family Merlot match","taste_note":"Soft plum and cherry with an off-dry finish."}
+{"store":"dirckiii","drink":"wine","sku":"145356","listing_hash":"a91387f4d0dc2887","reason":"Exact Gallo Family Sauvignon Blanc match","taste_note":"Zesty citrus and melon, light easy finish."}
+{"store":"dirckiii","drink":"wine","sku":"149766","confidence":"low","listing_hash":"88e02a84b6720873","reason":"Generic Casa Defrà Prosecco Spumante entry","taste_note":"Light apple and pear with fresh bubbly finish.","vivino_name":"Prosecco Spumante","vivino_rating":3.6,"vivino_ratings_count":722,"vivino_region":"Prosecco","vivino_wine_id":1518189}
+{"store":"dirckiii","drink":"wine","sku":"213092","confidence":"low","listing_hash":"28f5671e176c7cf1","reason":"Co-op Muscat de St-Jean bottling, producer unconfirmed","taste_note":"Sweet grape, honey and orange peel notes.","vivino_name":"Petit Grain","vivino_ratings_count":983,"vivino_wine_id":1183796,"vivino_winery":"Les Vignerons de Saint Jean de Minervois","volume_ml":750}
+{"store":"dirckiii","drink":"wine","sku":"215274","color":"white","listing_hash":"79e710c66e1342af","main_grape":"Sémillon","own_label":false,"reason":"Generic Graves Supérieures moelleux, producer unconfirmed","style":"Off-dry & sweet","taste_note":"Honeyed citrus and peach, soft sweet finish.","vivino_country":"France","vivino_grapes":["Sauvignon Blanc","Sémillon"],"vivino_name":"Graves Supérieures Blanc Moelleux","vivino_rating":3.1,"vivino_ratings_count":440,"vivino_region":"Graves Supérieures","vivino_wine_id":1363379,"vivino_winery":"Les Chais Réunis"}
+{"store":"dirckiii","drink":"wine","sku":"245993","confidence":"medium","listing_hash":"a2e639bef85891cd","promo_english":null,"reason":"Price and name point to Private Bin","taste_note":"Punchy passionfruit and lime, crisp dry finish.","vivino_ratings_count":80057}
+{"store":"dirckiii","drink":"wine","sku":"246195","confidence":"low","listing_hash":"fed9a9dc6d79c34d","reason":"Classic Carta Nevada is the semi-dry version","taste_note":"Soft apple and pear, lightly sweet sparkling finish.","vivino_ratings_count":15392}
+{"store":"dirckiii","drink":"wine","sku":"246199","listing_hash":"1527b833fa15bd77","reason":"Exact Gallo Grenache Rosé match","taste_note":"Sweet strawberry and watermelon, soft easy finish.","vivino_ratings_count":2322}
+{"store":"dirckiii","drink":"wine","sku":"246227","listing_hash":"f41565d1bfcdf4ad","reason":"Exact Gato Negro Cabernet Sauvignon match","style":"Smooth & easy","taste_note":"Plum and blackberry, soft easy tannins.","vivino_ratings_count":42451}
+{"store":"dirckiii","drink":"wine","sku":"246257","listing_hash":"e3be15d3b31b88b4","reason":"Exact Osborne Fino Pale Dry match","taste_note":"Salty almond and green apple, bone-dry finish."}
+{"store":"dirckiii","drink":"wine","sku":"246264","listing_hash":"63881e0924e33f7b","main_grape":null,"main_grape_checked":true,"reason":"Exact Offley Ruby Port match","taste_note":"Sweet dark berries, jammy and warming."}
+{"store":"dirckiii","drink":"wine","sku":"246265","listing_hash":"88f7b906d3a440f8","main_grape":null,"main_grape_checked":true,"reason":"Exact Offley Tawny Port match","taste_note":"Dried fruit, caramel and nuts, mellow sweetness.","vivino_ratings_count":6908}
+{"store":"dirckiii","drink":"wine","sku":"246287","listing_hash":"5798f58f9c8ff655","reason":"Exact Gato Negro Sauvignon Blanc match","taste_note":"Gooseberry and citrus, light crisp finish.","vivino_ratings_count":10687}
+{"store":"dirckiii","drink":"wine","sku":"246362","confidence":"medium","listing_hash":"2a548a79522307a8","reason":"Closest Osborne medium sherry match.","taste_note":"Nutty, gently sweet sherry with dried fruit and caramel."}
+{"store":"dirckiii","drink":"wine","sku":"246378","listing_hash":"29f68b39afb4e3e2","reason":"Exact Osborne Manzanilla Sherry Fina match.","taste_note":"Dry, salty fino-style sherry with citrus and almond.","vivino_name":"Manzanilla Sherry Fina","vivino_rating":3.1,"vivino_ratings_count":412,"vivino_wine_id":1164454}
+{"store":"dirckiii","drink":"wine","sku":"246509","listing_hash":"6bdec9f951e7df86","promo_english":null,"reason":"Exact William's Creek Reserve match.","style":"Crisp & dry","taste_note":"Dry white with citrus, peach and a rounded finish."}
+{"store":"dirckiii","drink":"wine","sku":"246520","listing_hash":"b183ca59a981c3c3","reason":"Exact Offley Porto White match.","taste_note":"Sweet, nutty white port with citrus and honey notes."}
+{"store":"dirckiii","drink":"wine","sku":"247208","listing_hash":"527f5491b5c4c5a5","reason":"Alcohol-free red wine; not sellable wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"247209","listing_hash":"f77dcbc9f5756ea1","reason":"Alcohol-free rosé; not sellable wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"247211","listing_hash":"8b513a5c1dca21f6","reason":"Alcohol-free white; not sellable wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"247214","listing_hash":"0a60cae38fac4442","reason":"Alcohol-free sparkling drink; not sellable wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"247215","listing_hash":"5840a2cc0c0187ec","reason":"Alcohol-free Merlot; not sellable wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"247555","listing_hash":"c9c63f28f0b416e8","reason":"Alcohol-free sparkling; not sellable wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"247559","listing_hash":"15d8ac70c969ffeb","reason":"Hugo sparkling cocktail; not single wine."}
+{"store":"dirckiii","drink":"wine","sku":"249302","confidence":"medium","listing_hash":"33ffb67619642840","main_grape":"Riesling","promo_english":null,"reason":"Closest Deinhard Green Label Riesling match.","sellable_wine":true,"style":"Off-dry & sweet","taste_note":"Off-dry Riesling with apple, peach and honeyed citrus.","vivino_country":"Germany","vivino_grapes":["Riesling"],"vivino_name":"Green Label Riesling","vivino_rating":3.9,"vivino_ratings_count":745,"vivino_region":"Mosel","vivino_wine_id":12199502,"vivino_winery":"Deinhard"}
+{"store":"dirckiii","drink":"wine","sku":"252585","listing_hash":"afb8ff0206d9635b","reason":"Exact Bordeaux Supérieur match.","taste_note":"Dry red with dark berries, plum and gentle tannins."}
+{"store":"dirckiii","drink":"wine","sku":"252617","listing_hash":"3906b3aa120014b8","reason":"Exact Borges Gatão Vinho Verde match.","taste_note":"Light, crisp white with lime, green apple and a spritz.","vivino_ratings_count":14487}
+{"store":"dirckiii","drink":"wine","sku":"252629","listing_hash":"64faffc47d8bda36","reason":"Exact Vallo Reale Vino Nobile match.","taste_note":"Dry red with cherry, herbs and firm tannins.","vivino_ratings_count":813}
+{"store":"dirckiii","drink":"wine","sku":"328750","listing_hash":"f722c95112c1ab12","reason":"Exact Marqués de Cáceres Crianza match.","style":"Rich & fruity","taste_note":"Dry Rioja with red cherry, vanilla and soft oak.","vivino_ratings_count":110104}
+{"store":"dirckiii","drink":"wine","sku":"337121","listing_hash":"686a1738abccf941","reason":"Exact Gallo Family Moscato match.","taste_note":"Sweet, fruity white with peach, orange blossom and honey.","vivino_ratings_count":3866}
+{"store":"dirckiii","drink":"wine","sku":"345892","confidence":"medium","listing_hash":"5439f0614bfa3ba1","reason":"Closest Peter Mertes Spätlese match.","taste_note":"Off-dry Riesling with ripe apple, peach and honey.","vivino_rating":3.6,"vivino_ratings_count":268,"vivino_wine_id":1159887,"vivino_winery":"Peter Mertes"}
+{"store":"dirckiii","drink":"wine","sku":"346406","listing_hash":"4a51c715f016f537","reason":"Exact I Am Sauvignon Blanc match.","taste_note":"Crisp dry white with citrus, green apple and grass."}
+{"store":"dirckiii","drink":"wine","sku":"346411","listing_hash":"33272b2e794210a2","reason":"Exact Cruse Selection Merlot match.","taste_note":"Soft, fruity red with plum, cherry and gentle tannins."}
+{"store":"dirckiii","drink":"wine","sku":"353801","confidence":"medium","listing_hash":"b376ad81f43e9af3","reason":"Likely Kopke Fine Ruby; basic Ruby Port.","taste_note":"Sweet, fruity fortified wine with red berries and a warm finish.","vivino_ratings_count":4431}
+{"store":"dirckiii","drink":"wine","sku":"353878","listing_hash":"5b16a64f2d2c081e","reason":"Matches basic Kopke Fine Tawny Port.","taste_note":"Nutty, sweet fortified wine with caramel and dried fruit.","vivino_ratings_count":3763}
+{"store":"dirckiii","drink":"wine","sku":"360957","listing_hash":"42ee32ec8cf53f4d","reason":"Exact Martini Asti Dolce candidate.","taste_note":"Sweet sparkling wine with peach, honey, and floral notes.","vivino_ratings_count":548}
+{"store":"dirckiii","drink":"wine","sku":"360974","listing_hash":"55eafdcf53e367ff","reason":"Exact Piper-Heidsieck Demi-Sec candidate.","taste_note":"Sweet Champagne with baked apple, citrus, and creamy texture.","vivino_ratings_count":49}
+{"store":"dirckiii","drink":"wine","sku":"360978","listing_hash":"45a50ae72162f6fe","reason":"Exact Porto Cruz Pink Port candidate.","taste_note":"Sweet, fruity pink Port with strawberry and cherry notes."}
+{"store":"dirckiii","drink":"wine","sku":"361027","confidence":"medium","listing_hash":"e83eb490c5208d4c","reason":"Title matches plain Chardonnay, not Cuvée Réservée.","style":"Crisp & dry","taste_note":"Fresh, easy white with apple, citrus, and light tropical fruit."}
+{"store":"dirckiii","drink":"wine","sku":"361167","listing_hash":"28843130d2f54589","main_grape":"Merlot","reason":"Only red Merlot candidate; likely Cuvée Réservée.","taste_note":"Soft, fruity red with plum and dark cherry flavors.","vivino_country":"France","vivino_grapes":["Merlot"],"vivino_name":"Cuvée Réservée Merlot","vivino_rating":3.5,"vivino_ratings_count":8074,"vivino_region":"Pays d'Oc","vivino_wine_id":1969167,"vivino_winery":"Les Ormes de Cambras"}
+{"store":"dirckiii","drink":"wine","sku":"361225","listing_hash":"228a98d2edc52c49","promo_english":null,"reason":"Exact William's Creek Reserve Shiraz candidate.","taste_note":"Ripe, jammy Shiraz with dark berries and a peppery finish."}
+{"store":"dirckiii","drink":"wine","sku":"361238","listing_hash":"7a3643471271bf21","main_grape":"Touriga Franca","main_grape_checked":null,"reason":"Exact Mateus The Original Rosé candidate.","taste_note":"Light, sweet rosé with strawberry and red apple flavors.","vivino_ratings_count":59467}
+{"store":"dirckiii","drink":"wine","sku":"361246","confidence":"medium","listing_hash":"014766c165f8c9f5","main_grape":"Shiraz/Syrah","reason":"Single-varietal Syrah; matches medium-sweet JP Chenet Syrah.","taste_note":"Soft, lightly sweet red with ripe berry and spice flavors.","vivino_grapes":["Shiraz/Syrah"],"vivino_name":"Syrah Medium Sweet","vivino_rating":4.0,"vivino_ratings_count":126,"vivino_region":"Languedoc-Roussillon","vivino_wine_id":13404696}
+{"store":"dirckiii","drink":"wine","sku":"361254","confidence":"low","listing_hash":"ecb9d1d44f6b621a","reason":"Ambiguous Casa Defrà line; matched likely 1404 rosé.","taste_note":"Dry, crisp rosé with strawberry, citrus, and almond notes.","vivino_name":"1404 Pinot Grigio Rosé","vivino_rating":3.5,"vivino_ratings_count":271,"vivino_wine_id":3604476}
+{"store":"dirckiii","drink":"wine","sku":"362027","listing_hash":"b7f60b4e02ce733b","reason":"Exact Bernardus Monterey County Chardonnay candidate.","taste_note":"Rich, oaky Chardonnay with apple, vanilla, and butter.","vivino_ratings_count":13745}
+{"store":"dirckiii","drink":"wine","sku":"362143","listing_hash":"838a21738313b6fb","reason":"Basic Rioja Rosado, not Excellens.","taste_note":"Dry rosé with strawberry, raspberry, and a fresh finish.","vivino_ratings_count":11084}
+{"store":"dirckiii","drink":"wine","sku":"362160","listing_hash":"21d1866091358037","reason":"Exact Marqués de Cáceres Verdejo candidate.","taste_note":"Crisp, citrusy white with green apple and herbal notes.","vivino_ratings_count":12922}
+{"store":"dirckiii","drink":"wine","sku":"364229","listing_hash":"1a3c97d149fe6592","reason":"Standard Reserva Vendimia Seleccionada candidate.","style":"Rich & fruity","taste_note":"Smooth Rioja with cherry, vanilla, and gentle oak.","vivino_ratings_count":39438}
+{"store":"dirckiii","drink":"wine","sku":"369753","listing_hash":"b204b39ee8abeb23","reason":"Exact Estola Reserva candidate.","style":"Smooth & easy","taste_note":"Soft, oaky red with dark fruit and vanilla notes."}
+{"store":"dirckiii","drink":"wine","sku":"377907","listing_hash":"0b5829054edb3aa9","reason":"Matches Freixenet Cordón Negro Brut.","taste_note":"Dry, crisp Cava with apple, citrus, and light toast.","vivino_ratings_count":21937}
+{"store":"dirckiii","drink":"wine","sku":"378391","listing_hash":"2343674c8d6ede86","reason":"Exact Luigi Righetti Amarone della Valpolicella candidate.","taste_note":"Rich Amarone with dried cherry, chocolate, and warming spice.","vivino_grapes":["Corvina","Rondinella"],"vivino_name":"Amarone della Valpolicella","vivino_rating":3.7,"vivino_ratings_count":3022,"vivino_region":"Amarone della Valpolicella","vivino_wine_id":91761}
+{"store":"dirckiii","drink":"wine","sku":"384579","listing_hash":"2776e7f6c99f7a3d","main_grape":null,"reason":"Exact Graham's 10 Year Tawny; grape data unreliable.","taste_note":"Nutty, sweet tawny with caramel, dried fruit, and spice.","vivino_ratings_count":20486}
+{"store":"dirckiii","drink":"wine","sku":"384676","listing_hash":"5a3bee1d705a4e1c","promo_english":null,"reason":"Only Mount Olympus Marlborough Sauvignon candidate.","taste_note":"Zesty Sauvignon Blanc with grapefruit, passionfruit, and fresh herbs."}
+{"store":"dirckiii","drink":"wine","sku":"387000","listing_hash":"4dae2bccf3dcfdaa","reason":"Title matches standard Pinot Grigio Veneto cuvee","taste_note":"Light, crisp pear and citrus with a clean finish."}
+{"store":"dirckiii","drink":"wine","sku":"387410","listing_hash":"e89205c6372bd419","reason":"M de Minuty standard rosé cuvee","taste_note":"Fresh, light Provençal rosé with peach and citrus.","vivino_ratings_count":51920}
+{"store":"dirckiii","drink":"wine","sku":"387468","listing_hash":"3eb483721baa387b","reason":"Exact Ice Impérial Rosé match","taste_note":"Sweet, fruity sparkling rosé, served over ice.","vivino_ratings_count":1505}
+{"store":"dirckiii","drink":"wine","sku":"387479","listing_hash":"c193ee1e42426dfe","reason":"Chenet Ice Edition blanc mousseux","taste_note":"Sweet, fruity sparkling with pear and tropical notes.","vivino_ratings_count":13516}
+{"store":"dirckiii","drink":"wine","sku":"387676","listing_hash":"9e6b47f3cda60a24","promo_english":null,"reason":"Exact name and producer match","taste_note":"Rich, jammy dark fruit with sweet vanilla spice.","vivino_ratings_count":48548}
+{"store":"dirckiii","drink":"wine","sku":"388419","listing_hash":"af80991347de833b","reason":"Exact Cabernet-Merlot cuvee match","taste_note":"Easy, soft red with plum and light oak."}
+{"store":"dirckiii","drink":"wine","sku":"388420","confidence":"medium","listing_hash":"a58b0c27908fc014","reason":"Exact Chardonnay-Viognier match; style estimated","style":"Off-dry & sweet","taste_note":"Fruity, softly sweet white with peach and apricot."}
+{"store":"dirckiii","drink":"wine","sku":"389985","confidence":"medium","listing_hash":"8e54deeb42facddf","main_grape":null,"reason":"Plain Brut cuvee not in candidates, no cuvee match","taste_note":"Crisp, dry sparkling with green apple and brioche.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"390188","listing_hash":"eaa56ee43c7e56bc","main_grape":null,"main_grape_checked":true,"reason":"Exact Pierre Darcys Brut Champagne match","taste_note":"Dry Champagne with citrus, brioche and a fine mousse."}
+{"store":"dirckiii","drink":"wine","sku":"390300","listing_hash":"6ffb3fe16666a23c","main_grape":null,"main_grape_checked":true,"reason":"Exact Demi-Sec Champagne match","taste_note":"Sweet Champagne with honey, peach and soft bubbles."}
+{"store":"dirckiii","drink":"wine","sku":"391188","confidence":"high","listing_hash":"55300503996bd41a","main_grape":"Cinsault","reason":"Chenet Ice Edition Mousseux Rosé","taste_note":"Sweet, fruity sparkling rosé with red berry flavours.","vivino_ratings_count":1701}
+{"store":"dirckiii","drink":"wine","sku":"392386","listing_hash":"4fdc687cc381528b","reason":"Exact Tresor de Loire Sauvignon Blanc match","taste_note":"Crisp, zesty Sauvignon with citrus and green apple."}
+{"store":"dirckiii","drink":"wine","sku":"397656","listing_hash":"492f7ead5b7fcb5a","reason":"Exact Reserve Chardonnay Pays d'Oc match","taste_note":"Rounded Chardonnay with ripe peach and vanilla oak."}
+{"store":"dirckiii","drink":"wine","sku":"400160","confidence":"medium","listing_hash":"f7c7f42fe792559b","reason":"Le Lion Chablis match; no grapes listed","style":"Crisp & dry","taste_note":"Crisp, mineral Chardonnay with green apple and lemon.","vivino_ratings_count":24}
+{"store":"dirckiii","drink":"wine","sku":"402126","listing_hash":"f4cc7ea37a6f509c","reason":"R de Ruinart Brut is the standard Brut","taste_note":"Elegant Champagne with citrus, brioche and creamy mousse.","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"],"vivino_ratings_count":33417}
+{"store":"dirckiii","drink":"wine","sku":"402129","listing_hash":"c6d14a11ca2b6b85","reason":"Exact La Cuvée Brut match","taste_note":"Fresh, elegant Champagne with citrus and biscuit notes.","vivino_ratings_count":65953}
+{"store":"dirckiii","drink":"wine","sku":"402237","listing_hash":"aca6589913dd0057","reason":"Exact Collection 245 match","taste_note":"Bright Champagne with citrus, stone fruit and brioche.","vivino_ratings_count":4332}
+{"store":"dirckiii","drink":"wine","sku":"402728","confidence":"medium","listing_hash":"505e3a2e1b13ab60","reason":"Exhib' Côtes de Thau rosé, same brand and region","taste_note":"Light, refreshing rosé with strawberry and citrus."}
+{"store":"dirckiii","drink":"wine","sku":"404488","confidence":"medium","listing_hash":"df4af9a6cb0aeb0a","reason":"Plain Prosecco, likely the standard Extra Dry","taste_note":"Light, fruity sparkling with green apple and pear.","vivino_name":"Prosecco Extra Dry","vivino_rating":3.7,"vivino_ratings_count":447,"vivino_wine_id":1617027}
+{"store":"dirckiii","drink":"wine","sku":"404753","listing_hash":"9482c5ea9207c42f","reason":"Exact Solicello Moscato d'Asti match","taste_note":"Sweet, lightly sparkling with peach and orange blossom.","vivino_ratings_count":226}
+{"store":"dirckiii","drink":"wine","sku":"406965","listing_hash":"8a9e0c8fea862b23","reason":"Exact Graham's LBV Port match.","taste_note":"Rich, sweet dried fruit and spice with warming finish.","vivino_ratings_count":26685}
+{"store":"dirckiii","drink":"wine","sku":"406968","listing_hash":"01edffbbaf8594f7","reason":"Exact Le Cerf Touraine Sauvignon match.","taste_note":"Crisp citrus and green apple with fresh acidity.","vivino_ratings_count":154}
+{"store":"dirckiii","drink":"wine","sku":"409794","listing_hash":"407bddaa53240e84","reason":"Exact Neirano Barolo match.","taste_note":"Bold tannins with tar, rose and dark cherry notes."}
+{"store":"dirckiii","drink":"wine","sku":"413134","confidence":"medium","listing_hash":"4c75defaeaf1d56e","reason":"Likely the feinherb base Riesling.","style":"Off-dry & sweet","taste_note":"Off-dry apple and citrus with soft sweetness.","vivino_name":"Feinherb Riesling","vivino_rating":3.9,"vivino_ratings_count":4919,"vivino_wine_id":1270826}
+{"store":"dirckiii","drink":"wine","sku":"414149","listing_hash":"67a9b296adc7d938","reason":"Exact Moet Imperial Brut match; giftbox only.","taste_note":"Crisp bubbles with apple, citrus and brioche notes.","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"],"vivino_ratings_count":144904}
+{"store":"dirckiii","drink":"wine","sku":"414389","listing_hash":"4071d4d8b17e8010","main_grape":null,"main_grape_checked":true,"reason":"Exact Mi Mi Grande Reserve Rose; equal blend.","taste_note":"Fresh, dry rose with red berries and citrus.","vivino_ratings_count":16393}
+{"store":"dirckiii","drink":"wine","sku":"417145","listing_hash":"6f52511b2888940d","reason":"Exact AIX Rose match.","taste_note":"Dry, elegant rose with strawberry and melon flavors.","vivino_ratings_count":31478}
+{"store":"dirckiii","drink":"wine","sku":"419074","listing_hash":"c40733e11b3f3242","reason":"Exact Miraval Cotes de Provence Rose.","taste_note":"Crisp, dry rose with peach and red berry notes.","vivino_ratings_count":60689}
+{"store":"dirckiii","drink":"wine","sku":"423424","confidence":"medium","listing_hash":"806e52c39f012502","main_grape":null,"reason":"No exact Villa Cornaro sparkling rose candidate.","taste_note":"Lightly sparkling, dry rose with red fruit.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"423503","confidence":"medium","listing_hash":"454a2fb1779209d6","reason":"Vintense is an alcohol-free wine brand.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"428525","listing_hash":"9c06ffbc5ee1ea58","reason":"Exact Baron de Crettels Viognier match.","taste_note":"Full, aromatic peach and apricot with soft finish."}
+{"store":"dirckiii","drink":"wine","sku":"428761","listing_hash":"93befc63b8f1b64f","reason":"Exact Broadleaf Pinot Grigio match.","taste_note":"Light, crisp pear and citrus, easy drinking."}
+{"store":"dirckiii","drink":"wine","sku":"429484","listing_hash":"f2d4db1a8442605b","main_grape":null,"main_grape_checked":true,"reason":"Exact Doornbosch blend; equal two-grape blend.","taste_note":"Crisp tropical fruit with citrus and green apple."}
+{"store":"dirckiii","drink":"wine","sku":"429485","listing_hash":"5b1bf5df33cd3e01","main_grape":null,"main_grape_checked":true,"reason":"Exact Doornbosch Chardonnay-Viognier; blend.","style":"Full & rich","taste_note":"Rounded peach and apricot with soft acidity."}
+{"store":"dirckiii","drink":"wine","sku":"429486","listing_hash":"4a50ebcb63c808d0","main_grape":null,"main_grape_checked":true,"reason":"Exact Doornbosch Cabernet-Merlot; equal blend.","style":"Bold & dry","taste_note":"Juicy dark berries with soft tannins, easy red.","vivino_ratings_count":205}
+{"store":"dirckiii","drink":"wine","sku":"431156","listing_hash":"da497f56961b7fbf","reason":"Vinos Acuro Reserva Tinto match.","taste_note":"Vanilla and red fruit with smooth oak aging."}
+{"store":"dirckiii","drink":"wine","sku":"434954","listing_hash":"6dd0d866ae20c3e6","reason":"Exact Cruse Selection Chardonnay match.","taste_note":"Crisp citrus and apple with light buttery note."}
+{"store":"dirckiii","drink":"wine","sku":"435001","listing_hash":"f8c4b7faf3d8d7ef","reason":"Exact Grix Grenache Gris Rose match.","taste_note":"Dry, light rose with strawberry and citrus."}
+{"store":"dirckiii","drink":"wine","sku":"435901","listing_hash":"91ac086867debee6","reason":"Exact Doornbosch Blush Rose match.","taste_note":"Fresh, easy rose with red berry sweetness."}
+{"store":"dirckiii","drink":"wine","sku":"436664","listing_hash":"c3a5febf783c9baa","reason":"Exact Tenuta Friggiali Brunello match.","taste_note":"Bold cherry, leather and spice with firm tannins."}
+{"store":"dirckiii","drink":"wine","sku":"436665","listing_hash":"152721d903b86137","reason":"Exact Ghibello Chianti Classico match","style":"Bold & dry","taste_note":"Dry cherry, earthy notes and firm tannins."}
+{"store":"dirckiii","drink":"wine","sku":"437153","listing_hash":"301ba3975822bb5d","reason":"Exact Park Villa Chardonnay match","style":"Crisp & dry","taste_note":"Easy apple and citrus flavors with a clean finish."}
+{"store":"dirckiii","drink":"wine","sku":"437900","listing_hash":"0d4767938598fc43","reason":"Exact Maturo Pinot Grigio Blush match","taste_note":"Light, dry rosé with delicate red berry and citrus."}
+{"store":"dirckiii","drink":"wine","sku":"438254","listing_hash":"6feb3bc20b101dbb","reason":"Same Antica Vigna Ripasso; Superiore variant","taste_note":"Ripe cherry, dried fruit and spice with smooth tannins."}
+{"store":"dirckiii","drink":"wine","sku":"439280","confidence":"medium","listing_hash":"7dcf608071f698fa","main_grape":null,"own_label":true,"reason":"No exact Cofrade Vivino; likely house label","style":"Rich & fruity","taste_note":"Dry cherry, vanilla and oak with smooth tannins.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"440303","listing_hash":"93a9aa23f7e6ac2e","reason":"Exact Park Villa Merlot match","taste_note":"Soft plum and red berry flavors with easy tannins."}
+{"store":"dirckiii","drink":"wine","sku":"441711","confidence":"medium","listing_hash":"d38343cd07562957","main_grape":null,"own_label":true,"reason":"No exact Cellier du Rhone; Dauphins differ","style":"Rich & fruity","taste_note":"Juicy dark berry, pepper and soft spice.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"442034","listing_hash":"5af446ff37e8869a","reason":"Exact Maxale Appassimento Primitivo match","taste_note":"Ripe blackberry, plum and sweet spice; rich and smooth.","vivino_ratings_count":11550}
+{"store":"dirckiii","drink":"wine","sku":"442976","confidence":"medium","listing_hash":"1035dd21b8872204","reason":"White Patrice Moreux Sancerre; Terres Blanches cuvée","taste_note":"Zesty citrus, green apple and mineral dryness.","vivino_name":"Domaine Moreux Terres Blanches Sancerre","vivino_rating":3.9,"vivino_ratings_count":49,"vivino_wine_id":1713278}
+{"store":"dirckiii","drink":"wine","sku":"446013","listing_hash":"bca7cd76f7083ff9","reason":"Exact Viña Adelaida Seleccion Brut match","taste_note":"Dry sparkling with apple, citrus and light bready notes.","vivino_ratings_count":720}
+{"store":"dirckiii","drink":"wine","sku":"446014","listing_hash":"3e564469633ecfd0","main_grape":"Parellada","reason":"Exact Viña Adelaida Semi-Seco match","taste_note":"Off-dry sparkling with ripe apple and honeyed citrus."}
+{"store":"dirckiii","drink":"wine","sku":"447139","listing_hash":"15b693f3faef2888","reason":"Exact Viva Pampas Tinto match","taste_note":"Easy red with ripe berry and soft tannins."}
+{"store":"dirckiii","drink":"wine","sku":"449180","listing_hash":"6c846586ca0fca65","reason":"Generic Austrian Grüner; no Valk match","taste_note":"Crisp green apple, citrus and peppery white pepper."}
+{"store":"dirckiii","drink":"wine","sku":"449421","confidence":"medium","listing_hash":"57b453276daa98fe","reason":"Closest Passo di Vincenzo Grande red; label variant","style":"Smooth & easy","taste_note":"Soft, ripe red with plum and sweet spice."}
+{"store":"dirckiii","drink":"wine","sku":"449641","listing_hash":"f520cfc4be5903e5","reason":"Exact Baron de Vaillantcourt Pinot Noir match","taste_note":"Light cherry and red berry with soft, smooth tannins."}
+{"store":"dirckiii","drink":"wine","sku":"449643","listing_hash":"56cf2382cffe5769","reason":"Exact Baron de Vaillantcourt Viognier match","taste_note":"Aromatic peach, apricot and floral notes with soft richness."}
+{"store":"dirckiii","drink":"wine","sku":"450168","listing_hash":"8a8a48fd0d3d94cd","reason":"Villa Maria Private Bin East Coast Chardonnay match","taste_note":"Ripe peach, citrus and a creamy, lightly oaky finish.","vivino_ratings_count":2658}
+{"store":"dirckiii","drink":"wine","sku":"451424","color":"dessert","confidence":"high","listing_hash":"04f98f26541a8c44","reason":"Exact Beaumontia Moelleux Comté Tolosan match","style":null,"taste_note":"Sweet white with honeyed peach and apricot flavors."}
+{"store":"dirckiii","drink":"wine","sku":"453334","listing_hash":"546cbd4523342895","reason":"Exact Casa Ponte Primitivo di Manduria match","taste_note":"Ripe blackberry, plum and spice with warm, full body.","vivino_ratings_count":1680}
+{"store":"dirckiii","drink":"wine","sku":"453727","listing_hash":"e3795471413b1c70","reason":"Exact Stoney Creek Pinot Grigio match","taste_note":"Crisp pear, apple and citrus with a clean finish."}
+{"store":"dirckiii","drink":"wine","sku":"454457","listing_hash":"ad991d3f83e727d5","reason":"Exact Blouberg Sauvignon Blanc match.","taste_note":"Zesty citrus and green apple with a crisp finish."}
+{"store":"dirckiii","drink":"wine","sku":"454708","confidence":"medium","listing_hash":"74ead086fb019e84","main_grape":"Grenache","reason":"Matches I Am Rosé Languedoc; likely Grenache-led.","taste_note":"Fresh strawberry and red berry flavors, dry and easy.","vivino_country":"France","vivino_grapes":["Grenache","Cinsault"],"vivino_name":"Rosé","vivino_rating":3.2,"vivino_ratings_count":149,"vivino_region":"Languedoc","vivino_wine_id":4710159}
+{"store":"dirckiii","drink":"wine","sku":"454810","listing_hash":"402ada388c704bb4","reason":"Exact Doornbosch Pinot Grigio match.","taste_note":"Light pear and citrus with a crisp, easy finish."}
+{"store":"dirckiii","drink":"wine","sku":"455157","listing_hash":"3671921d26aaf46f","reason":"Exact Château Pascaud Réserve Bordeaux Supérieur match.","taste_note":"Dark plum and cedar with firm tannins and dry finish."}
+{"store":"dirckiii","drink":"wine","sku":"455437","listing_hash":"0f7ea885aed816a6","reason":"No exact Vivino match; branded Pinot Blanc.","taste_note":"Fresh apple and pear with a soft, dry finish."}
+{"store":"dirckiii","drink":"wine","sku":"457469","listing_hash":"5033bf633a1ba56e","reason":"Exact Stoney Creek Chardonnay-Sémillon match.","style":"Crisp & dry","taste_note":"Tropical fruit and citrus with a crisp, easy finish."}
+{"store":"dirckiii","drink":"wine","sku":"457470","confidence":"medium","listing_hash":"5a487dcb085936c1","main_grape":null,"reason":"No exact plain Shiraz match; Premium is different.","style":"Rich & fruity","taste_note":"Juicy dark berries and spice with soft tannins.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"459256","listing_hash":"d7c26a0498bdb71b","main_grape":"Pinot Meunier","main_grape_checked":null,"reason":"Exact Moët Impérial Brut Champagne match.","taste_note":"Crisp apple, citrus and brioche with a dry finish.","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"],"vivino_ratings_count":144904}
+{"store":"dirckiii","drink":"wine","sku":"459900","listing_hash":"2af27b780d28c01d","reason":"Matches La Capilla de San Pedro Rueda Verdejo.","taste_note":"Citrus, green apple and fresh herbal notes, dry."}
+{"store":"dirckiii","drink":"wine","sku":"461464","listing_hash":"87ac03266c3ac32f","reason":"Exact Patrice Moreux Pouilly-Fumé match.","taste_note":"Citrus, gooseberry and flinty mineral notes, dry.","vivino_ratings_count":152}
+{"store":"dirckiii","drink":"wine","sku":"461515","listing_hash":"1a432a73465610d0","reason":"Exact Massone Appassimento match.","taste_note":"Dried dark fruit, spice and a rich, smooth finish."}
+{"store":"dirckiii","drink":"wine","sku":"461559","listing_hash":"2b5dd518c84c0512","main_grape":"Cabernet Franc","reason":"Exact Château Caruel Côtes de Bourg match.","style":"Bold & dry","taste_note":"Redcurrant, plum and firm tannins, dry finish.","vivino_ratings_count":829}
+{"store":"dirckiii","drink":"wine","sku":"462362","listing_hash":"3228d55c5046101b","reason":"Exact Alma Andina Malbec match.","taste_note":"Plum, blackberry and spice, juicy and smooth."}
+{"store":"dirckiii","drink":"wine","sku":"462780","listing_hash":"521566757e2a2e7a","reason":"Exact Maturo Montepulciano d'Abruzzo match.","taste_note":"Dark cherry, plum and soft spice, easy drinking."}
+{"store":"dirckiii","drink":"wine","sku":"463113","listing_hash":"a43a442530ba2d64","reason":"Exact Maturo Nero d'Avola match.","style":"Rich & fruity","taste_note":"Black cherry, plum and spice with soft tannins."}
+{"store":"dirckiii","drink":"wine","sku":"463114","listing_hash":"0f78a71c551a4795","reason":"Exact Carrione Chianti DOCG match.","taste_note":"Sour cherry and dried herbs with dry tannins."}
+{"store":"dirckiii","drink":"wine","sku":"463149","confidence":"medium","listing_hash":"a662cf61df95f056","main_grape":null,"reason":"No exact Casa Defrà line specified; unmatched.","taste_note":"Light pear and citrus with a crisp, clean finish.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"463681","listing_hash":"78483e417ace1870","reason":"Exact Veuve Clicquot Brut Champagne match.","taste_note":"Apple, citrus and brioche with a crisp, dry finish.","vivino_ratings_count":151185}
+{"store":"dirckiii","drink":"wine","sku":"467859","listing_hash":"93f3455ee5cf8140","reason":"Exact Maturo Vermentino match.","taste_note":"Citrus, pear and saline notes with a crisp finish."}
+{"store":"dirckiii","drink":"wine","sku":"468452","confidence":"medium","listing_hash":"e0d8607ea5c5b18c","promo_english":null,"reason":"Likely Casa la Tenca Reserva Carménère.","style":"Rich & fruity","taste_note":"Ripe plum, blackberry and spice with smooth tannins."}
+{"store":"dirckiii","drink":"wine","sku":"468453","confidence":"medium","listing_hash":"408a1ea2fe4a43c7","promo_english":null,"reason":"Only Casa la Tenca Chardonnay candidate; Reserva naming differs slightly.","style":"Crisp & dry","taste_note":"Fresh citrus and green apple with a light, clean finish."}
+{"store":"dirckiii","drink":"wine","sku":"469262","confidence":"medium","listing_hash":"a3c0408b4d0cb056","reason":"Imiglikos is a sweet SA style; candidate is unrelated Greek wine.","taste_note":"Sweet, jammy red with ripe berries; best served chilled.","vivino_country":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"469263","confidence":"high","listing_hash":"f7c3f8dd94b97153","reason":"Red Tempranillo Rioja matches the red candidate, not the Blanco.","style":"Smooth & easy","taste_note":"Juicy cherry and plum with soft tannins and a fresh finish."}
+{"store":"dirckiii","drink":"wine","sku":"469317","listing_hash":"9567af7f2a8bd40e","reason":"Plain Arthur Metz Pinot Gris Alsace is the base cuvée listing.","style":"Off-dry & sweet","taste_note":"Ripe pear and honey with a soft, gently sweet finish.","vivino_ratings_count":1298}
+{"store":"dirckiii","drink":"wine","sku":"469318","listing_hash":"6cfdc4b570e8cff9","reason":"Exact producer and appellation rosé match.","taste_note":"Crisp, dry rosé with strawberry, peach and a fresh finish."}
+{"store":"dirckiii","drink":"wine","sku":"469319","listing_hash":"40914c5e2f40f7e9","reason":"Ice Impérial demi-sec, exact cuvée match.","taste_note":"Sweet, fruity fizz with tropical fruit and stone fruit flavours.","vivino_ratings_count":21411}
+{"store":"dirckiii","drink":"wine","sku":"470387","listing_hash":"8e3becfc9021b4be","reason":"Nectar Impérial demi-sec, exact cuvée match.","taste_note":"Lush sweet sparkler with peach, mango and honey notes.","vivino_ratings_count":23603}
+{"store":"dirckiii","drink":"wine","sku":"470412","confidence":"low","listing_hash":"0e822eebadd5beb5","main_grape":null,"promo_english":null,"reason":"No Oscura candidate; other Edición Limitada Syrahs are different wines.","style":"Bold & dry","taste_note":"Ripe dark berries with black pepper and a warm finish.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"470540","confidence":"medium","listing_hash":"422afafdacd07ad0","main_grape":null,"reason":"Kintonis producer absent; candidates are other producers' Mavrodaphne.","taste_note":"Sweet, raisiny red with caramel and dried fig flavours.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"472526","listing_hash":"941ea51f67a680e1","reason":"Exact producer and Châteauneuf-du-Pape match.","taste_note":"Full-bodied with dark fruit, dried herbs and warm spice."}
+{"store":"dirckiii","drink":"wine","sku":"473792","listing_hash":"802758fd96a4810e","reason":"Exact producer, grape and Marlborough match.","taste_note":"Zesty citrus and passionfruit with a crisp, refreshing finish."}
+{"store":"dirckiii","drink":"wine","sku":"474162","listing_hash":"a149c8d6e7413c02","reason":"Brut Impérial Rosé, exact cuvée match.","taste_note":"Fresh red berries and citrus with a fine, dry finish.","vivino_ratings_count":33049}
+{"store":"dirckiii","drink":"wine","sku":"474198","listing_hash":"cfb580f78a7e6562","reason":"Bottega Rose Gold exact match.","taste_note":"Soft red berry fruit with a gentle, creamy sparkle.","vivino_ratings_count":3883}
+{"store":"dirckiii","drink":"wine","sku":"474486","listing_hash":"d141d07063f51b06","promo_english":null,"reason":"0.0% alcohol-free wine, not sellable as wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"474487","listing_hash":"c5a89303d27eafa8","promo_english":null,"reason":"0.0% alcohol-free wine, not sellable as wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"475007","listing_hash":"5f69dda1553ae673","promo_english":null,"reason":"Alcohol-free sparkling, not sellable as wine."}
+{"store":"dirckiii","drink":"wine","sku":"475314","listing_hash":"2ab42a1da525780e","reason":"Base Gallo Family Vineyards Chardonnay listing matches.","style":"Off-dry & sweet","taste_note":"Ripe pear and vanilla with a soft, slightly sweet finish."}
+{"store":"dirckiii","drink":"wine","sku":"475315","listing_hash":"ff8a82d16c1b833a","reason":"Single matching Gallo Pinot Grigio candidate.","taste_note":"Light citrus and green apple, easy and refreshing."}
+{"store":"dirckiii","drink":"wine","sku":"475316","listing_hash":"49274a4c189cfff1","reason":"Base California Gallo Cabernet Sauvignon matches.","style":"Smooth & easy","taste_note":"Soft blackcurrant and plum with light, easy tannins.","vivino_ratings_count":9849}
+{"store":"dirckiii","drink":"wine","sku":"475317","listing_hash":"cd50814aa9c83c64","reason":"Dark Horse California Sauvignon Blanc exact match.","taste_note":"Bright citrus and grassy notes with a clean finish.","vivino_ratings_count":7964}
+{"store":"dirckiii","drink":"wine","sku":"475318","listing_hash":"4056b0a6d4a96f64","reason":"Exact Dark Horse Merlot California match.","style":"Smooth & easy","taste_note":"Soft plum and dark berry flavors with a smooth finish.","vivino_ratings_count":14051}
+{"store":"dirckiii","drink":"wine","sku":"475319","listing_hash":"eb44a8e7c0ba7838","reason":"Exact Dark Horse Chardonnay California match.","taste_note":"Ripe apple, vanilla, and oak with a creamy texture.","vivino_ratings_count":16064}
+{"store":"dirckiii","drink":"wine","sku":"475320","listing_hash":"6bcfeb278e1a9422","reason":"Exact Dark Horse Cabernet Sauvignon California match.","taste_note":"Dark cherry and blackcurrant with oak and firm tannins.","vivino_ratings_count":46921}
+{"store":"dirckiii","drink":"wine","sku":"475321","listing_hash":"337553c10a7d948d","reason":"Exact Dark Horse Zinfandel California match; Primitivo grape.","taste_note":"Jammy blackberry and spice with a bold, warm finish.","vivino_ratings_count":5461}
+{"store":"dirckiii","drink":"wine","sku":"475327","listing_hash":"b44e49784ad932f5","reason":"Alcohol-free rosé; excluded from sellable wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"475328","listing_hash":"5dff8f76445ad1b2","reason":"0.0% alcohol; excluded from sellable wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"475329","listing_hash":"01e1d74f76c97de2","reason":"0.0% alcohol; excluded from sellable wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"475330","listing_hash":"7b31c3eb71cedef5","reason":"0.0% alcohol; excluded from sellable wine.","style":null}
+{"store":"dirckiii","drink":"wine","sku":"475331","listing_hash":"ccbd4e816264464a","reason":"Exact Grix Merlot Gard match.","taste_note":"Plum and cherry with soft tannins and easy finish."}
+{"store":"dirckiii","drink":"wine","sku":"475332","listing_hash":"0e12148c5273dd9c","reason":"No exact Grix Chardonnay Vivino candidate.","style":"Crisp & dry","taste_note":"Green apple and citrus with a light, fresh finish."}
+{"store":"dirckiii","drink":"wine","sku":"475333","listing_hash":"6ef3b60db8dae6a6","reason":"Exact Grix Sauvignon Blanc Gard match.","taste_note":"Zesty citrus and green apple with a crisp finish."}
+{"store":"dirckiii","drink":"wine","sku":"475364","listing_hash":"7a8c538b58c186fc","reason":"Exact Barefoot Buttery Chardonnay match.","taste_note":"Buttery vanilla and ripe apple with a rich finish.","vivino_ratings_count":1427}
+{"store":"dirckiii","drink":"wine","sku":"475365","listing_hash":"6df3db732142ef35","reason":"Exact Barefoot Cabernet Sauvignon California match.","style":"Smooth & easy","taste_note":"Ripe berry and vanilla with a soft, easy finish.","vivino_ratings_count":22236}
+{"store":"dirckiii","drink":"wine","sku":"475367","listing_hash":"f0d913169417a7ea","reason":"Exact Barefoot Malbec California match.","taste_note":"Plum, blackberry, and sweet spice with soft tannins.","vivino_ratings_count":7137}
+{"store":"dirckiii","drink":"wine","sku":"475368","listing_hash":"7d398be3edb9722c","reason":"Exact Barefoot Merlot California match.","taste_note":"Soft plum and cherry with a smooth, easy finish.","vivino_ratings_count":31262}
+{"store":"dirckiii","drink":"wine","sku":"475369","listing_hash":"7256a964423d9938","reason":"Exact Barefoot Pink Moscato match.","taste_note":"Sweet peach, citrus, and floral notes with a fruity finish.","vivino_ratings_count":8980}
+{"store":"dirckiii","drink":"wine","sku":"475370","listing_hash":"520f1c161f6c51dc","reason":"Exact Barefoot Pinot Grigio match.","taste_note":"Crisp citrus and green apple with a light finish.","vivino_ratings_count":24240}
+{"store":"dirckiii","drink":"wine","sku":"475371","listing_hash":"87e3f48a89b9f1ff","reason":"Exact Barefoot White Zinfandel match.","taste_note":"Sweet strawberry and watermelon with a fruity finish.","vivino_ratings_count":16585}
+{"store":"dirckiii","drink":"wine","sku":"475372","listing_hash":"53479ce0a5049b04","reason":"Exact Barefoot Pink Pinot Grigio match.","style":"Sweet","taste_note":"Sweet strawberry and citrus with a soft finish.","vivino_ratings_count":914}
+{"store":"dirckiii","drink":"wine","sku":"475397","confidence":"high","listing_hash":"899d6b7aeced66ff","reason":"Exact Villa Maria Marlborough Pinot Grigio match.","taste_note":"Crisp pear and citrus with a fresh, dry finish.","vivino_ratings_count":2292}
+{"store":"dirckiii","drink":"wine","sku":"475422","confidence":"high","listing_hash":"73c8b0e031b3df01","reason":"Matches Villa Maria Private Bin Marlborough Riesling","taste_note":"Off-dry Riesling with lime, apple and a crisp finish","vivino_ratings_count":3215}
+{"store":"dirckiii","drink":"wine","sku":"477850","listing_hash":"13430a5fde68a649","reason":"Exact Golden Mountain Buttery Chardonnay candidate","taste_note":"Rich, buttery Chardonnay with vanilla and ripe apple"}
+{"store":"dirckiii","drink":"wine","sku":"478239","listing_hash":"09dc8903f6381122","reason":"Exact Casa Defrà Prosecco Rosé match","taste_note":"Dry sparkling rosé with red berry and floral notes"}
+{"store":"dirckiii","drink":"wine","sku":"478615","listing_hash":"f542481cda971512","reason":"Exact Martini Rosso vermouth match","taste_note":"Sweet herbal vermouth with caramel and orange notes","vivino_name":"Rosso","vivino_ratings_count":1581,"vivino_region":"Vino d'Italia","vivino_wine_id":1206324}
+{"store":"dirckiii","drink":"wine","sku":"478616","listing_hash":"5a2f35b75e45ebb7","reason":"Exact Extra Dry Vermouth candidate","taste_note":"Dry herbal vermouth with citrus and almond notes"}
+{"store":"dirckiii","drink":"wine","sku":"478617","listing_hash":"e566b70045b90afa","main_grape":null,"reason":"Exact Martini Bianco match","taste_note":"Sweet herbal vermouth with vanilla and citrus","vivino_grapes":null,"vivino_name":"Bianco","vivino_ratings_count":3094,"vivino_region":"Vino d'Italia","vivino_wine_id":81971}
+{"store":"dirckiii","drink":"wine","sku":"478860","color":"sparkling","listing_hash":"8dfa9fa82c2e57ba","reason":"Exact Fashion Strawberry-Raspberry candidate","sellable_wine":true,"style":"Sweet","taste_note":"Sweet sparkling wine with strawberry and raspberry flavors","vivino_country":"France","vivino_name":"Fashion Strawberry - Raspberry","vivino_rating":3.4,"vivino_ratings_count":443,"vivino_region":"Vin de France","vivino_wine_id":7995800,"vivino_winery":"JP. Chenet"}
+{"store":"dirckiii","drink":"wine","sku":"478862","color":"sparkling","listing_hash":"01efa59c9c50cb74","reason":"Exact Fashion Peach candidate","sellable_wine":true,"style":"Sweet","taste_note":"Sweet sparkling wine with juicy peach flavors","vivino_country":"France","vivino_name":"Fashion Peach","vivino_rating":3.2,"vivino_ratings_count":276,"vivino_region":"Vin de France","vivino_wine_id":7995807,"vivino_winery":"JP. Chenet"}
+{"store":"dirckiii","drink":"wine","sku":"479330","listing_hash":"418f2d94c0e10e1d","reason":"Exact Rosé d'Anjou candidate","taste_note":"Soft, off-dry rosé with red berry and melon","vivino_ratings_count":1010}
+{"store":"dirckiii","drink":"wine","sku":"479388","listing_hash":"c547467e3d310d7d","reason":"Exact JP Chenet Original Merlot match","taste_note":"Easy, fruity Merlot with plum and soft tannins","vivino_ratings_count":19482}
+{"store":"dirckiii","drink":"wine","sku":"479391","listing_hash":"b2fd0464dc3fc63b","reason":"Exact JP Chenet Colombard-Chardonnay match","taste_note":"Crisp, light white with citrus and green apple","vivino_ratings_count":6720}
+{"store":"dirckiii","drink":"wine","sku":"479418","confidence":"medium","listing_hash":"2d118a69e57f2430","promo_english":null,"reason":"No exact 1882 red candidate; others are different brands","taste_note":"Rich, ripe red with dried fruit and spice","vivino_country":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"479419","listing_hash":"fbb8af27cff9aaea","promo_english":null,"reason":"Matches Piccini 1882 white appassimento","taste_note":"Rich white with dried apricot and honeyed notes","vivino_ratings_count":156}
+{"store":"dirckiii","drink":"wine","sku":"479420","listing_hash":"43ce4ac3b9e6026e","promo_english":null,"reason":"Exact Bastioni Primitivo di Manduria match","taste_note":"Full-bodied red with ripe plum and sweet spice"}
+{"store":"dirckiii","drink":"wine","sku":"480119","listing_hash":"aebbc8a68c6061d4","promo_english":null,"reason":"0.0% alcohol-free; not a sellable wine","style":null}
+{"store":"dirckiii","drink":"wine","sku":"480133","confidence":"medium","listing_hash":"16efb9f2d154c098","promo_english":null,"reason":"Likely Maestro de Pigo Primitivo; title is ambiguous","taste_note":"Juicy Primitivo with dark cherry and spice","vivino_rating":3.6,"vivino_ratings_count":9321,"vivino_wine_id":10637407,"vivino_winery":"Maestro de Pigo"}
+{"store":"dirckiii","drink":"wine","sku":"480796","listing_hash":"fe793ffb9cc30ea0","main_grape":"Shiraz/Syrah","reason":"Exact MiP Classic Rosé candidate","taste_note":"Dry, fresh rosé with strawberry and citrus","vivino_ratings_count":7114}
+{"store":"dirckiii","drink":"wine","sku":"481108","confidence":"medium","listing_hash":"6f3e0fb2abf05f4d","reason":"Only Reine Pédauque Pinot Noir candidate","taste_note":"Light, smooth Pinot Noir with red cherry","vivino_name":"Les Chevalieres de la Reinè Bourgogne Pinot Noir","vivino_rating":0.0,"vivino_ratings_count":1,"vivino_region":"Bourgogne","vivino_wine_id":8025366}
+{"store":"dirckiii","drink":"wine","sku":"481109","listing_hash":"0fb2d5ae1a398514","reason":"Exact Königsmosel Riesling match","taste_note":"Off-dry Riesling with peach, lime and slate","vivino_ratings_count":8240}
+{"store":"dirckiii","drink":"wine","sku":"481111","listing_hash":"34487111c0a831b4","reason":"Exact Arthur Metz Gewürztraminer match","taste_note":"Aromatic white with lychee, rose and spice","vivino_ratings_count":1658}
+{"store":"dirckiii","drink":"wine","sku":"482065","listing_hash":"e4b3a26024665d79","reason":"Brand matches Marqués de Arienzo Crianza, not Riscal's Arienzo","style":"Rich & fruity","taste_note":"Vanilla-oaked red cherry and plum with a smooth savoury finish.","vivino_name":"Marqués de Arienzo Crianza","vivino_rating":4.0,"vivino_ratings_count":90,"vivino_wine_id":1876590,"vivino_winery":"Pedro Domecq"}
+{"store":"dirckiii","drink":"wine","sku":"482066","listing_hash":"47d32146bc92d604","reason":"Exact Torres Viña Esmeralda Rosado match","taste_note":"Floral strawberry and peach rosé with a soft dry finish.","vivino_ratings_count":6121}
+{"store":"dirckiii","drink":"wine","sku":"482067","listing_hash":"e36f77866c2b09f7","main_grape":"Gewürztraminer","reason":"Exact Torres Viña Esmeralda white match","taste_note":"Aromatic lychee and rose petals with a gently sweet finish.","vivino_ratings_count":59477}
+{"store":"dirckiii","drink":"wine","sku":"482975","listing_hash":"7983d7c02adc5289","reason":"Exact Raoul Clerget Mâcon-Villages match","taste_note":"Green apple and lemon with a light, unoaked dry finish."}
+{"store":"dirckiii","drink":"wine","sku":"483593","listing_hash":"a91fb08b878e1ccf","reason":"Sonnengold Einig-Zenzen bottling, another Sonnengold also listed","taste_note":"Crisp green apple and white pepper with zesty acidity."}
+{"store":"dirckiii","drink":"wine","sku":"484525","listing_hash":"8e1a16b7798662ed","reason":"Exact Palacio de Pimentel Cuvée Especial match","taste_note":"Zesty citrus and green apple with a fresh dry finish."}
+{"store":"dirckiii","drink":"wine","sku":"484782","listing_hash":"9e75e9fb57207258","promo_english":null,"reason":"Exact Castle Bay Sauvignon Blanc match","taste_note":"Gooseberry and grassy citrus, light and refreshingly dry."}
+{"store":"dirckiii","drink":"wine","sku":"484820","listing_hash":"77bc78d441d926ce","reason":"0.0% alcohol-free Verdejo, not sellable wine","style":null}
+{"store":"dirckiii","drink":"wine","sku":"485481","listing_hash":"b6d7e177f5eaa206","main_grape":"Merlot","main_grape_checked":null,"reason":"Exact Château Jalousie Beaulieu Bordeaux Supérieur match","style":"Rich & fruity","taste_note":"Plum and blackcurrant with soft tannins and a savoury finish."}
+{"store":"dirckiii","drink":"wine","sku":"486747","confidence":"medium","listing_hash":"1b567cc431d74768","reason":"Alcohol-free category: 0.0 rosé Tempranillo","style":null}
+{"store":"dirckiii","drink":"wine","sku":"486748","confidence":"medium","listing_hash":"0af83a02a73012a4","main_grape":"Tempranillo","reason":"Campo Aldea Tempranillo; shop also lists 0.0 versions","sellable_wine":true,"taste_note":"Juicy cherry and plum with soft tannins, easy drinking.","vivino_country":"Spain","vivino_grapes":["Tempranillo"],"vivino_name":"Tempranillo","vivino_rating":3.5,"vivino_ratings_count":1305,"vivino_region":"Rioja","vivino_wine_id":1450207,"vivino_winery":"Campo Aldea"}
+{"store":"dirckiii","drink":"wine","sku":"486878","color":"red","listing_hash":"50366a9a4833d428","reason":"Torres Natureo is de-alcoholised, not sellable wine","style":null}
+{"store":"dirckiii","drink":"wine","sku":"486879","confidence":"medium","listing_hash":"c1114459a5e7f71e","reason":"Natureo range is alcohol-free despite red wine category","style":null}
+{"store":"dirckiii","drink":"wine","sku":"487061","confidence":"low","listing_hash":"9ffe34c63834a946","reason":"No exact Raisin Sauvignon Blanc in candidate list","sellable_wine":true,"taste_note":"Fresh citrus and green fruit with a light dry finish."}
+{"store":"dirckiii","drink":"wine","sku":"487062","confidence":"medium","listing_hash":"940903c72d572198","main_grape":"Chenin Blanc","reason":"Matching Raisin Chenin Blanc entry, little rating data","sellable_wine":true,"taste_note":"Quince and green apple with tangy, dry citrus acidity.","vivino_grapes":["Chenin Blanc"],"vivino_name":"Raisin Chenin Blanc","vivino_rating":0.0,"vivino_ratings_count":13,"vivino_wine_id":13366643}
+{"store":"dirckiii","drink":"wine","sku":"487063","listing_hash":"d610ea37fc9f3513","reason":"Mionetto 0.0% alcohol-free sparkling, not sellable wine","style":null}
+{"store":"dirckiii","drink":"wine","sku":"487085","listing_hash":"fbebdb7257dcc32d","promo_english":null,"reason":"Exact Die Weinmacher Grüner Veltliner match","taste_note":"Pepper, green pear and citrus with a dry mineral finish."}
+{"store":"dirckiii","drink":"wine","sku":"489114","listing_hash":"8d41e4c7027c1abb","reason":"Exact I Am Pinot Grigio match","taste_note":"Light pear and lemon with a crisp, easy finish."}
+{"store":"dirckiii","drink":"wine","sku":"489523","listing_hash":"db00fefed4bd870a","reason":"Exact Château le Souley Sainte-Croix Haut-Médoc match","taste_note":"Blackcurrant and cedar with firm tannins, classic claret."}
+{"store":"dirckiii","drink":"wine","sku":"489531","listing_hash":"0c202ddb641e19ab","reason":"Exact Château Haut Boutisse Saint-Émilion Grand Cru match","taste_note":"Ripe plum and black cherry with velvety tannins and spice."}
+{"store":"dirckiii","drink":"wine","sku":"489532","confidence":"medium","listing_hash":"2af623fcd3dc128c","reason":"Matches Château Haut Courbian Médoc entry, not the cuvée","taste_note":"Blackcurrant and cedar with firm tannins, classic Médoc claret.","vivino_ratings_count":297}
+{"store":"dirckiii","drink":"wine","sku":"489656","confidence":"medium","listing_hash":"311e892ee9bc1646","reason":"Sparkling tea drink, not wine"}
+{"store":"dirckiii","drink":"wine","sku":"489685","color":"sparkling","listing_hash":"cf4875b79b4076e7","main_grape":"Muscat Blanc","reason":"Exact Vivino match, mango moscato","sellable_wine":true,"style":"Sweet","taste_note":"Sweet sparkling mango and muscat, juicy fruity fizz.","vivino_grapes":["Muscat Blanc"],"vivino_name":"Di Va di Sera Moscato Mango","vivino_rating":0.0,"vivino_ratings_count":6,"vivino_wine_id":12899966}
+{"store":"dirckiii","drink":"wine","sku":"489686","color":"sparkling","confidence":"medium","listing_hash":"bf9c657a82310fa6","reason":"Only mango version on Vivino, no pineapple match","sellable_wine":true,"style":"Sweet","taste_note":"Sweet sparkling pineapple and muscat, tropical easy fizz."}
+{"store":"dirckiii","drink":"wine","sku":"489687","color":"sparkling","confidence":"medium","listing_hash":"2be0213035d243c8","reason":"Only mango version on Vivino, no cherry match","sellable_wine":true,"style":"Sweet","taste_note":"Sweet sparkling cherry and muscat, soft fruity fizz."}
+{"store":"dirckiii","drink":"wine","sku":"489940","listing_hash":"189fe3247081a652","reason":"Candidates are white Verdejo, not this rosé","taste_note":"Pale rosé with red berry fruit and dry finish."}
+{"store":"dirckiii","drink":"wine","sku":"490179","color":"white","confidence":"medium","listing_hash":"57d8787bca437d7e","reason":"Flavoured Black Tower variant not listed on Vivino","sellable_wine":true,"style":"Off-dry & sweet","taste_note":"Sweet mango and passion fruit over light white wine."}
+{"store":"dirckiii","drink":"wine","sku":"490181","color":"rose","confidence":"medium","listing_hash":"dab70e3592a31fbb","reason":"Flavoured Black Tower variant not listed on Vivino","sellable_wine":true,"style":"Sweet","taste_note":"Sweet strawberry and raspberry flavours, soft and fruity."}
+{"store":"dirckiii","drink":"wine","sku":"490554","listing_hash":"dfd581b876608f9d","reason":"Alcohol-free wine, not sellable wine","style":null}
+{"store":"dirckiii","drink":"wine","sku":"490555","confidence":"low","listing_hash":"18a8e3ac06929322","reason":"Generic white, could be Pinot Grigio or Chardonnay","sellable_wine":true,"taste_note":"Light crisp white with apple and pear flavours."}
+{"store":"dirckiii","drink":"wine","sku":"490581","confidence":"low","listing_hash":"504321206cfd3da5","reason":"No Flow Verdejo among candidates","taste_note":"Crisp dry white with citrus and green apple freshness."}
+{"store":"dirckiii","drink":"wine","sku":"490582","confidence":"low","listing_hash":"7d75d2e75231f861","reason":"Candidates are semi-sweet Mexican blends, different wine","taste_note":"Juicy cherry and plum, soft tannins, easy drinking."}
+{"store":"dirckiii","drink":"wine","sku":"490589","listing_hash":"fc6da180d297b750","reason":"Exact match to Whispering Angel Rosé","taste_note":"Fresh strawberry, peach and citrus with bone-dry finish.","vivino_grapes":["Cinsault","Vermentino","Grenache"],"vivino_ratings_count":106482}
+{"store":"dirckiii","drink":"wine","sku":"490696","color":"sparkling","listing_hash":"697d8277a02ef4cf","reason":"Exact name match, no grapes listed","sellable_wine":true,"style":"Sweet","taste_note":"Sweet peach and mango fizz, fruity and refreshing.","vivino_name":"Perlissimo Peach & Mango","vivino_rating":4.2,"vivino_ratings_count":107,"vivino_wine_id":6867700}
+{"store":"dirckiii","drink":"wine","sku":"490698","listing_hash":"f50f9d1b41ba71ab","reason":"Exact Villiera Chenin Blanc match","taste_note":"Tropical fruit and honeyed pear with fresh acidity."}
+{"store":"dirckiii","drink":"wine","sku":"490699","listing_hash":"7eedbbef03d7cc81","reason":"Exact Parad'Isula Rosé match","taste_note":"Corsican rosé with red berries and dry finish.","vivino_ratings_count":170}
+{"store":"dirckiii","drink":"wine","sku":"490700","listing_hash":"9d1ef2d6e8470a14","reason":"Exact Villiera Pinotage match","style":"Bold & dry","taste_note":"Plummy dark fruit with smoky, spicy tannins.","vivino_ratings_count":862}
+{"store":"dirckiii","drink":"wine","sku":"490701","confidence":"low","listing_hash":"3af68dd2c0c3b989","main_grape":null,"reason":"No Instant Gris among candidate rosés","taste_note":"Pale pink, light red berries, dry refreshing finish.","vivino_country":null,"vivino_grapes":null,"vivino_name":null,"vivino_rating":null,"vivino_ratings_count":null,"vivino_region":null,"vivino_wine_id":null,"vivino_winery":null}
+{"store":"dirckiii","drink":"wine","sku":"490788","listing_hash":"66f82be6b6337c3c","reason":"Exact PrimaVera Sparkling Verdejo match, no grapes listed","taste_note":"Light sparkling Verdejo with citrus and white fruit."}
+{"store":"dirckiii","drink":"wine","sku":"490796","confidence":"medium","listing_hash":"5e0e8487b5d782d0","reason":"Candidate is still Haut-Poitou wine, not this sparkling","sellable_wine":true,"taste_note":"Crisp sparkling Sauvignon with citrus and grassy notes."}
+{"store":"dirckiii","drink":"wine","sku":"491173","color":"sparkling","listing_hash":"ca5d5b66c96f12d3","reason":"Exact Vivino match for flavored sparkling wine.","sellable_wine":true,"style":"Sweet","taste_note":"Sweet sparkling with pineapple and passion fruit.","vivino_name":"Perlissimo Pineapple Passionfruit","vivino_rating":4.1,"vivino_ratings_count":208,"vivino_wine_id":8491888}
+{"store":"dirckiii","drink":"wine","sku":"491832","listing_hash":"23f2da3b9e995250","reason":"Limoncello spritz cocktail, not wine."}
+{"store":"dirckiii","drink":"wine","sku":"491833","listing_hash":"db07716364ed2e21","reason":"Aperitivo spritz cocktail, not wine."}
+{"store":"dirckiii","drink":"wine","sku":"492348","listing_hash":"facb8d67a43921f5","reason":"Exact La Châsse Chardonnay-Viognier match.","style":"Crisp & dry","taste_note":"Dry, aromatic white with peach and citrus."}
+{"store":"dirckiii","drink":"wine","sku":"492349","listing_hash":"438a106320e8671e","reason":"Exact La Châsse Syrah Rosé match.","taste_note":"Dry rosé with red berry and spice notes."}
+{"store":"dirckiii","drink":"wine","sku":"492350","listing_hash":"c94b33e0d21f1aff","reason":"Exact La Châsse Merlot match.","taste_note":"Easy red with plum and soft tannins."}
+{"store":"dirckiii","drink":"wine","sku":"492392","confidence":"medium","listing_hash":"8436f749081e9efd","reason":"No exact Vivino match for Abbazia Sparkling.","sellable_wine":true,"taste_note":"Dry sparkling wine with green apple and citrus."}
+{"store":"dirckiii","drink":"wine","sku":"493285","listing_hash":"3a0b2b24fbc0cab4","reason":"Exact Freixenet Prosecco match.","taste_note":"Fresh sparkling with apple, pear and floral notes.","vivino_ratings_count":11117}
+{"store":"dirk","drink":"beer","sku":"42481","rating":3.48,"ratings_count":77292}
+{"store":"dirk","drink":"beer","sku":"42486","listing_hash":"86c5e4d5b44a96f5","match_status":"matched","reason":"llm: Exact Warsteiner Alkoholfrei Pilsener, non-alcoholic.","bid":95254,"beer_name":"Warsteiner Alkoholfrei Pilsener","brewery_name":"Warsteiner","type_name":"Pilsner - German","beer_abv":0.5,"is_non_alcoholic":true,"rating":2.67,"ratings_count":32536,"beer_slug":"warsteiner-warsteiner-alkoholfrei-pilsener","beer_label":"https://assets.untappd.com/site/beer_logos/beer-WarsteinerPremiumAlkoholfrei_95254.jpeg","brewery_id":1337,"country":"Germany"}
+{"store":"dirk","drink":"beer","sku":"86642","beer_abv":0.5,"beer_label":"https://assets.untappd.com/site/beer_logos/beer-WarsteinerPremiumAlkoholfrei_95254.jpeg","beer_name":"Warsteiner Alkoholfrei Pilsener","beer_slug":"warsteiner-warsteiner-alkoholfrei-pilsener","bid":95254,"brewery_id":1337,"confidence":null,"listing_hash":"823e6ddc5bce8112","rating":2.67,"ratings_count":32536,"reason":"llm: Exact Warsteiner Alkoholfrei Pilsener, non-alcoholic."}
+{"store":"drankdozijn","drink":"beer","sku":"54667","brewery_id":287,"confidence":null,"listing_hash":"ed31d02070f533ab","ratings_count":48524,"reason":"llm: Exact Liefmans Kriek Brut; no vintage specified."}
+{"store":"drankdozijn","drink":"beer","sku":"55711","rating":3.5,"ratings_count":13437}
+{"store":"drankdozijn","drink":"beer","sku":"55712","rating":3.38,"ratings_count":65}
+{"store":"drankdozijn","drink":"beer","sku":"55825","rating":3.88,"ratings_count":178768}
+{"store":"drankdozijn","drink":"beer","sku":"68242","rating":3.47,"ratings_count":8583}
+{"store":"drankdozijn","drink":"beer","sku":"69419","rating":4.02,"ratings_count":95}
+{"store":"drankdozijn","drink":"beer","sku":"69555","rating":4.14,"ratings_count":907}
+{"store":"drankdozijn","drink":"beer","sku":"69638","brewery_id":428,"confidence":null,"listing_hash":"7271858aad484227","ratings_count":1331,"reason":"llm: Exact Embrasse Cognac Oak Aged variant."}
+{"store":"drankdozijn","drink":"beer","sku":"69693","rating":3.54,"ratings_count":308}
+{"store":"drankdozijn","drink":"beer","sku":"69694","rating":3.95,"ratings_count":219}
+{"store":"drankdozijn","drink":"beer","sku":"69743","rating":4.03,"ratings_count":469}
+{"store":"drankdozijn","drink":"beer","sku":"69745","rating":3.95,"ratings_count":90}
+{"store":"gall","drink":"wine","sku":"100455","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"100501","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"107824","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"108022","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"]}
+{"store":"gall","drink":"wine","sku":"108863","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"]}
+{"store":"gall","drink":"wine","sku":"109193","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"109274","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"109428","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"109614","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"109622","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"109630","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"109835","vivino_grapes":["Chardonnay","Pinot Noir","Pinot Meunier"]}
+{"store":"gall","drink":"wine","sku":"109932","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"112313","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"gall","drink":"wine","sku":"113182","vivino_grapes":["Chardonnay","Pinot Noir","Pinot Meunier"]}
+{"store":"gall","drink":"wine","sku":"115940","vivino_grapes":["Cabernet Franc","Chardonnay","Chenin Blanc"]}
+{"store":"gall","drink":"wine","sku":"116920","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"gall","drink":"wine","sku":"132446","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Merlot"]}
+{"store":"gall","drink":"wine","sku":"156337","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"gall","drink":"wine","sku":"156752","vivino_grapes":["Cabernet Franc","Malbec","Merlot","Petit Verdot","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"gall","drink":"wine","sku":"162221","vivino_grapes":["Shiraz/Syrah","Mourvedre","Mazuelo","Grenache"]}
+{"store":"gall","drink":"wine","sku":"195219","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"gall","drink":"wine","sku":"195227","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"gall","drink":"wine","sku":"195367","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"gall","drink":"wine","sku":"195375","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"gall","drink":"wine","sku":"256919","vivino_grapes":["Sangiovese","Merlot"]}
+{"store":"gall","drink":"wine","sku":"258725","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Sangiovese"]}
+{"store":"gall","drink":"wine","sku":"259063","vivino_grapes":["Rondinella","Molinara","Corvina"]}
+{"store":"gall","drink":"wine","sku":"259535","vivino_grapes":["Corvina","Rondinella","Oseleta"]}
+{"store":"gall","drink":"wine","sku":"385425","vivino_grapes":["Cabernet Franc","Merlot","Pinotage","Shiraz/Syrah"]}
+{"store":"gall","drink":"wine","sku":"388831","vivino_grapes":["Cabernet Sauvignon","Malbec"]}
+{"store":"gall","drink":"wine","sku":"404705","listing_hash":"52cd0095e7c458b2","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":5441629,"vivino_winery":"Trapiche","vivino_name":"Gran Medalla Cabernet Franc","vivino_country":"Argentina","vivino_region":"Mendoza","vivino_grapes":["Cabernet Franc"],"main_grape":"Cabernet Franc","vivino_rating":4.2,"vivino_ratings_count":1314,"style":"Bold & dry","taste_note":"Ripe black fruit with herbal spice and firm tannins.","confidence":"high","reason":"Exact Trapiche Gran Medalla Cabernet Franc match."}
+{"store":"gall","drink":"wine","sku":"405841","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"gall","drink":"wine","sku":"405868","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"gall","drink":"wine","sku":"407895","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"409723","vivino_grapes":["Sangiovese","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"gall","drink":"wine","sku":"410861","vivino_grapes":["Grenache","Tempranillo","Bobal"]}
+{"store":"gall","drink":"wine","sku":"418056","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall","drink":"wine","sku":"438677","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"gall","drink":"wine","sku":"447641","vivino_grapes":["Grenache","Tempranillo","Bobal"]}
+{"store":"gall","drink":"wine","sku":"448028","vivino_rating":3.5,"vivino_ratings_count":74}
+{"store":"gall","drink":"wine","sku":"454559","vivino_grapes":["Merlot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"gall","drink":"wine","sku":"456772","vivino_grapes":["Sangiovese","Shiraz/Syrah","Cabernet Sauvignon","Merlot"]}
+{"store":"gall","drink":"wine","sku":"465992","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"gall","drink":"wine","sku":"469653","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"gall","drink":"wine","sku":"469688","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"gall","drink":"wine","sku":"473030","vivino_grapes":["Shiraz/Syrah","Alicante Bouschet","Petit Verdot"]}
+{"store":"gall","drink":"wine","sku":"474444","vivino_grapes":["Cinsault","Shiraz/Syrah","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"gall","drink":"wine","sku":"480312","listing_hash":"b75201dad03efa42","sellable_wine":true,"color":"dessert","volume_ml":500,"own_label":false,"vivino_wine_id":1099928,"vivino_winery":"Château Bouscassé","vivino_name":"Frimaire","vivino_country":"France","vivino_region":"Pacherenc du Vic-Bilh","vivino_grapes":["Petit Manseng","Petit Courbu"],"main_grape":"Petit Manseng","vivino_rating":4.4,"vivino_ratings_count":37,"taste_note":"Sweet dessert wine with honey, apricot and citrus.","confidence":"high","reason":"Exact Château Bouscassé Frimaire match."}
+{"store":"gall","drink":"wine","sku":"480460","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Malbec","Merlot","Petit Verdot"]}
+{"store":"gall","drink":"wine","sku":"482056","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Merlot"]}
+{"store":"gall","drink":"wine","sku":"482072","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"gall","drink":"wine","sku":"484474","vivino_grapes":["Grenache","Petite Sirah","Shiraz/Syrah"]}
+{"store":"gall","drink":"wine","sku":"485993","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"gall_ah","drink":"wine","sku":"120575","vivino_grapes":["Cabernet Franc","Merlot","Pinotage","Shiraz/Syrah"]}
+{"store":"gall_ah","drink":"wine","sku":"131024","vivino_grapes":["Rondinella","Molinara","Corvina"]}
+{"store":"gall_ah","drink":"wine","sku":"178168","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"]}
+{"store":"gall_ah","drink":"wine","sku":"178176","vivino_grapes":["Chardonnay","Pinot Noir","Pinot Meunier"]}
+{"store":"gall_ah","drink":"wine","sku":"425995","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Cabernet Franc","Merlot"]}
+{"store":"gall_ah","drink":"wine","sku":"69027","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"beer","sku":"1100632","rating":3.88,"ratings_count":178768}
+{"store":"hanos","drink":"beer","sku":"1102041","rating":3.77,"ratings_count":46722}
+{"store":"hanos","drink":"beer","sku":"1103260","rating":3.48,"ratings_count":77292}
+{"store":"hanos","drink":"beer","sku":"1113560","rating":2.84,"ratings_count":1752}
+{"store":"hanos","drink":"beer","sku":"1113720","rating":3.88,"ratings_count":178768}
+{"store":"hanos","drink":"beer","sku":"1209160","rating":3.77,"ratings_count":46722}
+{"store":"hanos","drink":"beer","sku":"1212570","rating":4.07,"ratings_count":9108}
+{"store":"hanos","drink":"beer","sku":"1216280","rating":3.58,"ratings_count":2637}
+{"store":"hanos","drink":"beer","sku":"1216660","rating":3.54,"ratings_count":7497}
+{"store":"hanos","drink":"beer","sku":"1220080","rating":3.54,"ratings_count":7497}
+{"store":"hanos","drink":"beer","sku":"1221000","rating":3.39,"ratings_count":2991}
+{"store":"hanos","drink":"beer","sku":"1222650","rating":3.44,"ratings_count":3089}
+{"store":"hanos","drink":"beer","sku":"1222950","rating":3.5,"ratings_count":496}
+{"store":"hanos","drink":"beer","sku":"1223240","rating":3.17,"ratings_count":653}
+{"store":"hanos","drink":"beer","sku":"1223430","rating":3.28,"ratings_count":327}
+{"store":"hanos","drink":"beer","sku":"1301440","rating":3.53,"ratings_count":6515}
+{"store":"hanos","drink":"beer","sku":"1302550","rating":3.52,"ratings_count":1697}
+{"store":"hanos","drink":"beer","sku":"1302860","rating":3.46,"ratings_count":818}
+{"store":"hanos","drink":"wine","sku":"8001174","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8001414","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8004900","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8007600","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8008160","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8008170","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8008190","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8008610","vivino_grapes":["Cabernet Franc","Malbec","Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8008640","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8009810","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8010430","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8010810","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8011120","vivino_grapes":["Merlot","Cabernet Franc"]}
+{"store":"hanos","drink":"wine","sku":"8011820","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8013960","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8014010","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8014140","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8014615","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8015650","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8015660","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8015760","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8018980","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8019090","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8019290","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8019700","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8020200","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8020220","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8020310","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8022213","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8022517","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8024100","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8030482","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8075640","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8100860","vivino_rating":3.9,"vivino_ratings_count":230}
+{"store":"hanos","drink":"wine","sku":"8100940","vivino_rating":3.8,"vivino_ratings_count":279}
+{"store":"hanos","drink":"wine","sku":"8160458","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"]}
+{"store":"hanos","drink":"wine","sku":"8160467","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"]}
+{"store":"hanos","drink":"wine","sku":"8162501","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"8162518","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"8162527","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"8162536","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"8162545","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"8162607","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"8162616","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"8162670","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"8162698","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"8166041","vivino_grapes":["Chardonnay","Pinot Noir","Pinot Meunier"]}
+{"store":"hanos","drink":"wine","sku":"8205930","vivino_grapes":["Mourvedre","Grenache Blanc","Vermentino","Shiraz/Syrah","Grenache"],"vivino_rating":3.9,"vivino_ratings_count":49}
+{"store":"hanos","drink":"wine","sku":"8207180","vivino_grapes":["Grenache","Mazuelo","Cinsault","Shiraz/Syrah"]}
+{"store":"hanos","drink":"wine","sku":"8207240","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"hanos","drink":"wine","sku":"8208720","vivino_grapes":["Shiraz/Syrah","Grenache","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8208860","vivino_grapes":["Roussanne","Grenache Blanc","Clairette","Bourboulenc","Picardan"]}
+{"store":"hanos","drink":"wine","sku":"8230033","vivino_grapes":["Cabernet Sauvignon","Alicante Bouschet","Touriga Franca","Tempranillo","Trincadeira","Shiraz/Syrah"]}
+{"store":"hanos","drink":"wine","sku":"8230060","vivino_grapes":["Shiraz/Syrah","Touriga Nacional","Tempranillo","Trincadeira"]}
+{"store":"hanos","drink":"wine","sku":"8401370","vivino_grapes":["Shiraz/Syrah","Merlot","Sangiovese"]}
+{"store":"hanos","drink":"wine","sku":"8506460","vivino_grapes":["Tempranillo","Mazuelo","Graciano","Grenache"]}
+{"store":"hanos","drink":"wine","sku":"8511330","vivino_grapes":["Tempranillo","Mazuelo","Graciano","Grenache"]}
+{"store":"hanos","drink":"wine","sku":"8511820","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Malbec","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8519300","vivino_grapes":["Cabernet Sauvignon","Malbec"]}
+{"store":"hanos","drink":"wine","sku":"8524220","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"hanos","drink":"wine","sku":"8529590","vivino_grapes":["Touriga Franca","Touriga Nacional"]}
+{"store":"hanos","drink":"wine","sku":"8536436","vivino_grapes":["Rossignola","Corvina","Rondinella"]}
+{"store":"hanos","drink":"wine","sku":"8545440","vivino_ratings_count":115}
+{"store":"hanos","drink":"wine","sku":"8547390","vivino_grapes":["Grenache","Petite Sirah","Shiraz/Syrah"]}
+{"store":"hanos","drink":"wine","sku":"8547860","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8550920","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8551710","vivino_grapes":["Merlot","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8551940","vivino_grapes":["Corvinone","Oseleta","Corvina","Rondinella","Croatina"]}
+{"store":"hanos","drink":"wine","sku":"8551950","vivino_grapes":["Shiraz/Syrah","Teroldego","Corvina","Croatina","Trebbiano","Garganega","Marzemino","Corvinone","Cabernet Franc","Chardonnay","Merlot","Sangiovese","Cabernet Sauvignon","Sauvignon Blanc","Rondinella","Oseleta"]}
+{"store":"hanos","drink":"wine","sku":"8554000","vivino_grapes":["Bical","Encruzado","Malvasia Fina"]}
+{"store":"hanos","drink":"wine","sku":"8556650","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8556870","vivino_rating":3.6,"vivino_ratings_count":47}
+{"store":"hanos","drink":"wine","sku":"8559420","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8559480","vivino_grapes":["Cabernet Franc","Malbec","Merlot","Petit Verdot","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8559960","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Merlot","Mazuelo","Grenache"]}
+{"store":"hanos","drink":"wine","sku":"8560920","vivino_grapes":["Shiraz/Syrah","Cabernet Sauvignon","Merlot","Mazuelo","Grenache"]}
+{"store":"hanos","drink":"wine","sku":"8563960","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Malbec","Merlot","Petit Verdot"]}
+{"store":"hanos","drink":"wine","sku":"8565700","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8565710","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"hanos","drink":"wine","sku":"8580629","vivino_grapes":["Malbec","Cabernet Franc"]}
+{"store":"hanos","drink":"wine","sku":"8580816","vivino_grapes":["Cabernet Franc","Malbec","Merlot","Petit Verdot","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8580834","vivino_grapes":["Cabernet Franc","Malbec","Merlot","Petit Verdot","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"hanos","drink":"wine","sku":"8688166","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"hanos","drink":"wine","sku":"9003820","vivino_rating":4.4,"vivino_ratings_count":26}
+{"store":"hanos","drink":"wine","sku":"9004110","vivino_grapes":["Tinto Cao","Tinta Barroca","Touriga Francesa","Touriga Nacional","Tempranillo"]}
+{"store":"hanos","drink":"wine","sku":"9020062","vivino_grapes":["Pedro Ximenez","Palomino"]}
+{"store":"hanos","drink":"wine","sku":"9063454","vivino_grapes":["Tempranillo","Tinto Cao","Touriga Francesa","Touriga Nacional"]}
+{"store":"hanos","drink":"wine","sku":"9090022","vivino_grapes":["Tinta Barroca","Trincadeira","Tinto Cao","Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"hema","drink":"wine","sku":"17371400","vivino_rating":3.7,"vivino_ratings_count":27}
+{"store":"jumbo","drink":"beer","sku":"562371FLS","rating":3.88,"ratings_count":178768}
+{"store":"jumbo","drink":"beer","sku":"734501FLS","rating":3.17,"ratings_count":653}
+{"store":"jumbo","drink":"wine","sku":"224001FLS","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"jumbo","drink":"wine","sku":"364032STK","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"jumbo","drink":"wine","sku":"529399FLS","vivino_grapes":["Arrufiac","Gros Manseng","Petit Courbu"]}
+{"store":"jumbo","drink":"wine","sku":"686312FLS","vivino_grapes":["Sauvignon Blanc","Grenache Blanc"]}
+{"store":"jumbo","drink":"wine","sku":"686314FLS","vivino_rating":3.7,"vivino_ratings_count":203}
+{"store":"jumbo","drink":"wine","sku":"772625FLS","vivino_grapes":["Rondinella","Corvinone","Corvina"]}
+{"store":"lidl","drink":"wine","sku":"dgh-259559","vivino_grapes":["Colombard","Sauvignon Blanc"]}
+{"store":"lidl_uk","drink":"beer_gb","sku":"11315609","beer_abv":null,"beer_label":null,"beer_name":null,"beer_slug":null,"bid":null,"brewery_name":null,"confidence":null,"country":null,"is_non_alcoholic":null,"listing_hash":"e0421da377e03391","match_status":"unmatched","rating":null,"ratings_count":null,"reason":"llm: ABV absent; ambiguous Carlsberg UK 3.4/3.8 variants","type_name":null}
+{"store":"lidl_uk","drink":"beer_gb","sku":"66000719","listing_hash":"3f461695250fc00e","match_status":"uk_variant_unrated","reason":"llm: UK 4.6% Stella lacks matching candidate"}
+{"store":"makro","drink":"wine","sku":"BTY-X2767250032","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"makro","drink":"wine","sku":"BTY-X6445850032","vivino_grapes":["Corvinone","Corvina","Rondinella"]}
+{"store":"makro","drink":"wine","sku":"BTY-X7333190032","vivino_grapes":["Cabernet Sauvignon","Alicante Bouschet","Touriga Franca","Tempranillo","Trincadeira","Shiraz/Syrah"]}
+{"store":"makro","drink":"wine","sku":"BTY-X7957900032","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"makro","drink":"wine","sku":"BTY-X7964380032","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"makro","drink":"wine","sku":"BTY-X7994910032","vivino_grapes":["Shiraz/Syrah","Grenache","Mourvedre"]}
+{"store":"makro","drink":"wine","sku":"BTY-X8037770032","vivino_grapes":["Chardonnay","Pinot Noir","Pinot Meunier"]}
+{"store":"makro","drink":"wine","sku":"BTY-X8082820032","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"makro","drink":"wine","sku":"BTY-X8082860032","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"makro","drink":"wine","sku":"BTY-X8086180032","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"makro","drink":"wine","sku":"BTY-X8086190032","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"mitra","drink":"wine","sku":"10005","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"mitra","drink":"wine","sku":"10053","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"mitra","drink":"wine","sku":"10199","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"mitra","drink":"wine","sku":"10272","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"mitra","drink":"wine","sku":"10528","vivino_grapes":["Chardonnay","Pinot Noir","Pinot Meunier"]}
+{"store":"mitra","drink":"wine","sku":"10919","vivino_grapes":["Grenache","Mourvedre","Cinsault","Shiraz/Syrah"]}
+{"store":"mitra","drink":"wine","sku":"11152","vivino_grapes":["Shiraz/Syrah","Grenache","Mourvedre","Mazuelo"]}
+{"store":"mitra","drink":"wine","sku":"11297","vivino_grapes":["Mourvedre","Mazuelo","Shiraz/Syrah","Grenache"]}
+{"store":"mitra","drink":"wine","sku":"13438","vivino_grapes":["Shiraz/Syrah","Grenache","Mourvedre"]}
+{"store":"mitra","drink":"wine","sku":"15726","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"]}
+{"store":"mitra","drink":"wine","sku":"17254","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"ms_uk","drink":"beer_gb","sku":"60627161","rating":3.42,"ratings_count":100}
+{"store":"ms_uk","drink":"beer_gb","sku":"60764187","rating":3.47,"ratings_count":1547}
+{"store":"ms_uk","drink":"beer_gb","sku":"60917000","rating":2.86,"ratings_count":365}
+{"store":"ms_uk","drink":"beer_gb","sku":"60917004","rating":3.52,"ratings_count":263}
+{"store":"ocado_uk","drink":"beer_gb","sku":"259464011","rating":3.31,"ratings_count":53}
+{"store":"ocado_uk","drink":"beer_gb","sku":"354232011","rating":3.31,"ratings_count":53}
+{"store":"ocado_uk","drink":"beer_gb","sku":"539295011","rating":2.86,"ratings_count":6239}
+{"store":"ocado_uk","drink":"beer_gb","sku":"614426011","rating":3.42,"ratings_count":100}
+{"store":"ocado_uk","drink":"beer_gb","sku":"672121011","rating":3.47,"ratings_count":1547}
+{"store":"ocado_uk","drink":"beer_gb","sku":"672123011","rating":3.47,"ratings_count":1547}
+{"store":"ocado_uk","drink":"beer_gb","sku":"675430011","rating":3.06,"ratings_count":891}
+{"store":"ocado_uk","drink":"beer_gb","sku":"682218011","rating":2.89,"ratings_count":593}
+{"store":"ocado_uk","drink":"beer_gb","sku":"682908011","rating":3.53,"ratings_count":1050}
+{"store":"ocado_uk","drink":"beer_gb","sku":"684005011","rating":3.43,"ratings_count":337}
+{"store":"ocado_uk","drink":"beer_gb","sku":"684006011","rating":3.52,"ratings_count":263}
+{"store":"ocado_uk","drink":"beer_gb","sku":"699281011","rating":3.17,"ratings_count":301}
+{"store":"ocado_uk","drink":"beer_gb","sku":"700709011","rating":3.36,"ratings_count":5523}
+{"store":"ocado_uk","drink":"beer_gb","sku":"700712011","rating":3.14,"ratings_count":1685}
+{"store":"ocado_uk","drink":"beer_gb","sku":"701340011","beer_abv":0.0,"beer_label":"https://assets.untappd.com/site/brewery_logos/brewery-479094_b6ca5.jpeg","beer_name":"Passion Fruit Lager","beer_slug":"days-passion-fruit-lager","bid":6583674,"brewery_id":479094,"brewery_name":"Days","confidence":null,"country":"Scotland","is_non_alcoholic":true,"listing_hash":"e8a4076dcdb71564","match_status":"matched","rating":0.0,"ratings_count":7,"reason":"llm: Exact Days Passion Fruit Lager 0.0% entry","type_name":"Lager - Other"}
+{"store":"ocado_uk","drink":"beer_gb","sku":"703037011","rating":3.53,"ratings_count":205}
+{"store":"ocado_uk","drink":"beer_gb","sku":"703038011","rating":3.53,"ratings_count":205}
+{"store":"ocado_uk","drink":"beer_gb","sku":"703049011","rating":3.45,"ratings_count":1489}
+{"store":"ocado_uk","drink":"beer_gb","sku":"703604011","rating":3.12,"ratings_count":501}
+{"store":"ocado_uk","drink":"beer_gb","sku":"707823011","rating":3.1,"ratings_count":404}
+{"store":"ocado_uk","drink":"beer_gb","sku":"709680011","rating":3.5,"ratings_count":206}
+{"store":"okhuysen","drink":"wine","sku":"83678","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Merlot"]}
+{"store":"okhuysen","drink":"wine","sku":"84766","vivino_grapes":["Merlot","Cabernet Franc"]}
+{"store":"okhuysen","drink":"wine","sku":"84869","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"okhuysen","drink":"wine","sku":"87514","vivino_grapes":["Cabernet Sauvignon","Malbec"]}
+{"store":"okhuysen","drink":"wine","sku":"88510","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"okhuysen","drink":"wine","sku":"88527","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"okhuysen","drink":"wine","sku":"89772","vivino_grapes":["Merlot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"okhuysen","drink":"wine","sku":"89920","vivino_grapes":["Merlot","Cabernet Franc"]}
+{"store":"okhuysen","drink":"wine","sku":"89941","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Merlot"]}
+{"store":"okhuysen","drink":"wine","sku":"89967","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"okhuysen","drink":"wine","sku":"92259","listing_hash":"9a8540ca77c99a3f","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":1401704,"vivino_winery":"Alceño","vivino_name":"Organic Monastrell Jumilla","vivino_country":"Spain","vivino_region":"Jumilla","vivino_grapes":["Mourvedre"],"main_grape":"Mourvedre","vivino_rating":3.7,"vivino_ratings_count":1469,"style":"Rich & fruity","taste_note":"Ripe dark berry, plum and warm spice.","confidence":"high","reason":"Exact Alceño Organic Monastrell Jumilla match."}
+{"store":"okhuysen","drink":"wine","sku":"92658","vivino_grapes":["Merlot","Cabernet Franc"]}
+{"store":"okhuysen","drink":"wine","sku":"93927","vivino_grapes":["Cabernet Franc","Merlot"]}
+{"store":"okhuysen","drink":"wine","sku":"93949","vivino_grapes":["Merlot","Cabernet Sauvignon","Cabernet Franc"]}
+{"store":"okhuysen","drink":"wine","sku":"94024","vivino_grapes":["Petit Verdot","Cabernet Sauvignon","Merlot"]}
+{"store":"okhuysen","drink":"wine","sku":"94098","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"okhuysen","drink":"wine","sku":"94109","vivino_grapes":["Merlot","Petit Verdot","Cabernet Sauvignon"]}
+{"store":"picnic","drink":"wine","sku":"picnic:s1013656","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"picnic","drink":"wine","sku":"s1013656","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"picnic","drink":"wine","sku":"s1186969","listing_hash":"3833a0f86bc772e9","reason":"Picnic own-label Viognier, no Vivino match.","taste_note":"Aromatic, full white with peach and apricot."}
+{"store":"picnic","drink":"wine","sku":"s1192420","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"7957426","rating":3.46,"ratings_count":215}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8088871","rating":3.65,"ratings_count":16172}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8184619","rating":3.4,"ratings_count":225}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8250067","rating":3.17,"ratings_count":301}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8264298","rating":2.89,"ratings_count":593}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8264312","rating":2.89,"ratings_count":593}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8264329","rating":2.89,"ratings_count":593}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8265694","rating":3.36,"ratings_count":5523}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8277276","rating":3.01,"ratings_count":34}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8279143","rating":3.53,"ratings_count":205}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8279273","rating":3.77,"ratings_count":2868}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8279493","rating":3.27,"ratings_count":1547}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8280221","rating":3.7,"ratings_count":235}
+{"store":"sainsburys_uk","drink":"beer_gb","sku":"8280700","rating":3.52,"ratings_count":853}
+{"store":"tesco_uk","drink":"beer_gb","sku":"315473257","rating":3.53,"ratings_count":1050}
+{"store":"tesco_uk","drink":"beer_gb","sku":"320792465","rating":3.14,"ratings_count":1685}
+{"store":"tesco_uk","drink":"beer_gb","sku":"323505163","rating":3.36,"ratings_count":5523}
+{"store":"tesco_uk","drink":"beer_gb","sku":"323852235","rating":2.89,"ratings_count":593}
+{"store":"tesco_uk","drink":"beer_gb","sku":"323853124","rating":2.89,"ratings_count":593}
+{"store":"tesco_uk","drink":"beer_gb","sku":"380444182","rating":3.17,"ratings_count":301}
+{"store":"tesco_uk","drink":"beer_gb","sku":"390095436","rating":3.12,"ratings_count":501}
+{"store":"tesco_uk","drink":"beer_gb","sku":"390098491","rating":3.53,"ratings_count":205}
+{"store":"tesco_uk","drink":"beer_gb","sku":"390098501","rating":3.53,"ratings_count":205}
+{"store":"tesco_uk","drink":"beer_gb","sku":"390109157","rating":3.33,"ratings_count":25}
+{"store":"valkwijn","drink":"wine","sku":"101271","vivino_grapes":["Shiraz/Syrah","Merlot","Sangiovese"]}
+{"store":"valkwijn","drink":"wine","sku":"12106","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"valkwijn","drink":"wine","sku":"12573","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"valkwijn","drink":"wine","sku":"13757","vivino_grapes":["Grenache Blanc","Clairette","Bourboulenc"]}
+{"store":"valkwijn","drink":"wine","sku":"13758","vivino_grapes":["Grenache Blanc","Clairette","Roussanne"]}
+{"store":"valkwijn","drink":"wine","sku":"14108","vivino_grapes":["Roussanne","Grenache Blanc","Bourboulenc","Trebbiano Toscano"]}
+{"store":"valkwijn","drink":"wine","sku":"141124-DC","vivino_grapes":["Viognier","Roussanne","Marsanne","Grenache Blanc"]}
+{"store":"valkwijn","drink":"wine","sku":"14716","vivino_grapes":["Shiraz/Syrah","Merlot","Sangiovese"]}
+{"store":"valkwijn","drink":"wine","sku":"17126","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"valkwijn","drink":"wine","sku":"17250","vivino_grapes":["Shiraz/Syrah","Viognier","Mourvedre"]}
+{"store":"valkwijn","drink":"wine","sku":"17467","vivino_grapes":["Cabernet Sauvignon","Alicante Bouschet","Touriga Franca","Tempranillo","Trincadeira","Shiraz/Syrah"]}
+{"store":"valkwijn","drink":"wine","sku":"180213","vivino_grapes":["Touriga Nacional","Touriga Franca","Tempranillo","Tinto Cao","Trincadeira","Vinhão"]}
+{"store":"valkwijn","drink":"wine","sku":"180300","vivino_grapes":["Corvina","Rondinella","Oseleta"]}
+{"store":"valkwijn","drink":"wine","sku":"180632","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"valkwijn","drink":"wine","sku":"180680","vivino_grapes":["Grenache","Petite Sirah","Shiraz/Syrah"]}
+{"store":"valkwijn","drink":"wine","sku":"180846","vivino_ratings_count":116}
+{"store":"valkwijn","drink":"wine","sku":"180964","vivino_grapes":["Gewürztraminer","Muscat Blanc","Pinot Gris/Grigio","Riesling","Pinot Blanc","Silvaner"]}
+{"store":"valkwijn","drink":"wine","sku":"180984","vivino_grapes":["Tempranillo","Malbec"]}
+{"store":"valkwijn","drink":"wine","sku":"180999","vivino_grapes":["Tinta Barroca","Trincadeira","Tinto Cao","Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"valkwijn","drink":"wine","sku":"181001","vivino_grapes":["Tinta Barroca","Touriga Nacional","Touriga Franca","Tempranillo","Tinto Cao"]}
+{"store":"valkwijn","drink":"wine","sku":"181095","vivino_grapes":["Cabernet Sauvignon","Merlot","Tempranillo"]}
+{"store":"valkwijn","drink":"wine","sku":"181179","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"valkwijn","drink":"wine","sku":"181180","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"valkwijn","drink":"wine","sku":"191821","vivino_grapes":["Pinot Meunier","Chardonnay","Pinot Noir"]}
+{"store":"valkwijn","drink":"wine","sku":"215004","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"valkwijn","drink":"wine","sku":"215138","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"valkwijn","drink":"wine","sku":"215141","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"valkwijn","drink":"wine","sku":"215161","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"valkwijn","drink":"wine","sku":"215168","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"valkwijn","drink":"wine","sku":"215169","vivino_grapes":["Cabernet Franc","Merlot","Cabernet Sauvignon"]}
+{"store":"valkwijn","drink":"wine","sku":"296236-DC","vivino_grapes":["Grenache","Viognier","Cinsault","Shiraz/Syrah","Cabernet Sauvignon"]}
+{"store":"valkwijn","drink":"wine","sku":"296341-DC","vivino_grapes":["Shiraz/Syrah","Grenache","Mourvedre"]}
+{"store":"valkwijn","drink":"wine","sku":"300409","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"valkwijn","drink":"wine","sku":"32319211","vivino_grapes":["Cabernet Sauvignon","Cabernet Franc","Merlot","Petit Verdot"]}
+{"store":"valkwijn","drink":"wine","sku":"390051","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"valkwijn","drink":"wine","sku":"390068","vivino_grapes":["Tempranillo","Merlot"]}
+{"store":"valkwijn","drink":"wine","sku":"411725","vivino_grapes":["Chardonnay","Pinot Noir","Pinot Meunier"]}
+{"store":"valkwijn","drink":"wine","sku":"412869","vivino_grapes":["Pinot Noir","Pinot Meunier","Chardonnay"]}
+{"store":"valkwijn","drink":"wine","sku":"415425","vivino_grapes":["Cinsault","Vermentino","Grenache"]}
+{"store":"valkwijn","drink":"wine","sku":"706015","vivino_grapes":["Shiraz/Syrah","Touriga Nacional","Tempranillo","Trincadeira"]}
+{"store":"valkwijn","drink":"wine","sku":"710221","vivino_grapes":["Tempranillo","Tinta Barroca","Touriga Nacional","Touriga Franca"]}
+{"store":"valkwijn","drink":"wine","sku":"711529","vivino_grapes":["Tempranillo","Malbec"]}
+{"store":"valkwijn","drink":"wine","sku":"725068","vivino_grapes":["Treixadura","Lado","Albariño","Torrontés","Godello"]}
+{"store":"valkwijn","drink":"wine","sku":"725130","vivino_rating":4.1,"vivino_ratings_count":1000}
+{"store":"valkwijn","drink":"wine","sku":"735027","vivino_grapes":["Merlot","Cabernet Sauvignon"]}
+{"store":"waitrose_uk","drink":"beer_gb","sku":"328682","rating":3.69,"ratings_count":86}
+{"store":"waitrose_uk","drink":"beer_gb","sku":"372158","rating":3.06,"ratings_count":891}
+{"store":"waitrose_uk","drink":"beer_gb","sku":"478214","rating":3.31,"ratings_count":53}
+{"store":"waitrose_uk","drink":"beer_gb","sku":"802939","rating":3.31,"ratings_count":53}
+{"store":"waitrose_uk","drink":"beer_gb","sku":"939095","rating":3.51,"ratings_count":49}
+{"store":"waitrose_uk","drink":"beer_gb","sku":"969345","rating":3.5,"ratings_count":147}
+{"store":"wijnbeurs","drink":"wine","sku":"K212048","vivino_grapes":["Sangiovese","Merlot"]}
+{"store":"wijnbeurs","drink":"wine","sku":"K212972","vivino_grapes":["Tinta Barroca","Tinto Cao","Touriga Nacional","Touriga Franca","Tempranillo"]}
+{"store":"wijnbeurs","drink":"wine","sku":"K213259","vivino_grapes":["Grenache","Shiraz/Syrah"]}
+{"store":"wijnbeurs","drink":"wine","sku":"K213687","listing_hash":"3d07be869b5d786f","sellable_wine":false,"color":"other","volume_ml":4500,"own_label":false,"confidence":"high","reason":"Six-bottle Tuscan mixed wine pack."}
+{"store":"wijnbeurs","drink":"wine","sku":"K213688","listing_hash":"7b12108530c63d7b","sellable_wine":false,"color":"rose","volume_ml":4500,"own_label":false,"confidence":"high","reason":"Six-bottle rosé wine pack."}
+{"store":"wijnvoordeel","drink":"wine","sku":"58320","vivino_grapes":["Touriga Nacional","Touriga Franca","Tempranillo","Tinto Cao","Tinta Barroca"]}
+{"store":"wijnvoordeel","drink":"wine","sku":"58321","vivino_grapes":["Touriga Franca","Tinto Cao","Tinta Barroca","Touriga Nacional"]}
+{"store":"wijnvoordeel","drink":"wine","sku":"K200618","vivino_grapes":["Chardonnay","Sauvignon Blanc","Macabeo","Airen"]}
+{"store":"wijnvoordeel","drink":"wine","sku":"K201603","vivino_grapes":["Shiraz/Syrah","Grenache","Mourvedre"]}
+{"store":"wijnvoordeel","drink":"wine","sku":"K201655","listing_hash":"71d2589eb6de487a","sellable_wine":true,"color":"red","volume_ml":750,"own_label":false,"vivino_wine_id":6887525,"vivino_winery":"Finca Santa Bella","vivino_name":"Winemaker's Selection Malbec","vivino_country":"Argentina","vivino_region":"San Juan","vivino_grapes":["Malbec"],"main_grape":"Malbec","vivino_rating":3.7,"vivino_ratings_count":324,"style":"Rich & fruity","taste_note":"Juicy dark plum and blackberry with soft spice.","confidence":"high","reason":"Exact Finca Santa Bella Malbec match."}
+{"store":"wijnvoordeel","drink":"wine","sku":"K211579","vivino_grapes":["Tempranillo","Trincadeira","Shiraz/Syrah"]}
+{"store":"wijnvoordeel","drink":"wine","sku":"K212034","vivino_grapes":["Touriga Nacional","Cabernet Sauvignon"]}
+{"store":"wijnvoordeel","drink":"wine","sku":"K213661","vivino_grapes":["Chardonnay","Sauvignon Blanc","Macabeo","Airen"]}
